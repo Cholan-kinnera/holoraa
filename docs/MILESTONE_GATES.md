@@ -157,6 +157,28 @@ Design: [ADR 0009](adr/0009-authentication-and-sessions.md) and [AUTH_AND_PROFIL
 - **Slice 3 gates** (not started): Google sign-in with verified ID tokens, state and nonce checks, and the account-linking rules in ADR 0009.
 - D11 is split. The rate-limit defaults are approved (20 sends and 30 failed verifications per client address, plus the per-email controls). Retention periods and the trusted-proxy policy remain `TODO(owner D11)` and are listed in ADR 0009 and AUTH_AND_PROFILES.md section 11.
 
+## P0.3: Realtime reliability (PROPOSED, not approved)
+
+> **Proposal for owner review.** Nothing in this section is binding until the owner approves it. It does not change any gate above.
+
+Scope: make one-to-one messaging reliable across reconnects, devices, and sessions. Slices, in order, each reviewed before the next: 0 CI; A two-browser baseline tests; B session-bound tickets and connection termination; C missed-message recovery on reconnect; D delivered-up-to-sequence; E cross-device read sync; F ticket `Retry-After` handling and a per-user connection cap; G acknowledgement-before-send-response race (only if A reproduces it); H structured observability.
+
+- **Prerequisites:** P0.1 and P0.2 merged to `main`. PostgreSQL 17 via `make db-up`. Development `.env` from `make dev-env`. The two-browser tests also need a pinned `@playwright/test` and its browser, installed from the committed lockfile.
+- **Gates:**
+  - G-P0.3.1: CI runs `make check`, `make test-db`, `make web-check` and `make contract-check` on every pull request, with actions pinned to commit SHAs. All pass.
+  - G-P0.3.2: Generated code has no drift (sqlc output and the web API client), enforced by CI.
+  - G-P0.3.3: The two-browser acceptance suite passes against the local stack: sent, delivered and read between two live clients; offline catch-up; multi-tab read sync; sign-out closing the live connection; API restart recovery; ticket rate-limit recovery; read sync with receipts off.
+  - G-P0.3.4: Tickets are bound to a session. Signing out, or session expiry, closes only that session's connections (close code 4401). Other sessions of the same user stay connected. Covered by database-backed tests.
+  - G-P0.3.5: After a reconnect, missed messages in open conversations appear once, with no duplicates.
+  - G-P0.3.6: Delivered-up-to-sequence marks only the caller's incoming messages, never their own, and is monotonic and idempotent. Messages loaded over HTTP while offline receive delivery acknowledgements.
+  - G-P0.3.7: Read state syncs to the reader's own other devices even with read receipts off. The peer receives no read event when receipts are off.
+  - G-P0.3.8: The ticket limit stays at 10 per minute. The client waits for `Retry-After` before retrying.
+  - G-P0.3.9: Origin validation, single-use tickets and authorization checks are unchanged and still tested.
+  - G-P0.3.10: Every migration runs up, down and up again from an empty database, and has a written rollback plan.
+  - G-P0.3.11: New logs and counters contain no personal data, message content, tokens or cookies.
+- **Out of scope:** typing indicators, presence, reactions, attachments, calls.
+- `TODO(owner):` approve or amend this section.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.
