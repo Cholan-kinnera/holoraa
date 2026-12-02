@@ -32,8 +32,13 @@ type capEnv struct {
 
 func newCapEnv(t *testing.T, cfg realtime.HubConfig) *capEnv {
 	t.Helper()
+	return newCapEnvWithLog(t, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+}
+
+func newCapEnvWithLog(t *testing.T, cfg realtime.HubConfig, log *slog.Logger) *capEnv {
+	t.Helper()
 	pool := testdb.Pool(t)
-	hub := realtime.NewHub(pool, messaging.NewService(pool), slog.New(slog.NewTextHandler(io.Discard, nil)), cfg)
+	hub := realtime.NewHub(pool, messaging.NewService(pool), log, cfg)
 	t.Cleanup(hub.Close)
 	tickets := realtime.NewTicketService(pool)
 	return &capEnv{t: t, pool: pool, hub: hub, tickets: tickets, srv: startTestWSServer(t, pool, hub, tickets)}

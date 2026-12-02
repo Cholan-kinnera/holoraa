@@ -76,7 +76,7 @@ type OutboxRelay struct {
 	queries *dbstore.Queries
 	hub     *Hub
 	tickets *TicketService
-	log     *slog.Logger
+	obs     *Observer
 	cfg     RelayConfig
 	wakeCh  chan struct{}
 }
@@ -86,12 +86,17 @@ func NewOutboxRelay(pool *pgxpool.Pool, hub *Hub, tickets *TicketService, log *s
 	if log == nil {
 		log = slog.Default()
 	}
+	// Share the Hub's observer (one schema, one set of counters) unless a different logger was given.
+	obs := NewObserver(log)
+	if hub != nil && hub.log == log {
+		obs = hub.obs
+	}
 	return &OutboxRelay{
 		pool:    pool,
 		queries: dbstore.New(pool),
 		hub:     hub,
 		tickets: tickets,
-		log:     log,
+		obs:     obs,
 		cfg:     cfg.withDefaults(),
 		wakeCh:  make(chan struct{}, 1),
 	}
@@ -115,7 +120,7 @@ func (r *OutboxRelay) Run(ctx context.Context) {
 
 	// Drain any events persisted before process startup (crash recovery).
 	if _, err := r.ProcessOnce(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		r.log.ErrorContext(ctx, "initial outbox drain failed", "worker_id", r.cfg.WorkerID, "error", err.Error())
+		r.obs.Event(ctx, slog.LevelError, "outbox.sweep", "error", "initial_drain", "worker_id", r.cfg.WorkerID, "error", err.Error())
 	}
 
 	for {
@@ -124,16 +129,20 @@ func (r *OutboxRelay) Run(ctx context.Context) {
 			return
 		case <-r.wakeCh:
 			if _, err := r.ProcessOnce(ctx); err != nil && !errors.Is(err, context.Canceled) {
-				r.log.ErrorContext(ctx, "outbox wake sweep failed", "worker_id", r.cfg.WorkerID, "error", err.Error())
+				r.obs.Event(ctx, slog.LevelError, "outbox.sweep", "error", "wake", "worker_id", r.cfg.WorkerID, "error", err.Error())
 			}
 		case <-pollTicker.C:
 			if _, err := r.ProcessOnce(ctx); err != nil && !errors.Is(err, context.Canceled) {
-				r.log.ErrorContext(ctx, "outbox poll sweep failed", "worker_id", r.cfg.WorkerID, "error", err.Error())
+				r.obs.Event(ctx, slog.LevelError, "outbox.sweep", "error", "poll", "worker_id", r.cfg.WorkerID, "error", err.Error())
 			}
 		case <-cleanupTicker.C:
 			if r.tickets != nil {
-				if _, err := r.tickets.CleanupExpired(ctx); err != nil && !errors.Is(err, context.Canceled) {
-					r.log.WarnContext(ctx, "cleanup expired ws tickets", "error", err.Error())
+				n, err := r.tickets.CleanupExpired(ctx)
+				switch {
+				case err != nil && !errors.Is(err, context.Canceled):
+					r.obs.Event(ctx, slog.LevelWarn, "ticket.cleanup", "error", "db_error", "error", err.Error())
+				case err == nil && n > 0:
+					r.obs.Event(ctx, slog.LevelInfo, "ticket.cleanup", "expired_removed", "", "removed", n)
 				}
 			}
 		}
@@ -166,14 +175,16 @@ func (r *OutboxRelay) ProcessOnce(ctx context.Context) (int, error) {
 			if ctx.Err() != nil {
 				return total, ctx.Err()
 			}
+			start := time.Now()
 			if err := r.ProcessClaimedEvent(ctx, ev); err != nil {
 				if errors.Is(err, ErrLeaseLost) {
-					r.log.WarnContext(ctx, "stale worker lost outbox lease", "worker_id", r.cfg.WorkerID, "event_id", ev.ID, "event_type", ev.EventType)
+					r.obs.Event(ctx, slog.LevelWarn, "outbox.publish", "lease_lost", "", "worker_id", r.cfg.WorkerID, "event_id", ev.ID, "event_type", ev.EventType)
 					continue
 				}
 				r.handleFailure(ctx, ev, err)
 				continue
 			}
+			r.obs.Observe("outbox_process", time.Since(start))
 			total++
 		}
 		if int32(len(batch)) < r.cfg.BatchSize {
@@ -202,7 +213,7 @@ func (r *OutboxRelay) ProcessClaimedEvent(ctx context.Context, ev dbstore.ClaimO
 		if rows == 0 {
 			return ErrLeaseLost
 		}
-		r.log.ErrorContext(ctx, "outbox event quarantined as poison", "worker_id", r.cfg.WorkerID, "event_id", ev.ID, "event_type", ev.EventType, "attempts", ev.Attempts, "reason", "malformed_payload")
+		r.obs.Event(ctx, slog.LevelError, "outbox.publish", "poison", "malformed_payload", "worker_id", r.cfg.WorkerID, "event_id", ev.ID, "event_type", ev.EventType, "attempts", ev.Attempts)
 		return nil
 	}
 
@@ -265,7 +276,7 @@ func (r *OutboxRelay) ProcessClaimedEvent(ctx context.Context, ev dbstore.ClaimO
 		if err := tx.Commit(ctx); err != nil {
 			return fmt.Errorf("commit suppressed event: %w", err)
 		}
-		r.log.InfoContext(ctx, "outbox event terminally suppressed due to block", "worker_id", r.cfg.WorkerID, "event_id", ev.ID, "event_type", ev.EventType)
+		r.obs.Event(ctx, slog.LevelInfo, "outbox.publish", "suppressed", "blocked", "worker_id", r.cfg.WorkerID, "event_id", ev.ID, "event_type", ev.EventType)
 		return nil
 	}
 
@@ -323,6 +334,7 @@ func (r *OutboxRelay) ProcessClaimedEvent(ctx context.Context, ev dbstore.ClaimO
 		return fmt.Errorf("commit published event: %w", err)
 	}
 	staged.Commit()
+	r.obs.Event(ctx, slog.LevelDebug, "outbox.publish", "published", "", "worker_id", r.cfg.WorkerID, "event_id", ev.ID, "event_type", ev.EventType, "attempts", ev.Attempts)
 	return nil
 }
 
@@ -338,14 +350,14 @@ func (r *OutboxRelay) handleFailure(ctx context.Context, ev dbstore.ClaimOutboxB
 			ClaimToken:   *ev.ClaimToken,
 		})
 		if err != nil {
-			r.log.ErrorContext(ctx, "failed to quarantine outbox poison event", "worker_id", r.cfg.WorkerID, "event_id", ev.ID, "error", err.Error())
+			r.obs.Event(ctx, slog.LevelError, "outbox.publish", "error", "poison_mark_failed", "worker_id", r.cfg.WorkerID, "event_id", ev.ID, "error", err.Error())
 			return
 		}
 		if rows == 0 {
-			r.log.WarnContext(ctx, "stale worker failed to mark poison after lease expiry", "worker_id", r.cfg.WorkerID, "event_id", ev.ID)
+			r.obs.Event(ctx, slog.LevelWarn, "outbox.publish", "lease_lost", "poison_mark", "worker_id", r.cfg.WorkerID, "event_id", ev.ID)
 			return
 		}
-		r.log.ErrorContext(ctx, "outbox event transitioned to poison after max attempts",
+		r.obs.Event(ctx, slog.LevelError, "outbox.publish", "poison", "max_attempts",
 			"worker_id", r.cfg.WorkerID, "event_id", ev.ID, "event_type", ev.EventType, "attempts", ev.Attempts, "error", procErr.Error())
 		return
 	}
@@ -360,14 +372,14 @@ func (r *OutboxRelay) handleFailure(ctx context.Context, ev dbstore.ClaimOutboxB
 		ClaimToken:   *ev.ClaimToken,
 	})
 	if err != nil {
-		r.log.ErrorContext(ctx, "failed to schedule outbox retry", "worker_id", r.cfg.WorkerID, "event_id", ev.ID, "error", err.Error())
+		r.obs.Event(ctx, slog.LevelError, "outbox.publish", "error", "retry_schedule_failed", "worker_id", r.cfg.WorkerID, "event_id", ev.ID, "error", err.Error())
 		return
 	}
 	if rows == 0 {
-		r.log.WarnContext(ctx, "stale worker failed to schedule retry after lease expiry", "worker_id", r.cfg.WorkerID, "event_id", ev.ID)
+		r.obs.Event(ctx, slog.LevelWarn, "outbox.publish", "lease_lost", "retry_schedule", "worker_id", r.cfg.WorkerID, "event_id", ev.ID)
 		return
 	}
-	r.log.WarnContext(ctx, "outbox event scheduled for backoff retry",
+	r.obs.Event(ctx, slog.LevelWarn, "outbox.publish", "retry", "processing_failed",
 		"worker_id", r.cfg.WorkerID, "event_id", ev.ID, "event_type", ev.EventType, "attempts", ev.Attempts, "retry_in_ms", backoff.Milliseconds())
 }
 

@@ -363,6 +363,73 @@ func TestTicketIssuanceRateLimiting(t *testing.T) {
 	}
 }
 
+// P0.3 Slice H: ticket issuance, rate limiting and rejection are visible as structured events,
+// correlated by request ID, without ever logging the ticket, cookie or CSRF token.
+func TestTicketObservabilityRateLimitAndRedaction(t *testing.T) {
+	f := newRealtimeFixture(t)
+	cookie := f.signIn(t, "ticket-obs@example.test")
+	csrf := f.csrf(t, cookie)
+	headers := map[string]string{"Origin": testOrigin, "Content-Type": jsonCT, "X-CSRF-Token": csrf, "X-Request-Id": "obs-req-1"}
+
+	var tickets []string
+	for i := 0; i < 10; i++ {
+		rec := f.do(http.MethodPost, "/v1/realtime/ticket", "{}", headers, cookie)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("ticket %d: %d", i+1, rec.Code)
+		}
+		var body realtimeTicketResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		tickets = append(tickets, body.Ticket)
+	}
+	limited := f.do(http.MethodPost, "/v1/realtime/ticket", "{}", headers, cookie)
+	if limited.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429, got %d", limited.Code)
+	}
+
+	// A WebSocket upgrade without a ticket, and with an unknown ticket, are both visible rejections.
+	const bogus = "BOGUSTICKETVALUE0123456789"
+	f.do(http.MethodGet, "/v1/realtime/ws", "", map[string]string{"Origin": testOrigin}, nil)
+	f.do(http.MethodGet, "/v1/realtime/ws", "", map[string]string{"Origin": testOrigin, "Sec-WebSocket-Protocol": realtime.TicketSubprotocolPrefix + bogus}, nil)
+
+	events := map[string][]map[string]any{}
+	for _, ln := range strings.Split(strings.TrimSpace(f.safeLogs.String()), "\n") {
+		var m map[string]any
+		if json.Unmarshal([]byte(ln), &m) != nil || m["event"] == nil {
+			continue
+		}
+		key := fmt.Sprintf("%v/%v/%v", m["event"], m["outcome"], m["reason"])
+		events[key] = append(events[key], m)
+	}
+
+	if n := len(events["ticket.issue/issued/<nil>"]); n != 10 {
+		t.Errorf("issued events = %d, want 10", n)
+	}
+	rl := events["ticket.issue/rate_limited/<nil>"]
+	if len(rl) != 1 {
+		t.Fatalf("rate_limited events = %d, want 1 (%v)", len(rl), events)
+	}
+	ra, _ := strconv.Atoi(limited.Header().Get("Retry-After"))
+	if rl[0]["level"] != "WARN" || rl[0]["status"] != float64(429) || rl[0]["retry_after_seconds"] != float64(ra) || rl[0]["request_id"] != "obs-req-1" {
+		t.Errorf("rate limit event wrong: %v (Retry-After %d)", rl[0], ra)
+	}
+	if len(events["ws.upgrade/rejected/ticket_missing"]) != 1 || len(events["ticket.consume/rejected/invalid_expired_or_used"]) != 1 {
+		t.Errorf("upgrade rejections not visible: %v", events)
+	}
+	if got := f.hub.Observer().Snapshot()["events_total{event=ticket.issue,outcome=rate_limited}"]; got != 1 {
+		t.Errorf("rate limit counter = %d", got)
+	}
+
+	raw := f.safeLogs.String()
+	secrets := append([]string{bogus, cookie.Value, csrf}, tickets...)
+	for _, secret := range secrets {
+		if secret != "" && strings.Contains(raw, secret) {
+			t.Errorf("log leaks %q", secret)
+		}
+	}
+}
+
 func TestRealtimeLogoutClosesOnlyLoggedOutSessionWith4401(t *testing.T) {
 	f := newRealtimeFixture(t)
 	ctx := context.Background()
