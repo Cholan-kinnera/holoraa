@@ -211,8 +211,9 @@ func (s *Service) checkHourly(ctx context.Context, tx pgx.Tx, query string, key 
 
 // VerifyResult is returned after a successful sign-in.
 type VerifyResult struct {
-	UserID string
-	Token  string // the raw session token; only its hash is stored
+	UserID           string
+	Token            string // the raw session token; only its hash is stored
+	RevokedSessionID string // non-empty when an existing presented session was rotated
 }
 
 // VerifyCode checks a code and, on success, signs the user in. presentedToken
@@ -285,10 +286,14 @@ func (s *Service) VerifyCode(ctx context.Context, challengeID, code, clientIP, p
 		return VerifyResult{}, err
 	}
 
+	var revokedSessionID string
 	if presentedToken != "" {
-		if _, err := tx.Exec(ctx,
-			`UPDATE sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL`,
-			tokenHash(presentedToken)); err != nil {
+		err := tx.QueryRow(ctx,
+			`UPDATE sessions SET revoked_at = now()
+			  WHERE token_hash = $1 AND revoked_at IS NULL
+			  RETURNING id::text`,
+			tokenHash(presentedToken)).Scan(&revokedSessionID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return VerifyResult{}, fmt.Errorf("rotate session: %w", err)
 		}
 	}
@@ -306,7 +311,7 @@ func (s *Service) VerifyCode(ctx context.Context, challengeID, code, clientIP, p
 	if err := tx.Commit(ctx); err != nil {
 		return VerifyResult{}, fmt.Errorf("commit sign-in: %w", err)
 	}
-	return VerifyResult{UserID: userID, Token: token}, nil
+	return VerifyResult{UserID: userID, Token: token, RevokedSessionID: revokedSessionID}, nil
 }
 
 // failAndCommit records a failed verification for the client address and

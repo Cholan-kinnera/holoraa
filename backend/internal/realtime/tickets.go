@@ -37,6 +37,12 @@ const (
 // ErrInvalidTicket indicates missing, malformed, expired, or already-consumed tickets.
 var ErrInvalidTicket = errors.New("invalid or expired websocket ticket")
 
+// TicketGrant represents the verified user and originating session from a consumed WS ticket.
+type TicketGrant struct {
+	UserID    string
+	SessionID string
+}
+
 // TicketService issues and atomically consumes single-use WebSocket authentication tickets.
 type TicketService struct {
 	queries *dbstore.Queries
@@ -47,9 +53,13 @@ func NewTicketService(pool *pgxpool.Pool) *TicketService {
 	return &TicketService{queries: dbstore.New(pool)}
 }
 
-// Issue creates a 32-byte cryptographically random ticket, stores only its SHA-256
-// digest in ws_tickets with a 60-second expiry, and returns the opaque token + TTL seconds.
-func (ts *TicketService) Issue(ctx context.Context, userID string) (string, int, error) {
+// Issue creates a 32-byte cryptographically random ticket bound to userID and sessionID,
+// stores only its SHA-256 digest in ws_tickets with a 60-second expiry, and returns the
+// opaque token + TTL seconds. Fails closed if sessionID is missing or inactive.
+func (ts *TicketService) Issue(ctx context.Context, userID, sessionID string) (string, int, error) {
+	if userID == "" || sessionID == "" {
+		return "", 0, ErrInvalidTicket
+	}
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return "", 0, fmt.Errorf("generate ticket entropy: %w", err)
@@ -58,32 +68,40 @@ func (ts *TicketService) Issue(ctx context.Context, userID string) (string, int,
 	digest := sha256.Sum256([]byte(token))
 
 	expiresAt := time.Now().UTC().Add(TicketTTL)
-	err := ts.queries.CreateWSTicket(ctx, dbstore.CreateWSTicketParams{
+	rows, err := ts.queries.CreateWSTicket(ctx, dbstore.CreateWSTicketParams{
 		TicketHash: digest[:],
 		UserID:     userID,
+		SessionID:  sessionID,
 		ExpiresAt:  pgtype.Timestamptz{Time: expiresAt, Valid: true},
 	})
 	if err != nil {
 		return "", 0, fmt.Errorf("persist websocket ticket: %w", err)
 	}
+	if rows == 0 {
+		return "", 0, ErrInvalidTicket
+	}
 	return token, int(TicketTTL.Seconds()), nil
 }
 
-// Consume atomically deletes an unexpired ticket digest and returns the authenticated userID.
+// Consume atomically deletes an unexpired ticket digest and returns the authenticated userID
+// and sessionID only if the originating session is still unrevoked and unexpired.
 // The raw ticket is never echoed in returned errors.
-func (ts *TicketService) Consume(ctx context.Context, token string) (string, error) {
+func (ts *TicketService) Consume(ctx context.Context, token string) (TicketGrant, error) {
 	if len(token) < minTicketLen || len(token) > maxTicketLen {
-		return "", ErrInvalidTicket
+		return TicketGrant{}, ErrInvalidTicket
 	}
 	digest := sha256.Sum256([]byte(token))
-	userID, err := ts.queries.ConsumeWSTicket(ctx, digest[:])
+	row, err := ts.queries.ConsumeWSTicket(ctx, digest[:])
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrInvalidTicket
+		return TicketGrant{}, ErrInvalidTicket
 	}
 	if err != nil {
-		return "", fmt.Errorf("consume websocket ticket: %w", err)
+		return TicketGrant{}, fmt.Errorf("consume websocket ticket: %w", err)
 	}
-	return userID, nil
+	if row.UserID == "" || row.SessionID == "" {
+		return TicketGrant{}, ErrInvalidTicket
+	}
+	return TicketGrant{UserID: row.UserID, SessionID: row.SessionID}, nil
 }
 
 // CleanupExpired removes expired rows from ws_tickets.

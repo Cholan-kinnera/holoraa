@@ -13,8 +13,9 @@ test.describe("P0.3 Slice A: Two-browser realtime baseline", () => {
   let pageB: Page;
 
   test.beforeAll(async () => {
-    stack = new LocalTestStack();
+    stack = await LocalTestStack.create();
     stack.migrateUp();
+    stack.clearOtpRateLimits();
     await stack.startApi();
     await stack.startWeb();
   });
@@ -25,8 +26,8 @@ test.describe("P0.3 Slice A: Two-browser realtime baseline", () => {
 
   test.beforeEach(async ({ browser }) => {
     // Independent browser contexts ensure zero shared cookies or storage between users.
-    ctxA = await browser.newContext();
-    ctxB = await browser.newContext();
+    ctxA = await browser.newContext({ baseURL: stack.webUrl });
+    ctxB = await browser.newContext({ baseURL: stack.webUrl });
     pageA = await ctxA.newPage();
     pageB = await ctxB.newPage();
   });
@@ -53,7 +54,7 @@ test.describe("P0.3 Slice A: Two-browser realtime baseline", () => {
     await signInAndOnboard(stack, pageA, userA);
     await signInAndOnboard(stack, pageB, userB);
 
-    const conversationId = await createAcceptedConversation(ctxA, ctxB, userA.username, userB.username);
+    const conversationId = await createAcceptedConversation(stack, ctxA, ctxB, userA.username, userB.username);
 
     // A opens the conversation; B stays in /app inbox with background socket connected.
     await pageA.goto(`/app/c/${conversationId}`);

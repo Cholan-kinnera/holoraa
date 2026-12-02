@@ -18,15 +18,20 @@ import (
 )
 
 const (
-	defaultHubQueueSize      = 1024
-	defaultSendBufferSize    = 64
-	defaultWriteTimeout      = 5 * time.Second
-	defaultHeartbeatInterval = 30 * time.Second
-	defaultIdleTimeout       = 60 * time.Second
-	defaultTypingTTL         = 5 * time.Second
-	defaultMaxInboundBytes   = 16 << 10 // 16 KiB per PRD § 6.4
-	defaultWSSendLimit       = 30       // 30 msgs/min per PRD FR-11
-	defaultWSSendWindow      = time.Minute
+	defaultHubQueueSize         = 1024
+	defaultSendBufferSize       = 64
+	defaultWriteTimeout         = 5 * time.Second
+	defaultHeartbeatInterval    = 30 * time.Second
+	defaultIdleTimeout          = 60 * time.Second
+	defaultTypingTTL            = 5 * time.Second
+	defaultSessionCheckInterval = 30 * time.Second
+	defaultRevokedRetention     = 2 * time.Minute
+	defaultMaxInboundBytes      = 16 << 10 // 16 KiB per PRD § 6.4
+	defaultWSSendLimit          = 30       // 30 msgs/min per PRD FR-11
+	defaultWSSendWindow         = time.Minute
+
+	// StatusSessionEnded is sent when an active session is revoked or expires.
+	StatusSessionEnded websocket.StatusCode = 4401
 )
 
 var (
@@ -38,19 +43,23 @@ var (
 
 // HubConfig configures WebSocket connection management, timeouts, and backpressure limits.
 type HubConfig struct {
-	QueueSize         int
-	SendBufferSize    int
-	WriteTimeout      time.Duration
-	HeartbeatInterval time.Duration
-	IdleTimeout       time.Duration
-	TypingTTL         time.Duration
-	MaxInboundBytes   int64
+	QueueSize               int
+	SendBufferSize          int
+	WriteTimeout            time.Duration
+	HeartbeatInterval       time.Duration
+	IdleTimeout             time.Duration
+	TypingTTL               time.Duration
+	SessionCheckInterval    time.Duration
+	RevokedSessionRetention time.Duration
+	MaxInboundBytes         int64
 	// DispatchGate is an optional barrier channel (closed to release dispatchLoop); nil in production.
 	DispatchGate <-chan struct{}
 	// Optional deterministic concurrency hooks (nil in production).
-	BeforeDispatchLockHook   func(userA, userB string)
-	AfterDispatchCheckHook   func(userA, userB string)
-	OnBlockAttemptCommitHook func(userA, userB string)
+	BeforeDispatchLockHook       func(userA, userB string)
+	AfterDispatchCheckHook       func(userA, userB string)
+	OnBlockAttemptCommitHook     func(userA, userB string)
+	BeforeRegisterHook           func(userID, sessionID string)
+	BeforePostRegisterVerifyHook func(userID, sessionID string)
 }
 
 func (c HubConfig) withDefaults() HubConfig {
@@ -71,6 +80,12 @@ func (c HubConfig) withDefaults() HubConfig {
 	}
 	if c.TypingTTL <= 0 {
 		c.TypingTTL = defaultTypingTTL
+	}
+	if c.SessionCheckInterval <= 0 {
+		c.SessionCheckInterval = defaultSessionCheckInterval
+	}
+	if c.RevokedSessionRetention <= 0 {
+		c.RevokedSessionRetention = defaultRevokedRetention
 	}
 	if c.MaxInboundBytes <= 0 {
 		c.MaxInboundBytes = defaultMaxInboundBytes
@@ -253,6 +268,8 @@ type Hub struct {
 	closed             bool
 	inFlight           int
 	conns              map[string]map[*Client]struct{}
+	sessions           map[string]map[*Client]struct{}
+	revokedSessions    map[string]time.Time
 	typing             map[typingKey]*typingEntry
 	blockedPairs       map[pairKey]struct{}
 	pairEpoch          map[pairKey]uint64
@@ -278,6 +295,8 @@ func NewHub(pool *pgxpool.Pool, msgSvc *messaging.Service, log *slog.Logger, cfg
 		cancel:             cancel,
 		inbox:              make(chan hubQueuedEvent, cfg.QueueSize),
 		conns:              make(map[string]map[*Client]struct{}),
+		sessions:           make(map[string]map[*Client]struct{}),
+		revokedSessions:    make(map[string]time.Time),
 		typing:             make(map[typingKey]*typingEntry),
 		blockedPairs:       make(map[pairKey]struct{}),
 		pairEpoch:          make(map[pairKey]uint64),
@@ -285,10 +304,14 @@ func NewHub(pool *pgxpool.Pool, msgSvc *messaging.Service, log *slog.Logger, cfg
 		pairLocks:          make(map[pairKey]*pairLockEntry),
 		sendLimiter:        newUserLimiter(defaultWSSendLimit, defaultWSSendWindow),
 	}
-	h.wg.Add(1)
+	h.wg.Add(2)
 	go func() {
 		defer h.wg.Done()
 		h.dispatchLoop()
+	}()
+	go func() {
+		defer h.wg.Done()
+		h.sessionCheckLoop()
 	}()
 	return h
 }
@@ -428,22 +451,122 @@ func (h *Hub) UserConnectionCount(userID string) int {
 	return len(h.conns[userID])
 }
 
+// SessionConnectionCount returns how many sockets sessionID currently has connected.
+func (h *Hub) SessionConnectionCount(sessionID string) int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.sessions[sessionID])
+}
+
 // IsUserOnline reports whether userID has at least one active WebSocket connection.
 func (h *Hub) IsUserOnline(userID string) bool {
 	return h.UserConnectionCount(userID) > 0
 }
 
-// ServeConn registers an accepted WebSocket connection and blocks until it disconnects
-// or the Hub shuts down.
-func (h *Hub) ServeConn(ctx context.Context, userID string, conn *websocket.Conn) {
+// CloseSession closes all active WebSocket connections bound to sessionID with code and reason,
+// and tombstones sessionID briefly so any in-flight handshake for that session fails closed.
+// Other active sessions belonging to the same user remain connected.
+func (h *Hub) CloseSession(sessionID string, code websocket.StatusCode, reason string) {
+	if sessionID == "" {
+		return
+	}
+	h.mu.Lock()
+	if h.revokedSessions != nil {
+		h.revokedSessions[sessionID] = time.Now().Add(h.cfg.RevokedSessionRetention)
+	}
+	set := h.sessions[sessionID]
+	var clients []*Client
+	for c := range set {
+		clients = append(clients, c)
+	}
+	h.mu.Unlock()
+
+	for _, c := range clients {
+		c.terminate(code, reason)
+	}
+}
+
+// SweepExpiredSessions queries PostgreSQL for all session IDs currently registered on the Hub
+// and terminates any session that has been revoked, expired, or removed.
+func (h *Hub) SweepExpiredSessions(ctx context.Context) {
+	now := time.Now()
+	h.mu.Lock()
+	for sid, exp := range h.revokedSessions {
+		if now.After(exp) {
+			delete(h.revokedSessions, sid)
+		}
+	}
+	if h.closed || len(h.sessions) == 0 {
+		h.mu.Unlock()
+		return
+	}
+	sessionIDs := make([]string, 0, len(h.sessions))
+	for sid := range h.sessions {
+		sessionIDs = append(sessionIDs, sid)
+	}
+	h.mu.Unlock()
+
+	qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	activeIDs, err := h.queries.ListActiveSessionIDs(qctx, sessionIDs)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			h.log.ErrorContext(ctx, "sweep expired websocket sessions", "error", err.Error())
+		}
+		return
+	}
+
+	activeSet := make(map[string]struct{}, len(activeIDs))
+	for _, id := range activeIDs {
+		activeSet[id] = struct{}{}
+	}
+	for _, sid := range sessionIDs {
+		if _, ok := activeSet[sid]; !ok {
+			h.CloseSession(sid, StatusSessionEnded, "session expired")
+		}
+	}
+}
+
+func (h *Hub) sessionCheckLoop() {
+	ticker := time.NewTicker(h.cfg.SessionCheckInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-h.ctx.Done():
+			return
+		case <-ticker.C:
+			h.SweepExpiredSessions(h.ctx)
+		}
+	}
+}
+
+func (h *Hub) isSessionActiveDB(ctx context.Context, sessionID, userID string) (bool, error) {
+	qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return h.queries.IsSessionActiveForUser(qctx, dbstore.IsSessionActiveForUserParams{
+		SessionID: sessionID,
+		UserID:    userID,
+	})
+}
+
+// ServeConn registers an accepted WebSocket connection bound to userID and sessionID and blocks
+// until it disconnects, its session ends, or the Hub shuts down.
+func (h *Hub) ServeConn(ctx context.Context, userID, sessionID string, conn *websocket.Conn) {
+	if !messaging.IsValidUUID(userID) || !messaging.IsValidUUID(sessionID) {
+		_ = conn.Close(StatusSessionEnded, "session required")
+		return
+	}
+
 	conn.SetReadLimit(h.cfg.MaxInboundBytes)
 
 	client := &Client{
-		hub:    h,
-		userID: userID,
-		conn:   conn,
-		send:   make(chan []byte, h.cfg.SendBufferSize),
-		done:   make(chan struct{}),
+		hub:       h,
+		userID:    userID,
+		sessionID: sessionID,
+		conn:      conn,
+		send:      make(chan []byte, h.cfg.SendBufferSize),
+		done:      make(chan struct{}),
 	}
 	client.lastReadUnixNano.Store(time.Now().UnixNano())
 
@@ -451,15 +574,40 @@ func (h *Hub) ServeConn(ctx context.Context, userID string, conn *websocket.Conn
 	// to be the very first frame transmitted ahead of any outbox/presence events.
 	h.sendConnectionReady(ctx, client)
 
-	registered, firstDevice := h.register(client)
+	if h.cfg.BeforeRegisterHook != nil {
+		h.cfg.BeforeRegisterHook(userID, sessionID)
+	}
+
+	registered, revoked := h.register(client)
 	if !registered {
-		client.closeWithCode(websocket.StatusGoingAway, "server shutting down")
+		if revoked {
+			client.closeWithCode(StatusSessionEnded, "session ended")
+		} else {
+			client.closeWithCode(websocket.StatusGoingAway, "server shutting down")
+		}
 		return
 	}
 	defer h.unregister(client)
 
-	// Broadcast online presence only when transitioning 0 -> 1 devices.
-	if firstDevice {
+	if h.cfg.BeforePostRegisterVerifyHook != nil {
+		h.cfg.BeforePostRegisterVerifyHook(userID, sessionID)
+	}
+
+	// Authoritatively re-verify session status after registration so any concurrent
+	// logout or expiration committed between ticket consumption and register() fails closed.
+	active, err := h.isSessionActiveDB(ctx, sessionID, userID)
+	if err != nil || !active {
+		if err != nil && !errors.Is(err, context.Canceled) {
+			h.log.ErrorContext(ctx, "verify websocket session", "error", err.Error())
+		}
+		client.closeDone()
+		client.closeWithCode(StatusSessionEnded, "session ended")
+		h.wg.Add(-2)
+		return
+	}
+
+	// Mark verified and broadcast online presence only when transitioning 0 -> 1 verified devices.
+	if h.activateClient(client) {
 		h.broadcastPresence(userID, "online")
 	}
 
@@ -528,6 +676,9 @@ func (h *Hub) Close() {
 	h.wg.Wait()
 
 	h.mu.Lock()
+	clear(h.conns)
+	clear(h.sessions)
+	clear(h.revokedSessions)
 	clear(h.blockedPairs)
 	clear(h.pairEpoch)
 	clear(h.activeStagedByPair)
@@ -695,11 +846,17 @@ func (h *Hub) enqueueToUser(userID string, payload []byte) {
 	}
 }
 
-func (h *Hub) register(c *Client) (registered bool, firstDevice bool) {
+func (h *Hub) register(c *Client) (registered bool, revoked bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
 		return false, false
+	}
+	if exp, ok := h.revokedSessions[c.sessionID]; ok {
+		if time.Now().Before(exp) {
+			return false, true
+		}
+		delete(h.revokedSessions, c.sessionID)
 	}
 	h.wg.Add(2)
 	set, ok := h.conns[c.userID]
@@ -707,20 +864,58 @@ func (h *Hub) register(c *Client) (registered bool, firstDevice bool) {
 		set = make(map[*Client]struct{})
 		h.conns[c.userID] = set
 	}
-	first := len(set) == 0
 	set[c] = struct{}{}
-	return true, first
+
+	sessSet, ok := h.sessions[c.sessionID]
+	if !ok {
+		sessSet = make(map[*Client]struct{})
+		h.sessions[c.sessionID] = sessSet
+	}
+	sessSet[c] = struct{}{}
+
+	return true, false
+}
+
+func (h *Hub) activateClient(c *Client) (firstVerified bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	set := h.conns[c.userID]
+	if _, ok := set[c]; !ok {
+		return false
+	}
+	c.verified = true
+	verifiedCount := 0
+	for peer := range set {
+		if peer.verified {
+			verifiedCount++
+		}
+	}
+	return verifiedCount == 1
 }
 
 func (h *Hub) unregister(c *Client) {
 	c.closeDone()
 
 	h.mu.Lock()
+	wasVerified := c.verified
 	set := h.conns[c.userID]
 	if set != nil {
 		delete(set, c)
 		if len(set) == 0 {
 			delete(h.conns, c.userID)
+		}
+	}
+	if sessSet := h.sessions[c.sessionID]; sessSet != nil {
+		delete(sessSet, c)
+		if len(sessSet) == 0 {
+			delete(h.sessions, c.sessionID)
+		}
+	}
+	anyVerifiedLeft := false
+	for peer := range h.conns[c.userID] {
+		if peer.verified {
+			anyVerifiedLeft = true
+			break
 		}
 	}
 	lastDevice := len(h.conns[c.userID]) == 0
@@ -749,7 +944,7 @@ func (h *Hub) unregister(c *Client) {
 		h.emitTyping(stoppedConvs[i], c.userID, ent.peerID, "typing.stopped")
 	}
 
-	if lastDevice {
+	if wasVerified && !anyVerifiedLeft {
 		h.broadcastPresence(c.userID, "offline")
 	}
 }
@@ -821,22 +1016,37 @@ func (h *Hub) broadcastPresence(userID, status string) {
 
 // Client represents one authenticated WebSocket connection (one device/tab).
 type Client struct {
-	hub              *Hub
-	userID           string
-	conn             *websocket.Conn
-	send             chan []byte
-	done             chan struct{}
-	doneOnce         sync.Once
-	closeOnce        sync.Once
-	lastReadUnixNano atomic.Int64
-	enqueuedCount    atomic.Int64
-	dequeuedCount    atomic.Int64
+	hub                *Hub
+	userID             string
+	sessionID          string
+	conn               *websocket.Conn
+	send               chan []byte
+	done               chan struct{}
+	doneOnce           sync.Once
+	closeOnce          sync.Once
+	closeReasonMu      sync.Mutex
+	pendingCloseCode   websocket.StatusCode
+	pendingCloseReason string
+	verified           bool // protected by hub.mu
+	lastReadUnixNano   atomic.Int64
+	enqueuedCount      atomic.Int64
+	dequeuedCount      atomic.Int64
 }
 
 func (c *Client) closeDone() {
 	c.doneOnce.Do(func() {
 		close(c.done)
 	})
+}
+
+func (c *Client) terminate(code websocket.StatusCode, reason string) {
+	c.closeReasonMu.Lock()
+	if c.pendingCloseCode == 0 {
+		c.pendingCloseCode = code
+		c.pendingCloseReason = reason
+	}
+	c.closeReasonMu.Unlock()
+	c.closeDone()
 }
 
 func (c *Client) closeWithCode(code websocket.StatusCode, reason string) {
@@ -881,6 +1091,16 @@ func (c *Client) readPump(hubCtx context.Context) {
 	}
 }
 
+func (c *Client) closePendingReason() {
+	c.closeReasonMu.Lock()
+	code := c.pendingCloseCode
+	reason := c.pendingCloseReason
+	c.closeReasonMu.Unlock()
+	if code != 0 {
+		c.closeWithCode(code, reason)
+	}
+}
+
 func (c *Client) writePump(hubCtx context.Context) {
 	hbInterval := c.hub.cfg.HeartbeatInterval
 	idleCheckInterval := hbInterval
@@ -897,11 +1117,23 @@ func (c *Client) writePump(hubCtx context.Context) {
 	lastPingSent := time.Now()
 
 	for {
+		// Always prioritize termination/shutdown before writing queued frames (e.g. connection.ready).
 		select {
+		case <-c.done:
+			c.closePendingReason()
+			return
 		case <-hubCtx.Done():
 			c.closeWithCode(websocket.StatusGoingAway, "server shutting down")
 			return
+		default:
+		}
+
+		select {
 		case <-c.done:
+			c.closePendingReason()
+			return
+		case <-hubCtx.Done():
+			c.closeWithCode(websocket.StatusGoingAway, "server shutting down")
 			return
 		case frame := <-c.send:
 			c.dequeuedCount.Add(1)

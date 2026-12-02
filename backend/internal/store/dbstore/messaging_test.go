@@ -790,27 +790,38 @@ func TestWebSocketTicketLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sessHash := sha256.Sum256([]byte("session-token-secret"))
+	var sessionID string
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO sessions (user_id, token_hash, idle_expires_at, absolute_expires_at)
+		 VALUES ($1, $2, now() + interval '14 days', now() + interval '30 days')
+		 RETURNING id::text`,
+		user.ID, sessHash[:],
+	).Scan(&sessionID); err != nil {
+		t.Fatalf("create session: %v", err)
+	}
 
 	hash := sha256.Sum256([]byte("valid-random-ticket-secret"))
 
-	// 1. Create ticket expiring in 60 seconds
+	// 1. Create ticket expiring in 60 seconds bound to sessionID
 	expiresAt := time.Now().Add(60 * time.Second)
-	err = q.CreateWSTicket(ctx, dbstore.CreateWSTicketParams{
+	rows, err := q.CreateWSTicket(ctx, dbstore.CreateWSTicketParams{
 		TicketHash: hash[:],
 		UserID:     user.ID,
+		SessionID:  sessionID,
 		ExpiresAt:  pgtype.Timestamptz{Time: expiresAt, Valid: true},
 	})
-	if err != nil {
-		t.Fatalf("create ticket: %v", err)
+	if err != nil || rows != 1 {
+		t.Fatalf("create ticket: rows=%d err=%v", rows, err)
 	}
 
 	// 2. Consume ticket (single-use)
-	consumedUser, err := q.ConsumeWSTicket(ctx, hash[:])
+	consumed, err := q.ConsumeWSTicket(ctx, hash[:])
 	if err != nil {
 		t.Fatalf("consume ticket: %v", err)
 	}
-	if consumedUser != user.ID {
-		t.Fatalf("expected user ID %s, got %s", user.ID, consumedUser)
+	if consumed.UserID != user.ID || consumed.SessionID != sessionID {
+		t.Fatalf("expected user=%s session=%s, got %+v", user.ID, sessionID, consumed)
 	}
 
 	// 3. Second consume attempt must fail (already deleted)

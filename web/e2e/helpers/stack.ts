@@ -1,5 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,11 +10,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "..", "..", "..");
 const WEB_DIR = path.resolve(HERE, "..", "..");
 const API_BIN = path.join(REPO_ROOT, "bin", "api");
-
-export const E2E_API_PORT = Number(process.env.E2E_API_PORT || 18080);
-export const E2E_WEB_PORT = Number(process.env.E2E_WEB_PORT || 3100);
-export const E2E_API_URL = `http://127.0.0.1:${E2E_API_PORT}`;
-export const E2E_WEB_URL = `http://localhost:${E2E_WEB_PORT}`;
 
 function loadRootEnv(): Record<string, string> {
   const result: Record<string, string> = {};
@@ -33,10 +29,31 @@ function loadRootEnv(): Record<string, string> {
   return result;
 }
 
-async function waitForHttpOk(url: string, timeoutMs = 20_000): Promise<void> {
+async function allocateFreePort(): Promise<number> {
+  return new Promise<number>((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      if (!addr || typeof addr === "string") {
+        srv.close();
+        reject(new Error("failed to allocate TCP port"));
+        return;
+      }
+      const port = addr.port;
+      srv.close((err) => (err ? reject(err) : resolve(port)));
+    });
+  });
+}
+
+async function waitForHttpOk(url: string, proc: ChildProcess, label: string, timeoutMs = 20_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let lastErr: unknown;
   while (Date.now() < deadline) {
+    if (proc.exitCode !== null || proc.signalCode !== null) {
+      throw new Error(`${label} exited prematurely (code=${proc.exitCode}, signal=${proc.signalCode})`);
+    }
     try {
       const res = await fetch(url);
       if (res.ok) return;
@@ -65,14 +82,25 @@ async function waitForProcessExit(proc: ChildProcess, timeoutMs = 10_000): Promi
 
 export class LocalTestStack {
   readonly mailOutboxDir: string;
+  readonly apiPort: number;
+  readonly webPort: number;
+  readonly apiUrl: string;
+  readonly apiLocalhostUrl: string;
+  readonly webUrl: string;
   private readonly envVars: NodeJS.ProcessEnv;
   private apiProc: ChildProcess | null = null;
   private webProc: ChildProcess | null = null;
 
-  constructor() {
+  private constructor(apiPort: number, webPort: number) {
     if (!fs.existsSync(API_BIN)) {
       throw new Error(`Missing ${API_BIN}. Run "make build" before running E2E tests.`);
     }
+    this.apiPort = apiPort;
+    this.webPort = webPort;
+    this.apiUrl = `http://127.0.0.1:${apiPort}`;
+    this.apiLocalhostUrl = `http://localhost:${apiPort}`;
+    this.webUrl = `http://localhost:${webPort}`;
+
     this.mailOutboxDir = fs.mkdtempSync(path.join(os.tmpdir(), "holoraa-e2e-mail-"));
     const rootEnv = loadRootEnv();
     const dbUrl = process.env.HOLORAA_DATABASE_URL || rootEnv.HOLORAA_DATABASE_URL;
@@ -90,13 +118,19 @@ export class LocalTestStack {
       HOLORAA_LOG_LEVEL: "warn",
       HOLORAA_MAIL_PROVIDER: "fake",
       HOLORAA_MAIL_OUTBOX_DIR: this.mailOutboxDir,
-      HOLORAA_HTTP_ADDR: `127.0.0.1:${E2E_API_PORT}`,
-      HOLORAA_API_URL: E2E_API_URL,
-      HOLORAA_ALLOWED_ORIGINS: E2E_WEB_URL,
+      HOLORAA_HTTP_ADDR: `127.0.0.1:${apiPort}`,
+      HOLORAA_API_URL: this.apiUrl,
+      HOLORAA_ALLOWED_ORIGINS: this.webUrl,
       HOSTNAME: "127.0.0.1",
-      PORT: String(E2E_WEB_PORT),
+      PORT: String(webPort),
       NODE_ENV: "production",
     };
+  }
+
+  static async create(): Promise<LocalTestStack> {
+    const apiPort = process.env.E2E_API_PORT ? Number(process.env.E2E_API_PORT) : await allocateFreePort();
+    const webPort = process.env.E2E_WEB_PORT ? Number(process.env.E2E_WEB_PORT) : await allocateFreePort();
+    return new LocalTestStack(apiPort, webPort);
   }
 
   migrateUp(): void {
@@ -109,16 +143,17 @@ export class LocalTestStack {
 
   async startApi(): Promise<void> {
     if (this.apiProc && this.apiProc.exitCode === null) return;
-    this.apiProc = spawn(API_BIN, ["serve"], {
+    const proc = spawn(API_BIN, ["serve"], {
       cwd: REPO_ROOT,
       env: this.envVars,
       stdio: "pipe",
     });
-    this.apiProc.stderr?.on("data", (chunk: Buffer) => {
+    this.apiProc = proc;
+    proc.stderr?.on("data", (chunk: Buffer) => {
       const text = chunk.toString("utf8").trim();
       if (text) console.error(`[api stderr] ${text}`);
     });
-    await waitForHttpOk(`${E2E_API_URL}/v1/health`);
+    await waitForHttpOk(`${this.apiUrl}/v1/health`, proc, "api");
   }
 
   async stopApi(): Promise<void> {
@@ -131,26 +166,22 @@ export class LocalTestStack {
     }
   }
 
-  async restartApi(): Promise<void> {
-    await this.stopApi();
-    await this.startApi();
-  }
-
   async startWeb(): Promise<void> {
     if (this.webProc && this.webProc.exitCode === null) return;
     if (!fs.existsSync(path.join(WEB_DIR, ".next", "BUILD_ID"))) {
       throw new Error(`Missing production Next.js build in ${WEB_DIR}/.next. Run "npm run build" in web/ first.`);
     }
-    this.webProc = spawn(process.execPath, ["server.mjs"], {
+    const proc = spawn(process.execPath, ["server.mjs"], {
       cwd: WEB_DIR,
       env: this.envVars,
       stdio: "pipe",
     });
-    this.webProc.stderr?.on("data", (chunk: Buffer) => {
+    this.webProc = proc;
+    proc.stderr?.on("data", (chunk: Buffer) => {
       const text = chunk.toString("utf8").trim();
       if (text) console.error(`[web stderr] ${text}`);
     });
-    await waitForHttpOk(`${E2E_WEB_URL}/status`);
+    await waitForHttpOk(`${this.webUrl}/status`, proc, "web");
   }
 
   async stopAll(): Promise<void> {
@@ -164,6 +195,61 @@ export class LocalTestStack {
     }
     await this.stopApi().catch(() => {});
     fs.rmSync(this.mailOutboxDir, { recursive: true, force: true });
+  }
+
+  /** Shifts recent OTP send timestamps back 2h so local/E2E runs avoid 60s email & 20/h loopback rate limits. */
+  clearOtpRateLimits(): void {
+    const dbUrl = this.envVars.HOLORAA_DATABASE_URL!;
+    const sql =
+      "UPDATE auth_events SET created_at = created_at - interval '2 hours' WHERE kind = 'otp_sent' AND created_at > now() - interval '2 hours';";
+
+    // Direct psql connects to any target URL (CI PostgreSQL service containers or local PG).
+    try {
+      execFileSync("psql", [dbUrl, "-v", "ON_ERROR_STOP=1", "-c", sql], { stdio: "pipe" });
+      return;
+    } catch {
+      // Fall through to container-based psql when psql is not installed on the host.
+    }
+
+    const parsed = new URL(dbUrl);
+    const dbUser = decodeURIComponent(parsed.username || "holoraa");
+    const dbName = parsed.pathname.replace(/^\//, "") || "holoraa_dev";
+
+    try {
+      execFileSync(
+        "docker",
+        [
+          "compose",
+          "--env-file",
+          path.join(REPO_ROOT, ".env"),
+          "-f",
+          path.join(REPO_ROOT, "infra", "compose", "docker-compose.yml"),
+          "exec",
+          "-T",
+          "postgres",
+          "psql",
+          "-U",
+          dbUser,
+          "-d",
+          dbName,
+          "-v",
+          "ON_ERROR_STOP=1",
+          "-c",
+          sql,
+        ],
+        { cwd: REPO_ROOT, stdio: "pipe" },
+      );
+      return;
+    } catch {
+      // Fall through if compose is unavailable or an explicit container override is used.
+    }
+
+    const container = process.env.E2E_POSTGRES_CONTAINER || "holoraa-v2-postgres";
+    execFileSync(
+      "docker",
+      ["exec", container, "psql", "-U", dbUser, "-d", dbName, "-v", "ON_ERROR_STOP=1", "-c", sql],
+      { stdio: "pipe" },
+    );
   }
 
   async readLatestOtpFor(email: string, sinceMs: number, timeoutMs = 10_000): Promise<string> {
@@ -186,6 +272,24 @@ export class LocalTestStack {
     }
     throw new Error(`Timed out waiting for OTP email in outbox for ${normalized}`);
   }
+}
+
+export async function signInExisting(
+  stack: LocalTestStack,
+  page: Page,
+  email: string,
+): Promise<void> {
+  const startedAt = Date.now();
+  await page.goto("/sign-in");
+  await page.locator('input[name="email"]').fill(email);
+  await page.getByRole("button", { name: "Send code" }).click();
+
+  await page.locator('input[name="code"]').waitFor({ state: "visible" });
+  const otp = await stack.readLatestOtpFor(email, startedAt);
+  await page.locator('input[name="code"]').fill(otp);
+  await page.getByRole("button", { name: "Sign in" }).click();
+
+  await page.waitForURL(/\/app$/);
 }
 
 export async function signInAndOnboard(
@@ -212,13 +316,14 @@ export async function signInAndOnboard(
 }
 
 export async function createAcceptedConversation(
+  stack: LocalTestStack,
   ctxA: BrowserContext,
   ctxB: BrowserContext,
   usernameA: string,
   usernameB: string,
 ): Promise<string> {
   // Use localhost (not 127.0.0.1) so Playwright's host-only cookie jar sends the session cookie.
-  const apiLocalhost = `http://localhost:${E2E_API_PORT}`;
+  const apiLocalhost = stack.apiLocalhostUrl;
   const sessionA = await ctxA.request.get(`${apiLocalhost}/v1/auth/session`);
   if (!sessionA.ok()) throw new Error(`A session check failed: ${sessionA.status()}`);
   const sessionAData = (await sessionA.json()) as { csrfToken: string };
@@ -226,8 +331,8 @@ export async function createAcceptedConversation(
   if (!sessionB.ok()) throw new Error(`B session check failed: ${sessionB.status()}`);
   const sessionBData = (await sessionB.json()) as { csrfToken: string };
 
-  const headersA = { Origin: E2E_WEB_URL, "X-CSRF-Token": sessionAData.csrfToken };
-  const headersB = { Origin: E2E_WEB_URL, "X-CSRF-Token": sessionBData.csrfToken };
+  const headersA = { Origin: stack.webUrl, "X-CSRF-Token": sessionAData.csrfToken };
+  const headersB = { Origin: stack.webUrl, "X-CSRF-Token": sessionBData.csrfToken };
 
   // Mutual follow so the direct conversation starts in "accepted" status.
   const followAB = await ctxA.request.post(`${apiLocalhost}/v1/users/${usernameB}/follow`, { headers: headersA });

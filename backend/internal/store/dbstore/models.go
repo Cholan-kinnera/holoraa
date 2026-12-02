@@ -133,4 +133,5 @@ type WsTicket struct {
 	UserID     string             `json:"user_id"`
 	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	SessionID  string             `json:"session_id"`
 }

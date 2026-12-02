@@ -396,16 +396,50 @@ WHERE c.status = 'accepted'
   );
 
 -- WebSocket Tickets
--- name: CreateWSTicket :exec
-INSERT INTO ws_tickets (ticket_hash, user_id, expires_at)
-VALUES ($1, $2, $3);
+-- name: CreateWSTicket :execrows
+INSERT INTO ws_tickets (ticket_hash, user_id, session_id, expires_at)
+SELECT @ticket_hash, s.user_id, s.id, @expires_at
+FROM sessions s
+WHERE s.id = @session_id::uuid
+  AND s.user_id = @user_id::uuid
+  AND s.revoked_at IS NULL
+  AND now() < s.idle_expires_at
+  AND now() < s.absolute_expires_at;
 
 -- name: ConsumeWSTicket :one
-DELETE FROM ws_tickets
-WHERE ticket_hash = $1
-  AND expires_at > now()
-RETURNING user_id;
+WITH deleted AS (
+    DELETE FROM ws_tickets
+    WHERE ticket_hash = $1
+      AND expires_at > now()
+    RETURNING user_id, session_id
+)
+SELECT d.user_id, d.session_id
+FROM deleted d
+JOIN sessions s ON s.id = d.session_id
+WHERE s.user_id = d.user_id
+  AND s.revoked_at IS NULL
+  AND now() < s.idle_expires_at
+  AND now() < s.absolute_expires_at;
 
 -- name: CleanupExpiredWSTickets :execrows
 DELETE FROM ws_tickets
 WHERE expires_at <= now();
+
+-- name: IsSessionActiveForUser :one
+SELECT EXISTS (
+    SELECT 1
+    FROM sessions s
+    WHERE s.id = @session_id::uuid
+      AND s.user_id = @user_id::uuid
+      AND s.revoked_at IS NULL
+      AND now() < s.idle_expires_at
+      AND now() < s.absolute_expires_at
+)::boolean;
+
+-- name: ListActiveSessionIDs :many
+SELECT id
+FROM sessions
+WHERE id = ANY(@session_ids::uuid[])
+  AND revoked_at IS NULL
+  AND now() < idle_expires_at
+  AND now() < absolute_expires_at;

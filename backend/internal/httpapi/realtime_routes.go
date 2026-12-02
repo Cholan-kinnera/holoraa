@@ -38,7 +38,12 @@ func (d Deps) issueRealtimeTicket(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	ticket, expiresIn, err := d.Tickets.Issue(r.Context(), sess.UserID)
+	ticket, expiresIn, err := d.Tickets.Issue(r.Context(), sess.UserID, sess.ID)
+	if errors.Is(err, realtime.ErrInvalidTicket) {
+		d.clearSessionCookie(w)
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
 	if err != nil {
 		d.Log.ErrorContext(r.Context(), "issue realtime ticket", "error", err.Error())
 		d.writeProblem(w, r, http.StatusInternalServerError, "An internal error occurred.")
@@ -69,7 +74,7 @@ func (d Deps) upgradeWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, err := d.Tickets.Consume(r.Context(), rawTicket)
+	grant, err := d.Tickets.Consume(r.Context(), rawTicket)
 	if errors.Is(err, realtime.ErrInvalidTicket) {
 		d.writeProblem(w, r, http.StatusUnauthorized, "Invalid or expired realtime ticket.")
 		return
@@ -89,5 +94,5 @@ func (d Deps) upgradeWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	d.Hub.ServeConn(r.Context(), userID, conn)
+	d.Hub.ServeConn(r.Context(), grant.UserID, grant.SessionID, conn)
 }

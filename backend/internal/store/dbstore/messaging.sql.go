@@ -179,17 +179,31 @@ func (q *Queries) CleanupExpiredWSTickets(ctx context.Context) (int64, error) {
 }
 
 const consumeWSTicket = `-- name: ConsumeWSTicket :one
-DELETE FROM ws_tickets
-WHERE ticket_hash = $1
-  AND expires_at > now()
-RETURNING user_id
+WITH deleted AS (
+    DELETE FROM ws_tickets
+    WHERE ticket_hash = $1
+      AND expires_at > now()
+    RETURNING user_id, session_id
+)
+SELECT d.user_id, d.session_id
+FROM deleted d
+JOIN sessions s ON s.id = d.session_id
+WHERE s.user_id = d.user_id
+  AND s.revoked_at IS NULL
+  AND now() < s.idle_expires_at
+  AND now() < s.absolute_expires_at
 `
 
-func (q *Queries) ConsumeWSTicket(ctx context.Context, ticketHash []byte) (string, error) {
+type ConsumeWSTicketRow struct {
+	UserID    string `json:"user_id"`
+	SessionID string `json:"session_id"`
+}
+
+func (q *Queries) ConsumeWSTicket(ctx context.Context, ticketHash []byte) (ConsumeWSTicketRow, error) {
 	row := q.db.QueryRow(ctx, consumeWSTicket, ticketHash)
-	var user_id string
-	err := row.Scan(&user_id)
-	return user_id, err
+	var i ConsumeWSTicketRow
+	err := row.Scan(&i.UserID, &i.SessionID)
+	return i, err
 }
 
 const createBlock = `-- name: CreateBlock :exec
@@ -310,21 +324,36 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 	return i, err
 }
 
-const createWSTicket = `-- name: CreateWSTicket :exec
-INSERT INTO ws_tickets (ticket_hash, user_id, expires_at)
-VALUES ($1, $2, $3)
+const createWSTicket = `-- name: CreateWSTicket :execrows
+INSERT INTO ws_tickets (ticket_hash, user_id, session_id, expires_at)
+SELECT $1, s.user_id, s.id, $2
+FROM sessions s
+WHERE s.id = $3::uuid
+  AND s.user_id = $4::uuid
+  AND s.revoked_at IS NULL
+  AND now() < s.idle_expires_at
+  AND now() < s.absolute_expires_at
 `
 
 type CreateWSTicketParams struct {
 	TicketHash []byte             `json:"ticket_hash"`
-	UserID     string             `json:"user_id"`
 	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	SessionID  string             `json:"session_id"`
+	UserID     string             `json:"user_id"`
 }
 
 // WebSocket Tickets
-func (q *Queries) CreateWSTicket(ctx context.Context, arg CreateWSTicketParams) error {
-	_, err := q.db.Exec(ctx, createWSTicket, arg.TicketHash, arg.UserID, arg.ExpiresAt)
-	return err
+func (q *Queries) CreateWSTicket(ctx context.Context, arg CreateWSTicketParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createWSTicket,
+		arg.TicketHash,
+		arg.ExpiresAt,
+		arg.SessionID,
+		arg.UserID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteBlock = `-- name: DeleteBlock :execrows
@@ -838,6 +867,30 @@ func (q *Queries) IsOutboxLeaseValid(ctx context.Context, arg IsOutboxLeaseValid
 	return valid, err
 }
 
+const isSessionActiveForUser = `-- name: IsSessionActiveForUser :one
+SELECT EXISTS (
+    SELECT 1
+    FROM sessions s
+    WHERE s.id = $1::uuid
+      AND s.user_id = $2::uuid
+      AND s.revoked_at IS NULL
+      AND now() < s.idle_expires_at
+      AND now() < s.absolute_expires_at
+)::boolean
+`
+
+type IsSessionActiveForUserParams struct {
+	SessionID string `json:"session_id"`
+	UserID    string `json:"user_id"`
+}
+
+func (q *Queries) IsSessionActiveForUser(ctx context.Context, arg IsSessionActiveForUserParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isSessionActiveForUser, arg.SessionID, arg.UserID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listActiveConversationIDsForUser = `-- name: ListActiveConversationIDsForUser :many
 SELECT c.id
 FROM conversations c
@@ -849,6 +902,35 @@ ORDER BY c.updated_at DESC
 // Realtime Presence & Connection Helpers
 func (q *Queries) ListActiveConversationIDsForUser(ctx context.Context, userID string) ([]string, error) {
 	rows, err := q.db.Query(ctx, listActiveConversationIDsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActiveSessionIDs = `-- name: ListActiveSessionIDs :many
+SELECT id
+FROM sessions
+WHERE id = ANY($1::uuid[])
+  AND revoked_at IS NULL
+  AND now() < idle_expires_at
+  AND now() < absolute_expires_at
+`
+
+func (q *Queries) ListActiveSessionIDs(ctx context.Context, sessionIds []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listActiveSessionIDs, sessionIds)
 	if err != nil {
 		return nil, err
 	}

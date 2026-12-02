@@ -2,6 +2,8 @@ package realtime_test
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +38,26 @@ func createUser(t testing.TB, pool *pgxpool.Pool, username string) string {
 		t.Fatalf("create user %s: %v", username, err)
 	}
 	return id
+}
+
+func createSession(t testing.TB, pool *pgxpool.Pool, userID string) string {
+	t.Helper()
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		t.Fatalf("rand token: %v", err)
+	}
+	hash := sha256.Sum256(raw[:])
+	var sessID string
+	err := pool.QueryRow(context.Background(),
+		`INSERT INTO sessions (user_id, token_hash, idle_expires_at, absolute_expires_at)
+		 VALUES ($1, $2, now() + interval '14 days', now() + interval '30 days')
+		 RETURNING id::text`,
+		userID, hash[:],
+	).Scan(&sessID)
+	if err != nil {
+		t.Fatalf("create session for %s: %v", userID, err)
+	}
+	return sessID
 }
 
 func makeMutual(t testing.TB, pool *pgxpool.Pool, a, b string) {
@@ -145,7 +167,7 @@ func startTestWSServer(t *testing.T, _ *pgxpool.Pool, hub *realtime.Hub, tickets
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		uid, err := tickets.Consume(r.Context(), tok)
+		grant, err := tickets.Consume(r.Context(), tok)
 		if err != nil {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
@@ -157,7 +179,7 @@ func startTestWSServer(t *testing.T, _ *pgxpool.Pool, hub *realtime.Hub, tickets
 		if err != nil {
 			return
 		}
-		hub.ServeConn(r.Context(), uid, conn)
+		hub.ServeConn(r.Context(), grant.UserID, grant.SessionID, conn)
 	}))
 	t.Cleanup(srv.Close)
 	return srv
@@ -189,7 +211,8 @@ func TestTicketExpirySingleUseAndHashStorage(t *testing.T) {
 	ctx := context.Background()
 
 	alice := createUser(t, pool, "alice_tick")
-	token, ttl, err := tickets.Issue(ctx, alice)
+	aliceSess := createSession(t, pool, alice)
+	token, ttl, err := tickets.Issue(ctx, alice, aliceSess)
 	if err != nil {
 		t.Fatalf("issue ticket: %v", err)
 	}
@@ -214,8 +237,8 @@ func TestTicketExpirySingleUseAndHashStorage(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			uid, err := tickets.Consume(ctx, token)
-			if err == nil && uid == alice {
+			grant, err := tickets.Consume(ctx, token)
+			if err == nil && grant.UserID == alice && grant.SessionID == aliceSess {
 				wins.Add(1)
 			}
 		}()
@@ -226,7 +249,7 @@ func TestTicketExpirySingleUseAndHashStorage(t *testing.T) {
 	}
 
 	// Expired ticket is rejected and cleaned up.
-	expiredTok, _, err := tickets.Issue(ctx, alice)
+	expiredTok, _, err := tickets.Issue(ctx, alice, aliceSess)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +293,7 @@ func TestMultiDeviceDeliveryAndPresenceIsolation(t *testing.T) {
 	}
 
 	// Connect Bob first so Bob observes Alice's presence transitions.
-	bobTok, _, _ := tickets.Issue(ctx, bob)
+	bobTok, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bobConn := dialWSWithTicket(t, srv, bobTok)
 	bobCh, _ := startReader(t, bobConn)
 	if f := nextFrame(t, bobCh, 3*time.Second); f.Type != "connection.ready" {
@@ -278,7 +301,7 @@ func TestMultiDeviceDeliveryAndPresenceIsolation(t *testing.T) {
 	}
 
 	// Connect Alice Device 1.
-	t1, _, _ := tickets.Issue(ctx, alice)
+	t1, _, _ := tickets.Issue(ctx, alice, createSession(t, pool, alice))
 	aDev1 := dialWSWithTicket(t, srv, t1)
 	aCh1, _ := startReader(t, aDev1)
 	if f := nextFrame(t, aCh1, 3*time.Second); f.Type != "connection.ready" {
@@ -292,7 +315,7 @@ func TestMultiDeviceDeliveryAndPresenceIsolation(t *testing.T) {
 	}
 
 	// Connect Alice Device 2.
-	t2, _, _ := tickets.Issue(ctx, alice)
+	t2, _, _ := tickets.Issue(ctx, alice, createSession(t, pool, alice))
 	aDev2 := dialWSWithTicket(t, srv, t2)
 	aCh2, _ := startReader(t, aDev2)
 	if f := nextFrame(t, aCh2, 3*time.Second); f.Type != "connection.ready" {
@@ -354,12 +377,12 @@ func TestSlowClientBackpressureIsolation(t *testing.T) {
 	}
 
 	// Fast device actively drains via startReader; Slow device never calls Read.
-	tFast, _, _ := tickets.Issue(ctx, alice)
+	tFast, _, _ := tickets.Issue(ctx, alice, createSession(t, pool, alice))
 	fastConn := dialWSWithTicket(t, srv, tFast)
 	fastCh, _ := startReader(t, fastConn)
 	_ = nextFrameOfType(t, fastCh, "connection.ready", 2*time.Second)
 
-	tSlow, _, _ := tickets.Issue(ctx, alice)
+	tSlow, _, _ := tickets.Issue(ctx, alice, createSession(t, pool, alice))
 	slowConn := dialWSWithTicket(t, srv, tSlow)
 	// Do NOT read from slowConn so its TCP buffer and outbound queue saturate.
 
@@ -422,7 +445,7 @@ func TestOutboxLeaseExpiryFencingAndCrashRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bobTok, _, _ := tickets.Issue(ctx, bob)
+	bobTok, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bobConn := dialWSWithTicket(t, srv, bobTok)
 	bobCh, _ := startReader(t, bobConn)
 	_ = nextFrameOfType(t, bobCh, "connection.ready", 2*time.Second)
@@ -549,12 +572,12 @@ func TestBlockVsRelayConcurrencyAndNoResurrectionOnUnblock(t *testing.T) {
 	}
 
 	// Connect both Alice and Bob WS clients and drain initial handshake/presence frames.
-	aTok, _, _ := tickets.Issue(ctx, alice)
+	aTok, _, _ := tickets.Issue(ctx, alice, createSession(t, pool, alice))
 	aConn := dialWSWithTicket(t, srv, aTok)
 	aCh, _ := startReader(t, aConn)
 	_ = nextFrameOfType(t, aCh, "connection.ready", 2*time.Second)
 
-	bTok, _, _ := tickets.Issue(ctx, bob)
+	bTok, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bConn := dialWSWithTicket(t, srv, bTok)
 	bCh, _ := startReader(t, bConn)
 	_ = nextFrameOfType(t, bCh, "connection.ready", 2*time.Second)
@@ -667,17 +690,17 @@ func TestTypingEphemeralAuthorizationExpiryAndIdleTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	aTok, _, _ := tickets.Issue(ctx, alice)
+	aTok, _, _ := tickets.Issue(ctx, alice, createSession(t, pool, alice))
 	aConn := dialWSWithTicket(t, srv, aTok)
 	aCh, _ := startReader(t, aConn)
 	_ = nextFrameOfType(t, aCh, "connection.ready", 2*time.Second)
 
-	bTok, _, _ := tickets.Issue(ctx, bob)
+	bTok, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bConn := dialWSWithTicket(t, srv, bTok)
 	bCh, _ := startReader(t, bConn)
 	_ = nextFrameOfType(t, bCh, "connection.ready", 2*time.Second)
 
-	eTok, _, _ := tickets.Issue(ctx, eve)
+	eTok, _, _ := tickets.Issue(ctx, eve, createSession(t, pool, eve))
 	eConn := dialWSWithTicket(t, srv, eTok)
 	eCh, eErrCh := startReader(t, eConn)
 	_ = nextFrameOfType(t, eCh, "connection.ready", 2*time.Second)
@@ -755,12 +778,12 @@ func TestReadAndDeliveryPrivacyAndWSSendIdempotency(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	aTok, _, _ := tickets.Issue(ctx, alice)
+	aTok, _, _ := tickets.Issue(ctx, alice, createSession(t, pool, alice))
 	aConn := dialWSWithTicket(t, srv, aTok)
 	aCh, _ := startReader(t, aConn)
 	_ = nextFrameOfType(t, aCh, "connection.ready", 2*time.Second)
 
-	bTok, _, _ := tickets.Issue(ctx, bob)
+	bTok, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bConn := dialWSWithTicket(t, srv, bTok)
 	bCh, _ := startReader(t, bConn)
 	_ = nextFrameOfType(t, bCh, "connection.ready", 2*time.Second)
@@ -839,9 +862,9 @@ func TestConcurrentRelayAndHubShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	aTok, _, _ := tickets.Issue(ctx, alice)
+	aTok, _, _ := tickets.Issue(ctx, alice, createSession(t, pool, alice))
 	aConn := dialWSWithTicket(t, srv, aTok)
-	bTok, _, _ := tickets.Issue(ctx, bob)
+	bTok, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bConn := dialWSWithTicket(t, srv, bTok)
 
 	startReader(t, aConn)
@@ -885,7 +908,7 @@ func TestRelayFailureAfterEnqueueBeforeCommitAndDedup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bTok, _, _ := tickets.Issue(ctx, bob)
+	bTok, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bConn := dialWSWithTicket(t, srv, bTok)
 	bCh, _ := startReader(t, bConn)
 	_ = nextFrameOfType(t, bCh, "connection.ready", 2*time.Second)
@@ -973,7 +996,7 @@ func TestRelayDBFailureDuringPublishedUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bTok, _, _ := tickets.Issue(ctx, bob)
+	bTok, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bConn := dialWSWithTicket(t, srv, bTok)
 	bCh, _ := startReader(t, bConn)
 	_ = nextFrameOfType(t, bCh, "connection.ready", 2*time.Second)
@@ -1056,7 +1079,7 @@ func TestHubQueueSaturationPreservesOutboxEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bTok, _, _ := tickets.Issue(ctx, bob)
+	bTok, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bConn := dialWSWithTicket(t, srv, bTok)
 	bCh, _ := startReader(t, bConn)
 	_ = nextFrameOfType(t, bCh, "connection.ready", 2*time.Second)
@@ -1124,7 +1147,7 @@ func TestBlockVsRelayWhileRelayHoldsPairLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bTok, _, _ := tickets.Issue(ctx, bob)
+	bTok, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bConn := dialWSWithTicket(t, srv, bTok)
 	bCh, _ := startReader(t, bConn)
 	_ = nextFrameOfType(t, bCh, "connection.ready", 2*time.Second)
@@ -1262,7 +1285,7 @@ func TestCommitGatedDispatchDiscardsRolledBackEventWithDispatchGate(t *testing.T
 		t.Fatal(err)
 	}
 
-	bTok, _, _ := tickets.Issue(ctx, bob)
+	bTok, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bConn := dialWSWithTicket(t, srv, bTok)
 	bCh, _ := startReader(t, bConn)
 	_ = nextFrameOfType(t, bCh, "connection.ready", 2*time.Second)
@@ -1338,12 +1361,12 @@ func TestCommitGatedDispatchBlockAfterCommitSuppressesQueuedEvent(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	aTok, _, _ := tickets.Issue(ctx, alice)
+	aTok, _, _ := tickets.Issue(ctx, alice, createSession(t, pool, alice))
 	aConn := dialWSWithTicket(t, srv, aTok)
 	aCh, _ := startReader(t, aConn)
 	_ = nextFrameOfType(t, aCh, "connection.ready", 2*time.Second)
 
-	bTok, _, _ := tickets.Issue(ctx, bob)
+	bTok, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bConn := dialWSWithTicket(t, srv, bTok)
 	bCh, _ := startReader(t, bConn)
 	_ = nextFrameOfType(t, bCh, "connection.ready", 2*time.Second)
@@ -1390,7 +1413,7 @@ func TestCommitGatedDispatchBlockAfterCommitSuppressesQueuedEvent(t *testing.T) 
 	msgSvc.SetRealtimeHooks(nil, hub2)
 	srv2 := startTestWSServer(t, pool, hub2, tickets)
 
-	bTok2, _, _ := tickets.Issue(ctx, bob)
+	bTok2, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bConn2 := dialWSWithTicket(t, srv2, bTok2)
 	bCh2, _ := startReader(t, bConn2)
 	_ = nextFrameOfType(t, bCh2, "connection.ready", 2*time.Second)
@@ -1432,7 +1455,7 @@ func TestCommitGatedShutdownAndPartialConnectivity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bTok, _, _ := tickets.Issue(ctx, bob)
+	bTok, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bConn := dialWSWithTicket(t, srvA, bTok)
 	bCh, _ := startReader(t, bConn)
 	_ = nextFrameOfType(t, bCh, "connection.ready", 2*time.Second)
@@ -1454,7 +1477,7 @@ func TestCommitGatedShutdownAndPartialConnectivity(t *testing.T) {
 	// Uncommitted StageConversationEvent followed by hub.Close() -> Commit() is a safe discard.
 	hubShut := realtime.NewHub(pool, msgSvc, log, realtime.HubConfig{})
 	srvShut := startTestWSServer(t, pool, hubShut, tickets)
-	aTok0, _, _ := tickets.Issue(ctx, alice)
+	aTok0, _, _ := tickets.Issue(ctx, alice, createSession(t, pool, alice))
 	aConn0 := dialWSWithTicket(t, srvShut, aTok0)
 	aCh0, _ := startReader(t, aConn0)
 	_ = nextFrameOfType(t, aCh0, "connection.ready", 2*time.Second)
@@ -1476,7 +1499,7 @@ func TestCommitGatedShutdownAndPartialConnectivity(t *testing.T) {
 	defer hubB.Close()
 	srvB := startTestWSServer(t, pool, hubB, tickets)
 
-	aTok, _, _ := tickets.Issue(ctx, alice)
+	aTok, _, _ := tickets.Issue(ctx, alice, createSession(t, pool, alice))
 	aConn := dialWSWithTicket(t, srvB, aTok)
 	aCh, _ := startReader(t, aConn)
 	_ = nextFrameOfType(t, aCh, "connection.ready", 2*time.Second)
@@ -1554,7 +1577,7 @@ func TestBlockCommitVsFinalDispatchRaceAndBufferState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bTok1, _, _ := tickets.Issue(ctx, bob)
+	bTok1, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bConn1 := dialWSWithTicket(t, srv1, bTok1)
 	bCh1, _ := startReader(t, bConn1)
 	_ = nextFrameOfType(t, bCh1, "connection.ready", 2*time.Second)
@@ -1655,7 +1678,7 @@ func TestBlockCommitVsFinalDispatchRaceAndBufferState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bTok2, _, _ := tickets.Issue(ctx, bob2)
+	bTok2, _, _ := tickets.Issue(ctx, bob2, createSession(t, pool, bob2))
 	bConn2 := dialWSWithTicket(t, srv2, bTok2)
 	bCh2, _ := startReader(t, bConn2)
 	_ = nextFrameOfType(t, bCh2, "connection.ready", 2*time.Second)
@@ -1731,12 +1754,12 @@ func TestNormalDeliveryWithMultipleSessionsAndSimultaneousBlocks(t *testing.T) {
 	}
 
 	// Bob connects 2 distinct active WebSocket sessions (multi-device).
-	t1, _, _ := tickets.Issue(ctx, bob)
+	t1, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	c1 := dialWSWithTicket(t, srv, t1)
 	ch1, _ := startReader(t, c1)
 	_ = nextFrameOfType(t, ch1, "connection.ready", 2*time.Second)
 
-	t2, _, _ := tickets.Issue(ctx, bob)
+	t2, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	c2 := dialWSWithTicket(t, srv, t2)
 	ch2, _ := startReader(t, c2)
 	_ = nextFrameOfType(t, ch2, "connection.ready", 2*time.Second)
@@ -1818,7 +1841,7 @@ func TestPairStateLifecycleAndBoundedCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bTok, _, _ := tickets.Issue(ctx, bob)
+	bTok, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
 	bConn := dialWSWithTicket(t, srv, bTok)
 	bCh, _ := startReader(t, bConn)
 	_ = nextFrameOfType(t, bCh, "connection.ready", 2*time.Second)
@@ -1890,7 +1913,7 @@ func TestWebSocketMessageSendRateLimiting(t *testing.T) {
 	t.Cleanup(hub.Close)
 	srv := startTestWSServer(t, pool, hub, tickets)
 
-	tok, _, err := tickets.Issue(ctx, alice)
+	tok, _, err := tickets.Issue(ctx, alice, createSession(t, pool, alice))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1938,7 +1961,7 @@ func TestWebSocketMalformedEnvelopesAndUnknownEvents(t *testing.T) {
 	t.Cleanup(hub.Close)
 	srv := startTestWSServer(t, pool, hub, tickets)
 
-	tok, _, err := tickets.Issue(ctx, alice)
+	tok, _, err := tickets.Issue(ctx, alice, createSession(t, pool, alice))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2003,7 +2026,7 @@ func TestWebSocketOversizedInboundFrame(t *testing.T) {
 	t.Cleanup(hub.Close)
 	srv := startTestWSServer(t, pool, hub, tickets)
 
-	tok, _, err := tickets.Issue(ctx, alice)
+	tok, _, err := tickets.Issue(ctx, alice, createSession(t, pool, alice))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2035,4 +2058,392 @@ func TestWebSocketOversizedInboundFrame(t *testing.T) {
 			break
 		}
 	}
+}
+
+func waitForCloseCode4401(t *testing.T, errs <-chan error, timeout time.Duration) {
+	t.Helper()
+	select {
+	case err, ok := <-errs:
+		if !ok || err == nil {
+			t.Fatalf("expected close error 4401, got ok=%v err=%v", ok, err)
+		}
+		if code := websocket.CloseStatus(err); code != realtime.StatusSessionEnded {
+			t.Fatalf("close code = %v, want %v (4401); err=%v", code, realtime.StatusSessionEnded, err)
+		}
+	case <-time.After(timeout):
+		t.Fatalf("timed out waiting for close code 4401 after %s", timeout)
+	}
+}
+
+func TestSessionBoundTicketFailClosedOnInvalidOrRevokedOrExpiredSession(t *testing.T) {
+	pool := testdb.Pool(t)
+	ctx := context.Background()
+	tickets := realtime.NewTicketService(pool)
+
+	alice := createUser(t, pool, "alice_sb_fail")
+	bob := createUser(t, pool, "bob_sb_fail")
+	aliceSess := createSession(t, pool, alice)
+	bobSess := createSession(t, pool, bob)
+
+	// 1. Issue rejects empty, malformed, mismatched-user, revoked, and expired sessions.
+	if _, _, err := tickets.Issue(ctx, alice, ""); !errors.Is(err, realtime.ErrInvalidTicket) {
+		t.Fatalf("empty sessionID: got %v, want ErrInvalidTicket", err)
+	}
+	if _, _, err := tickets.Issue(ctx, alice, bobSess); !errors.Is(err, realtime.ErrInvalidTicket) {
+		t.Fatalf("mismatched session owner: got %v, want ErrInvalidTicket", err)
+	}
+	if _, _, err := tickets.Issue(ctx, alice, messaging.NewUUID()); !errors.Is(err, realtime.ErrInvalidTicket) {
+		t.Fatalf("unknown sessionID: got %v, want ErrInvalidTicket", err)
+	}
+
+	// Issue a valid ticket before revoking session, then revoke before Consume.
+	revokedTok, _, err := tickets.Issue(ctx, alice, aliceSess)
+	if err != nil {
+		t.Fatalf("issue before revoke: %v", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE sessions SET revoked_at = now() WHERE id = $1", aliceSess); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := tickets.Issue(ctx, alice, aliceSess); !errors.Is(err, realtime.ErrInvalidTicket) {
+		t.Fatalf("issue on revoked session: got %v, want ErrInvalidTicket", err)
+	}
+	if _, err := tickets.Consume(ctx, revokedTok); !errors.Is(err, realtime.ErrInvalidTicket) {
+		t.Fatalf("consume after session revoke: got %v, want ErrInvalidTicket", err)
+	}
+	// Pre-revocation ticket must have been burned when rejected.
+	var remaining int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM ws_tickets WHERE session_id = $1", aliceSess).Scan(&remaining); err != nil {
+		t.Fatal(err)
+	}
+	if remaining != 0 {
+		t.Fatalf("expected revoked ticket to be consumed/deleted, found %d", remaining)
+	}
+
+	// Idle and absolute expiry checks on Consume.
+	idleSess := createSession(t, pool, alice)
+	idleTok, _, err := tickets.Issue(ctx, alice, idleSess)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE sessions SET idle_expires_at = now() - interval '1 second' WHERE id = $1", idleSess); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tickets.Consume(ctx, idleTok); !errors.Is(err, realtime.ErrInvalidTicket) {
+		t.Fatalf("consume after idle expiry: got %v, want ErrInvalidTicket", err)
+	}
+
+	absSess := createSession(t, pool, alice)
+	absTok, _, err := tickets.Issue(ctx, alice, absSess)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE sessions SET idle_expires_at = now() - interval '2 seconds', absolute_expires_at = now() - interval '1 second' WHERE id = $1", absSess); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tickets.Consume(ctx, absTok); !errors.Is(err, realtime.ErrInvalidTicket) {
+		t.Fatalf("consume after absolute expiry: got %v, want ErrInvalidTicket", err)
+	}
+
+	// 2. ServeConn with unresolved/empty sessionID fails closed immediately with 4401 without registering.
+	hub := realtime.NewHub(pool, messaging.NewService(pool), slog.Default(), realtime.HubConfig{})
+	t.Cleanup(hub.Close)
+	badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if err != nil {
+			return
+		}
+		hub.ServeConn(r.Context(), alice, "", conn)
+	}))
+	t.Cleanup(badSrv.Close)
+
+	wsURL := "ws" + strings.TrimPrefix(badSrv.URL, "http")
+	dctx, dcancel := context.WithTimeout(ctx, 5*time.Second)
+	defer dcancel()
+	badConn, _, err := websocket.Dial(dctx, wsURL, nil)
+	if err != nil {
+		t.Fatalf("dial badSrv: %v", err)
+	}
+	defer badConn.CloseNow()
+	_, badErrs := startReader(t, badConn)
+	waitForCloseCode4401(t, badErrs, 2*time.Second)
+	if hub.ActiveConnections() != 0 {
+		t.Fatalf("expected 0 registered connections for empty session, got %d", hub.ActiveConnections())
+	}
+}
+
+func TestCloseSessionTerminatesOnlyTargetSession(t *testing.T) {
+	pool := testdb.Pool(t)
+	ctx := context.Background()
+
+	alice := createUser(t, pool, "alice_sess_iso")
+	bob := createUser(t, pool, "bob_sess_iso")
+	makeMutual(t, pool, alice, bob)
+
+	msgSvc := messaging.NewService(pool)
+	if _, _, err := msgSvc.GetOrCreateDirectConversation(ctx, alice, "bob_sess_iso"); err != nil {
+		t.Fatalf("create direct conversation: %v", err)
+	}
+	tickets := realtime.NewTicketService(pool)
+	hub := realtime.NewHub(pool, msgSvc, slog.Default(), realtime.HubConfig{})
+	t.Cleanup(hub.Close)
+	srv := startTestWSServer(t, pool, hub, tickets)
+
+	bobSess := createSession(t, pool, bob)
+	bobTok, _, _ := tickets.Issue(ctx, bob, bobSess)
+	bobConn := dialWSWithTicket(t, srv, bobTok)
+	bobFrames, _ := startReader(t, bobConn)
+	_ = nextFrameOfType(t, bobFrames, "connection.ready", 2*time.Second)
+
+	s1 := createSession(t, pool, alice)
+	s2 := createSession(t, pool, alice)
+
+	// Two tabs under Session S1, one tab under Session S2.
+	t1a, _, _ := tickets.Issue(ctx, alice, s1)
+	t1b, _, _ := tickets.Issue(ctx, alice, s1)
+	t2, _, _ := tickets.Issue(ctx, alice, s2)
+
+	c1a := dialWSWithTicket(t, srv, t1a)
+	c1b := dialWSWithTicket(t, srv, t1b)
+	c2 := dialWSWithTicket(t, srv, t2)
+
+	f1a, e1a := startReader(t, c1a)
+	f1b, e1b := startReader(t, c1b)
+	f2, e2 := startReader(t, c2)
+
+	_ = nextFrameOfType(t, f1a, "connection.ready", 2*time.Second)
+	_ = nextFrameOfType(t, f1b, "connection.ready", 2*time.Second)
+	_ = nextFrameOfType(t, f2, "connection.ready", 2*time.Second)
+	_ = nextFrameOfType(t, bobFrames, "presence.updated", 2*time.Second) // online
+
+	if hub.SessionConnectionCount(s1) != 2 || hub.SessionConnectionCount(s2) != 1 {
+		t.Fatalf("unexpected counts before close: s1=%d s2=%d", hub.SessionConnectionCount(s1), hub.SessionConnectionCount(s2))
+	}
+
+	// Terminate only S1.
+	hub.CloseSession(s1, realtime.StatusSessionEnded, "session ended")
+
+	waitForCloseCode4401(t, e1a, 2*time.Second)
+	waitForCloseCode4401(t, e1b, 2*time.Second)
+
+	// Wait briefly for unregister on S1 connections while verifying S2 stays alive.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && hub.SessionConnectionCount(s1) > 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if hub.SessionConnectionCount(s1) != 0 {
+		t.Fatalf("expected s1 count=0 after CloseSession, got %d", hub.SessionConnectionCount(s1))
+	}
+	if hub.SessionConnectionCount(s2) != 1 || !hub.IsUserOnline(alice) {
+		t.Fatalf("expected s2 count=1 and alice online, got s2=%d online=%v", hub.SessionConnectionCount(s2), hub.IsUserOnline(alice))
+	}
+
+	// S2 must remain responsive and Bob must not receive offline presence.
+	select {
+	case err := <-e2:
+		t.Fatalf("sibling session s2 closed unexpectedly: %v", err)
+	default:
+	}
+	writeFrame(t, c2, "ping", map[string]interface{}{})
+	_ = nextFrameOfType(t, f2, "pong", 2*time.Second)
+	assertNoFrame(t, bobFrames, 150*time.Millisecond)
+}
+
+func TestHubExpirySweepClosesExpiredSessions(t *testing.T) {
+	pool := testdb.Pool(t)
+	ctx := context.Background()
+
+	alice := createUser(t, pool, "alice_sweep")
+	msgSvc := messaging.NewService(pool)
+	tickets := realtime.NewTicketService(pool)
+	hub := realtime.NewHub(pool, msgSvc, slog.Default(), realtime.HubConfig{
+		SessionCheckInterval: 20 * time.Millisecond,
+	})
+	t.Cleanup(hub.Close)
+	srv := startTestWSServer(t, pool, hub, tickets)
+
+	sIdle := createSession(t, pool, alice)
+	sAbs := createSession(t, pool, alice)
+	sLive := createSession(t, pool, alice)
+
+	tokIdle, _, _ := tickets.Issue(ctx, alice, sIdle)
+	tokAbs, _, _ := tickets.Issue(ctx, alice, sAbs)
+	tokLive, _, _ := tickets.Issue(ctx, alice, sLive)
+
+	cIdle := dialWSWithTicket(t, srv, tokIdle)
+	cAbs := dialWSWithTicket(t, srv, tokAbs)
+	cLive := dialWSWithTicket(t, srv, tokLive)
+
+	fIdle, eIdle := startReader(t, cIdle)
+	fAbs, eAbs := startReader(t, cAbs)
+	fLive, _ := startReader(t, cLive)
+
+	_ = nextFrameOfType(t, fIdle, "connection.ready", 2*time.Second)
+	_ = nextFrameOfType(t, fAbs, "connection.ready", 2*time.Second)
+	_ = nextFrameOfType(t, fLive, "connection.ready", 2*time.Second)
+
+	// Expire sIdle and sAbs in PostgreSQL; keep sLive valid.
+	if _, err := pool.Exec(ctx, "UPDATE sessions SET idle_expires_at = now() - interval '1 second' WHERE id = $1", sIdle); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE sessions SET idle_expires_at = now() - interval '2 seconds', absolute_expires_at = now() - interval '1 second' WHERE id = $1", sAbs); err != nil {
+		t.Fatal(err)
+	}
+
+	waitForCloseCode4401(t, eIdle, 2*time.Second)
+	waitForCloseCode4401(t, eAbs, 2*time.Second)
+
+	// Live session remains functional.
+	writeFrame(t, cLive, "ping", map[string]interface{}{})
+	_ = nextFrameOfType(t, fLive, "pong", 2*time.Second)
+	if hub.SessionConnectionCount(sLive) != 1 {
+		t.Fatalf("expected live session count=1, got %d", hub.SessionConnectionCount(sLive))
+	}
+}
+
+func TestServeConnCloseSessionHandshakeRaceFailsClosed(t *testing.T) {
+	pool := testdb.Pool(t)
+	ctx := context.Background()
+
+	// Race 1: CloseSession fires after Consume/Accept and BEFORE Hub.register.
+	t.Run("revoke_before_register", func(t *testing.T) {
+		alice := createUser(t, pool, "alice_race_pre")
+		sessID := createSession(t, pool, alice)
+		tickets := realtime.NewTicketService(pool)
+
+		hookReached := make(chan struct{})
+		releaseHook := make(chan struct{})
+		var hub *realtime.Hub
+		hub = realtime.NewHub(pool, messaging.NewService(pool), slog.Default(), realtime.HubConfig{
+			BeforeRegisterHook: func(_, sid string) {
+				if sid == sessID {
+					close(hookReached)
+					<-releaseHook
+				}
+			},
+		})
+		t.Cleanup(hub.Close)
+		srv := startTestWSServer(t, pool, hub, tickets)
+
+		tok, _, err := tickets.Issue(ctx, alice, sessID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn := dialWSWithTicket(t, srv, tok)
+		_, errs := startReader(t, conn)
+
+		<-hookReached
+		if _, err := pool.Exec(ctx, "UPDATE sessions SET revoked_at = now() WHERE id = $1", sessID); err != nil {
+			t.Fatal(err)
+		}
+		hub.CloseSession(sessID, realtime.StatusSessionEnded, "session ended")
+		close(releaseHook)
+
+		waitForCloseCode4401(t, errs, 2*time.Second)
+		if hub.SessionConnectionCount(sessID) != 0 {
+			t.Fatalf("zombie socket registered after tombstone: count=%d", hub.SessionConnectionCount(sessID))
+		}
+	})
+
+	// Race 2: Direct DB revocation happens AFTER Hub.register and BEFORE post-register DB verify.
+	// Also confirm a connected peer receives NO false "offline" presence event for the rejected socket.
+	t.Run("revoke_between_register_and_verify", func(t *testing.T) {
+		alice := createUser(t, pool, "alice_race_post")
+		bob := createUser(t, pool, "bob_race_post")
+		makeMutual(t, pool, alice, bob)
+		msgSvc := messaging.NewService(pool)
+		if _, _, err := msgSvc.GetOrCreateDirectConversation(ctx, alice, "bob_race_post"); err != nil {
+			t.Fatal(err)
+		}
+		sessID := createSession(t, pool, alice)
+		bobSess := createSession(t, pool, bob)
+		tickets := realtime.NewTicketService(pool)
+
+		hookReached := make(chan struct{})
+		releaseHook := make(chan struct{})
+		hub := realtime.NewHub(pool, msgSvc, slog.Default(), realtime.HubConfig{
+			BeforePostRegisterVerifyHook: func(_, sid string) {
+				if sid == sessID {
+					close(hookReached)
+					<-releaseHook
+				}
+			},
+		})
+		t.Cleanup(hub.Close)
+		srv := startTestWSServer(t, pool, hub, tickets)
+
+		bobTok, _, err := tickets.Issue(ctx, bob, bobSess)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bobConn := dialWSWithTicket(t, srv, bobTok)
+		bobFrames, _ := startReader(t, bobConn)
+		_ = nextFrameOfType(t, bobFrames, "connection.ready", 2*time.Second)
+
+		tok, _, err := tickets.Issue(ctx, alice, sessID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn := dialWSWithTicket(t, srv, tok)
+		frames, errs := startReader(t, conn)
+
+		<-hookReached
+		if _, err := pool.Exec(ctx, "UPDATE sessions SET revoked_at = now() WHERE id = $1", sessID); err != nil {
+			t.Fatal(err)
+		}
+		close(releaseHook)
+
+		waitForCloseCode4401(t, errs, 2*time.Second)
+		select {
+		case f := <-frames:
+			t.Fatalf("unexpected frame transmitted before post-register session verification: %+v", f)
+		default:
+		}
+		assertNoFrame(t, bobFrames, 150*time.Millisecond)
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) && hub.SessionConnectionCount(sessID) > 0 {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if hub.SessionConnectionCount(sessID) != 0 {
+			t.Fatalf("expected 0 connections after unregister, got %d", hub.SessionConnectionCount(sessID))
+		}
+	})
+
+	// Race 3: CloseSession terminates the registered client after isSessionActiveDB passes and before
+	// writePump flushes queued connection.ready; writePump must prioritize c.done and send 4401 only.
+	t.Run("close_before_writepump_no_ready_flush", func(t *testing.T) {
+		for i := 0; i < 10; i++ {
+			alice := createUser(t, pool, fmt.Sprintf("alice_race_wp_%d", i))
+			sessID := createSession(t, pool, alice)
+			tickets := realtime.NewTicketService(pool)
+
+			var hub *realtime.Hub
+			hub = realtime.NewHub(pool, messaging.NewService(pool), slog.Default(), realtime.HubConfig{
+				BeforePostRegisterVerifyHook: func(_, sid string) {
+					if sid == sessID {
+						hub.CloseSession(sessID, realtime.StatusSessionEnded, "session ended")
+					}
+				},
+			})
+			srv := startTestWSServer(t, pool, hub, tickets)
+
+			tok, _, err := tickets.Issue(ctx, alice, sessID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn := dialWSWithTicket(t, srv, tok)
+			frames, errs := startReader(t, conn)
+
+			waitForCloseCode4401(t, errs, 2*time.Second)
+			select {
+			case f, ok := <-frames:
+				if ok {
+					t.Fatalf("iteration %d: terminated socket flushed queued frame before 4401 close: %+v", i, f)
+				}
+			default:
+			}
+			_ = conn.CloseNow()
+			srv.Close()
+			hub.Close()
+		}
+	})
 }
