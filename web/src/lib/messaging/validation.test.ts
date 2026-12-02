@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { validateMessageContent, validatePaginationLimit, validateUuid } from "./validation";
+import {
+  validateMessageContent,
+  validatePaginationLimit,
+  validateSequenceNum,
+  validateUuid,
+} from "./validation";
 
 describe("validateUuid", () => {
   it("accepts a standard lowercase or uppercase UUID", () => {
@@ -52,5 +57,27 @@ describe("validatePaginationLimit", () => {
 
   it.each([0, -1, 101, 1.5, NaN])("refuses %j", (limit) => {
     expect(validatePaginationLimit(limit)).toBe("Limit must be an integer between 1 and 100.");
+  });
+});
+
+describe("validateSequenceNum", () => {
+  it("accepts positive safe integers", () => {
+    expect(validateSequenceNum(1)).toBeNull();
+    expect(validateSequenceNum(42)).toBeNull();
+  });
+
+  it.each([0, -1, 1.5, NaN, Infinity, "1", null, undefined])("refuses %j", (seq) => {
+    expect(validateSequenceNum(seq)).toBe("Invalid sequenceNum: must be a positive integer.");
+  });
+});
+
+describe("validateSequenceNum", () => {
+  it("accepts positive safe integers", () => {
+    expect(validateSequenceNum(1)).toBeNull();
+    expect(validateSequenceNum(42)).toBeNull();
+  });
+
+  it.each([0, -1, -100, 1.5, NaN, Infinity, "3", null, undefined])("refuses %j", (val) => {
+    expect(validateSequenceNum(val)).toContain("positive integer");
   });
 });

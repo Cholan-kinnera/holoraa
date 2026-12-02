@@ -1276,13 +1276,25 @@ func (h *Hub) handleMessageDelivered(ctx context.Context, c *Client, raw json.Ra
 	var p struct {
 		ConversationID string `json:"conversationId"`
 		MessageID      string `json:"messageId"`
+		SequenceNum    *int64 `json:"sequenceNum"`
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		h.sendErrorFrame(c, "BAD_REQUEST", "Invalid message.delivered payload.", "")
 		return
 	}
-	if err := h.messaging.MarkDelivered(ctx, c.userID, p.ConversationID, p.MessageID); err != nil {
-		h.mapServiceErrorFrame(c, err, "")
+	switch {
+	case p.SequenceNum != nil && p.MessageID == "":
+		if err := h.messaging.MarkDeliveredUpTo(ctx, c.userID, p.ConversationID, *p.SequenceNum); err != nil {
+			h.mapServiceErrorFrame(c, err, "")
+			return
+		}
+	case p.MessageID != "" && p.SequenceNum == nil:
+		if err := h.messaging.MarkDelivered(ctx, c.userID, p.ConversationID, p.MessageID); err != nil {
+			h.mapServiceErrorFrame(c, err, "")
+			return
+		}
+	default:
+		h.sendErrorFrame(c, "BAD_REQUEST", "Invalid message.delivered payload.", "")
 		return
 	}
 	h.wakeRelay()

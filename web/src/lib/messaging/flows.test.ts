@@ -12,6 +12,7 @@ import {
   getOrCreateDirectConversation,
   issueRealtimeTicket,
   listConversations,
+  markConversationDelivered,
   markConversationRead,
   markMessageDelivered,
   sendMessage,
@@ -427,6 +428,25 @@ describe("markConversationRead & markMessageDelivered flows", () => {
       messageId: "223e4567-e89b-12d3-a456-426614174000",
     });
     expect(res).toEqual({ ok: true });
+  });
+
+  it("acknowledges delivery watermark up to sequence on 204", async () => {
+    const calls: Recorded[] = [];
+    const client = fakeClient(
+      {
+        "POST /v1/conversations/123e4567-e89b-12d3-a456-426614174000/delivered": { status: 204 },
+      },
+      calls,
+    );
+    const res = await markConversationDelivered(client, {
+      origin: "http://localhost:3000",
+      cookieHeader: "sess=abc",
+      csrfToken: "csrf-xyz",
+      conversationId: "123e4567-e89b-12d3-a456-426614174000",
+      sequenceNum: 5,
+    });
+    expect(res).toEqual({ ok: true });
+    expect(calls[0]?.body).toEqual({ sequenceNum: 5 });
   });
 });
 

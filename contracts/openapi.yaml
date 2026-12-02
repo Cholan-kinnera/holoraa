@@ -754,6 +754,40 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/conversations/{id}/delivered:
+    post:
+      operationId: markConversationDelivered
+      summary: Mark messages delivered up to sequence
+      description: Advances caller's monotonic delivery sequence watermark and marks incoming messages up to that sequence as delivered.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarkDeliveredRequest"
+      responses:
+        "204":
+          description: Delivery watermark updated.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/conversations/{id}/messages/{messageId}/delivered:
     post:
       operationId: markMessageDelivered
@@ -1514,6 +1548,14 @@ components:
         messageId:
           type: string
           format: uuid
+    MarkDeliveredRequest:
+      type: object
+      additionalProperties: false
+      required: [sequenceNum]
+      properties:
+        sequenceNum:
+          type: integer
+          minimum: 1
     RealtimeTicketResponse:
       type: object
       additionalProperties: false

@@ -121,8 +121,9 @@ test.describe("P0.3 Slice C: Offline message catch-up on reconnect", () => {
       expect(texts[i]).toContain(expectedOrder[i]!);
     }
 
-    // HTTP catch-up alone must not falsely mark Bob's missed messages as delivered or read.
-    await expect(statusLocatorB).toHaveAttribute("aria-label", "Sent");
+    // Catch-up fetches trigger explicit sequence-watermark delivery acks for missed incoming messages,
+    // transitioning Bob's UI from "Sent" to "Delivered" without falsely marking them "Read".
+    await expect(statusLocatorB).toHaveAttribute("aria-label", "Delivered", { timeout: 15_000 });
 
     // 5. Subsequent live message after catch-up still delivers cleanly in order without duplicates.
     const msg5 = `catchup-5-live-${suffix}`;

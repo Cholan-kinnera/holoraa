@@ -554,3 +554,114 @@ func TestMessagingCatchupAfterRoutes(t *testing.T) {
 		t.Fatalf("logged-out bob catchup: got %d, want 401", rec.Code)
 	}
 }
+
+func TestMessagingDeliveryWatermarkRoutes(t *testing.T) {
+	f := newAuthFixture(t)
+
+	aliceCookie := f.signIn(t, "alice-deliv-http@example.test")
+	aliceHeaders := map[string]string{"Origin": testOrigin, "Content-Type": jsonCT, "X-CSRF-Token": f.csrf(t, aliceCookie)}
+	bobCookie := f.signIn(t, "bob-deliv-http@example.test")
+	bobCSRF := f.csrf(t, bobCookie)
+	bobHeaders := map[string]string{"Origin": testOrigin, "Content-Type": jsonCT, "X-CSRF-Token": bobCSRF}
+	eveCookie := f.signIn(t, "eve-deliv-http@example.test")
+	eveHeaders := map[string]string{"Origin": testOrigin, "Content-Type": jsonCT, "X-CSRF-Token": f.csrf(t, eveCookie)}
+
+	f.do(http.MethodPatch, "/v1/me", `{"username":"alice_dw","displayName":"Alice"}`, aliceHeaders, aliceCookie)
+	f.do(http.MethodPatch, "/v1/me", `{"username":"bob_dw","displayName":"Bob"}`, bobHeaders, bobCookie)
+	f.do(http.MethodPatch, "/v1/me", `{"username":"eve_dw","displayName":"Eve"}`, eveHeaders, eveCookie)
+
+	rec := f.do(http.MethodPost, "/v1/conversations/direct", `{"targetUsername":"bob_dw"}`, aliceHeaders, aliceCookie)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create conv: %d %s", rec.Code, rec.Body.String())
+	}
+	var conv messaging.Conversation
+	_ = json.Unmarshal(rec.Body.Bytes(), &conv)
+	if rec := f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/accept", "", bobHeaders, bobCookie); rec.Code != http.StatusOK {
+		t.Fatalf("accept conv: %d", rec.Code)
+	}
+
+	sendAlice := func(text string) messaging.Message {
+		r := f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages",
+			fmt.Sprintf(`{"clientMessageId":"%s","content":%q}`, messaging.NewUUID(), text),
+			aliceHeaders, aliceCookie)
+		if r.Code != http.StatusCreated {
+			t.Fatalf("send %q: %d", text, r.Code)
+		}
+		var m messaging.Message
+		_ = json.Unmarshal(r.Body.Bytes(), &m)
+		return m
+	}
+
+	m1 := sendAlice("First")
+	_ = sendAlice("Second")
+	_ = sendAlice("Third")
+
+	// Offline HTTP catch-up fetch does NOT mark delivered.
+	rec = f.do(http.MethodGet, fmt.Sprintf("/v1/conversations/%s/messages?after=%s&limit=50", conv.ID, m1.ID), "", nil, bobCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("catchup fetch: %d", rec.Code)
+	}
+	var page messaging.MessagesPage
+	_ = json.Unmarshal(rec.Body.Bytes(), &page)
+	if len(page.Messages) != 2 || page.Messages[0].DeliveredAt != nil || page.Messages[1].DeliveredAt != nil {
+		t.Fatalf("GET catchup must not set deliveredAt: %+v", page.Messages)
+	}
+
+	// Malformed, negative, missing, unknown-field, and future sequences return 400 Problem Details.
+	for _, body := range []string{`{}`, `{"sequenceNum":0}`, `{"sequenceNum":-3}`, `{"sequenceNum":3,"extra":1}`, `{"sequenceNum":99}`, `{"sequenceNum":"abc"}`} {
+		rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/delivered", body, bobHeaders, bobCookie)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("bad body %s: got %d, want 400 (%s)", body, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Non-member Eve fails closed with 403 even on future seq.
+	rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/delivered", `{"sequenceNum":99}`, eveHeaders, eveCookie)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("eve delivered watermark: got %d, want 403", rec.Code)
+	}
+
+	// Explicit delivery acknowledgement up to sequence 3 -> 204 No Content.
+	rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/delivered", `{"sequenceNum":3}`, bobHeaders, bobCookie)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("bob delivered 3: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Repeat and lower sequence calls remain idempotent/monotonic.
+	for _, seqBody := range []string{`{"sequenceNum":3}`, `{"sequenceNum":1}`} {
+		rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/delivered", seqBody, bobHeaders, bobCookie)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("idempotent/lower %s: %d", seqBody, rec.Code)
+		}
+	}
+
+	var deliveredSeq int64
+	if err := f.pool.QueryRow(t.Context(),
+		"SELECT delivered_sequence FROM conversation_members WHERE conversation_id = $1 AND user_id = (SELECT id FROM users WHERE username = 'bob_dw')",
+		conv.ID,
+	).Scan(&deliveredSeq); err != nil || deliveredSeq != 3 {
+		t.Fatalf("persisted delivered_sequence = %d err=%v, want 3", deliveredSeq, err)
+	}
+
+	// Verify read_at remains NULL via subsequent GET.
+	rec = f.do(http.MethodGet, fmt.Sprintf("/v1/conversations/%s/messages?limit=10", conv.ID), "", nil, aliceCookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("alice list messages: %d", rec.Code)
+	}
+	var alicePage messaging.MessagesPage
+	_ = json.Unmarshal(rec.Body.Bytes(), &alicePage)
+	for _, m := range alicePage.Messages {
+		if m.DeliveredAt == nil || m.ReadAt != nil {
+			t.Fatalf("msg seq %d: want deliveredAt!=nil and readAt==nil, got %+v", m.SequenceNum, m)
+		}
+	}
+
+	// Logged-out Bob receives 401.
+	if rec := f.do(http.MethodPost, "/v1/auth/logout", "", bobHeaders, bobCookie); rec.Code != http.StatusNoContent {
+		t.Fatalf("bob logout: %d", rec.Code)
+	}
+	rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/delivered", `{"sequenceNum":3}`, bobHeaders, bobCookie)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("logged-out delivered watermark: got %d, want 401", rec.Code)
+	}
+}

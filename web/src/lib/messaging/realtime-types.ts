@@ -41,6 +41,8 @@ export interface MessageCreatedPayload {
 export interface MessageDeliveredPayload {
   conversationId: string;
   messageId: string;
+  sequenceNum?: number;
+  userId?: string;
 }
 
 export interface MessageReadPayload {

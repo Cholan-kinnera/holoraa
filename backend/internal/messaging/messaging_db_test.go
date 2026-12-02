@@ -1099,3 +1099,202 @@ func TestCatchupAfterPagination(t *testing.T) {
 		t.Fatalf("non-member catchup: got %v, want ErrForbidden", err)
 	}
 }
+
+func TestDeliveryWatermarksSliceD(t *testing.T) {
+	pool := testdb.Pool(t)
+	svc := messaging.NewService(pool)
+	ctx := context.Background()
+
+	alice := createTestUser(t, pool, "alice_deliv_wm")
+	bob := createTestUser(t, pool, "bob_deliv_wm")
+	eve := createTestUser(t, pool, "eve_deliv_wm")
+	followUser(t, pool, alice, bob)
+	followUser(t, pool, bob, alice)
+
+	conv, _, err := svc.GetOrCreateDirectConversation(ctx, alice, "bob_deliv_wm")
+	if err != nil {
+		t.Fatalf("create conv: %v", err)
+	}
+
+	assertMemberState := func(userID string, wantDelivSeq, wantReadSeq, wantReceiptSeq int64) {
+		t.Helper()
+		var gotDeliv, gotRead, gotReceipt int64
+		if qErr := pool.QueryRow(ctx,
+			`SELECT delivered_sequence, last_read_sequence, receipt_sequence
+			 FROM conversation_members WHERE conversation_id = $1 AND user_id = $2`,
+			conv.ID, userID,
+		).Scan(&gotDeliv, &gotRead, &gotReceipt); qErr != nil {
+			t.Fatalf("query member %s: %v", userID, qErr)
+		}
+		if gotDeliv != wantDelivSeq || gotRead != wantReadSeq || gotReceipt != wantReceiptSeq {
+			t.Fatalf("member %s state = (deliv=%d, read=%d, receipt=%d), want (%d, %d, %d)",
+				userID, gotDeliv, gotRead, gotReceipt, wantDelivSeq, wantReadSeq, wantReceiptSeq)
+		}
+	}
+
+	// Empty conversation: future sequence 1 is rejected cleanly.
+	var ve *messaging.ValidationError
+	if err := svc.MarkDeliveredUpTo(ctx, bob, conv.ID, 1); !errors.As(err, &ve) {
+		t.Fatalf("empty conv seq 1: got %v, want ValidationError", err)
+	}
+
+	// 1. Alice sends seq 1. Fetching messages must NOT silently mark it delivered.
+	m1, err := svc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "Msg 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageBefore, err := svc.ListMessages(ctx, bob, conv.ID, "", "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pageBefore.Messages) != 1 || pageBefore.Messages[0].DeliveredAt != nil {
+		t.Fatalf("ListMessages silently marked delivered: %+v", pageBefore.Messages)
+	}
+	assertMemberState(bob, 0, 0, 0)
+
+	// 2. Non-member and invalid/negative/future sequences fail closed without DB side effects.
+	if err := svc.MarkDeliveredUpTo(ctx, eve, conv.ID, 1); !errors.Is(err, messaging.ErrForbidden) {
+		t.Fatalf("eve valid seq: got %v, want ErrForbidden", err)
+	}
+	if err := svc.MarkDeliveredUpTo(ctx, eve, conv.ID, 999); !errors.Is(err, messaging.ErrForbidden) {
+		t.Fatalf("eve future seq (no oracle): got %v, want ErrForbidden", err)
+	}
+	for _, badSeq := range []int64{0, -1, -42, 2} {
+		if err := svc.MarkDeliveredUpTo(ctx, bob, conv.ID, badSeq); !errors.As(err, &ve) {
+			t.Fatalf("seq %d: got %v, want ValidationError", badSeq, err)
+		}
+	}
+	if err := svc.MarkDeliveredUpTo(ctx, bob, "not-a-uuid", 1); !errors.As(err, &ve) {
+		t.Fatalf("invalid conv uuid: got %v, want ValidationError", err)
+	}
+
+	// 3. Alice (sender) cannot mark her own seq 1 as delivered.
+	if err := svc.MarkDeliveredUpTo(ctx, alice, conv.ID, 1); err != nil {
+		t.Fatalf("alice own seq 1: %v", err)
+	}
+	var m1Deliv, m1Read *time.Time
+	_ = pool.QueryRow(ctx, "SELECT delivered_at, read_at FROM messages WHERE id = $1", m1.ID).Scan(&m1Deliv, &m1Read)
+	if m1Deliv != nil || m1Read != nil {
+		t.Fatalf("sender ack mutated own message timestamps: deliv=%v read=%v", m1Deliv, m1Read)
+	}
+	var outboxCount int
+	_ = pool.QueryRow(ctx, "SELECT count(*) FROM outbox_events WHERE event_type = 'message.delivered' AND conversation_id = $1", conv.ID).Scan(&outboxCount)
+	if outboxCount != 0 {
+		t.Fatalf("sender ack should emit 0 delivered events, got %d", outboxCount)
+	}
+
+	// 4. Bob acknowledges 1 incoming message (seq 1). Read state stays untouched.
+	if err := svc.MarkDeliveredUpTo(ctx, bob, conv.ID, 1); err != nil {
+		t.Fatalf("bob ack seq 1: %v", err)
+	}
+	assertMemberState(bob, 1, 0, 0)
+	_ = pool.QueryRow(ctx, "SELECT delivered_at, read_at FROM messages WHERE id = $1", m1.ID).Scan(&m1Deliv, &m1Read)
+	if m1Deliv == nil || m1Read != nil {
+		t.Fatalf("expected m1 delivered!=nil, read==nil; got deliv=%v read=%v", m1Deliv, m1Read)
+	}
+	_ = pool.QueryRow(ctx, "SELECT count(*) FROM outbox_events WHERE event_type = 'message.delivered' AND conversation_id = $1", conv.ID).Scan(&outboxCount)
+	if outboxCount != 1 {
+		t.Fatalf("expected 1 delivered event after seq 1 ack, got %d", outboxCount)
+	}
+
+	// 5. Alice sends seq 2, 3 and Bob sends seq 4; Bob misses 2,3 via offline catchup and acks up to 4.
+	// Only incoming (2, 3) become delivered; Bob's own seq 4 stays delivered_at = NULL.
+	m2, _ := svc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "Msg 2")
+	m3, _ := svc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "Msg 3")
+	m4Bob, _ := svc.SendMessage(ctx, bob, conv.ID, messaging.NewUUID(), "Bob own 4")
+
+	catchupPage, err := svc.ListMessages(ctx, bob, conv.ID, "", m1.ID, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(catchupPage.Messages) != 3 {
+		t.Fatalf("expected 3 caught-up messages, got %d", len(catchupPage.Messages))
+	}
+	for _, m := range catchupPage.Messages {
+		if m.DeliveredAt != nil || m.ReadAt != nil {
+			t.Fatalf("catch-up must not silently mark delivered/read: %+v", m)
+		}
+	}
+
+	// Bob disables read receipts: delivery watermark ack STILL marks delivered and emits message.delivered.
+	if _, err := svc.UpdateSettings(ctx, bob, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.MarkDeliveredUpTo(ctx, bob, conv.ID, 4); err != nil {
+		t.Fatalf("bob ack up to 4: %v", err)
+	}
+	// Bob's own send of seq 4 advanced his private read watermark to 4 (existing SendMessage behaviour).
+	assertMemberState(bob, 4, 4, 0)
+
+	for _, id := range []string{m2.ID, m3.ID} {
+		var d, r *time.Time
+		_ = pool.QueryRow(ctx, "SELECT delivered_at, read_at FROM messages WHERE id = $1", id).Scan(&d, &r)
+		if d == nil || r != nil {
+			t.Fatalf("incoming %s: want delivered!=nil, read==nil; got deliv=%v read=%v", id, d, r)
+		}
+	}
+	var m4Deliv *time.Time
+	_ = pool.QueryRow(ctx, "SELECT delivered_at FROM messages WHERE id = $1", m4Bob.ID).Scan(&m4Deliv)
+	if m4Deliv != nil {
+		t.Fatalf("bob's own msg 4 must remain delivered_at=NULL when bob acks up to 4")
+	}
+
+	_ = pool.QueryRow(ctx, "SELECT count(*) FROM outbox_events WHERE event_type = 'message.delivered' AND conversation_id = $1", conv.ID).Scan(&outboxCount)
+	if outboxCount != 2 {
+		t.Fatalf("expected 2 delivered events total (batch emitted 1 event), got %d", outboxCount)
+	}
+
+	// 6. Repeated and lower watermarks are idempotent & monotonic (0 extra outbox events).
+	if err := svc.MarkDeliveredUpTo(ctx, bob, conv.ID, 4); err != nil {
+		t.Fatalf("repeat seq 4: %v", err)
+	}
+	if err := svc.MarkDeliveredUpTo(ctx, bob, conv.ID, 2); err != nil {
+		t.Fatalf("lower seq 2: %v", err)
+	}
+	assertMemberState(bob, 4, 4, 0)
+	_ = pool.QueryRow(ctx, "SELECT count(*) FROM outbox_events WHERE event_type = 'message.delivered' AND conversation_id = $1", conv.ID).Scan(&outboxCount)
+	if outboxCount != 2 {
+		t.Fatalf("expected still 2 delivered events after repeat/lower, got %d", outboxCount)
+	}
+
+	// 7. Concurrency: multiple parallel acknowledgements + concurrent send never go backwards or corrupt state.
+	msgs := make([]messaging.Message, 6)
+	for i := range msgs {
+		msgs[i], err = svc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), fmt.Sprintf("Concurrent %d", 5+i))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 14)
+	for _, seqNum := range []int64{5, 7, 10, 6, 9, 8, 10, 7, 5, 10} {
+		wg.Add(1)
+		go func(target int64) {
+			defer wg.Done()
+			errs <- svc.MarkDeliveredUpTo(ctx, bob, conv.ID, target)
+		}(seqNum)
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_, sendErr := svc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "Concurrent 11")
+		errs <- sendErr
+	}()
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		if e != nil {
+			t.Fatalf("concurrent watermark/send error: %v", e)
+		}
+	}
+	assertMemberState(bob, 10, 4, 0)
+	var undeliveredUpTo10 int
+	_ = pool.QueryRow(ctx,
+		`SELECT count(*) FROM messages
+		 WHERE conversation_id = $1 AND sender_id = $2 AND sequence_num <= 10 AND delivered_at IS NULL`,
+		conv.ID, alice,
+	).Scan(&undeliveredUpTo10)
+	if undeliveredUpTo10 != 0 {
+		t.Fatalf("expected 0 undelivered incoming msgs <= 10, got %d", undeliveredUpTo10)
+	}
+}

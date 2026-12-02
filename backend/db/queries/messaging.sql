@@ -160,20 +160,23 @@ VALUES ($1, $2);
 
 -- name: GetConversationMember :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
-       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence, joined_at
+       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
+       delivered_sequence, delivered_at, joined_at
 FROM conversation_members
 WHERE conversation_id = $1 AND user_id = $2;
 
 -- name: GetConversationMemberForUpdate :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
-       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence, joined_at
+       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
+       delivered_sequence, delivered_at, joined_at
 FROM conversation_members
 WHERE conversation_id = $1 AND user_id = $2
 FOR UPDATE;
 
 -- name: GetConversationMembers :many
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
-       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence, joined_at
+       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
+       delivered_sequence, delivered_at, joined_at
 FROM conversation_members
 WHERE conversation_id = $1
 ORDER BY joined_at ASC;
@@ -250,6 +253,36 @@ SET delivered_at = COALESCE(delivered_at, now())
 WHERE id = @message_id::uuid
   AND conversation_id = @conversation_id::uuid
   AND delivered_at IS NULL;
+
+-- name: HasUndeliveredIncomingBefore :one
+SELECT EXISTS (
+    SELECT 1
+    FROM messages
+    WHERE conversation_id = @conversation_id::uuid
+      AND sequence_num < @before_sequence::bigint
+      AND sender_id <> @recipient_id::uuid
+      AND delivered_at IS NULL
+      AND deleted_at IS NULL
+) AS has_gap;
+
+-- name: MarkIncomingMessagesDeliveredUpTo :many
+UPDATE messages
+SET delivered_at = now()
+WHERE conversation_id = @conversation_id::uuid
+  AND sequence_num <= @target_sequence::bigint
+  AND sender_id <> @recipient_id::uuid
+  AND delivered_at IS NULL
+  AND deleted_at IS NULL
+RETURNING id, sender_id, sequence_num, delivered_at;
+
+-- name: AdvanceDeliveryWatermark :one
+UPDATE conversation_members
+SET delivered_sequence = @delivered_sequence::bigint,
+    delivered_at = now()
+WHERE conversation_id = @conversation_id::uuid
+  AND user_id = @recipient_id::uuid
+  AND delivered_sequence < @delivered_sequence::bigint
+RETURNING delivered_sequence;
 
 -- name: MarkIncomingMessagesRead :many
 UPDATE messages

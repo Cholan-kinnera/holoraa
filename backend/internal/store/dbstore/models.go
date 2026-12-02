@@ -45,6 +45,8 @@ type ConversationMember struct {
 	ReceiptAt               pgtype.Timestamptz `json:"receipt_at"`
 	ReceiptBaselineSequence int64              `json:"receipt_baseline_sequence"`
 	JoinedAt                pgtype.Timestamptz `json:"joined_at"`
+	DeliveredSequence       int64              `json:"delivered_sequence"`
+	DeliveredAt             pgtype.Timestamptz `json:"delivered_at"`
 }
 
 type EmailIdentity struct {

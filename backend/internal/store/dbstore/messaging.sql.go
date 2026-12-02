@@ -28,6 +28,29 @@ func (q *Queries) AcquirePairAdvisoryLock(ctx context.Context, arg AcquirePairAd
 	return err
 }
 
+const advanceDeliveryWatermark = `-- name: AdvanceDeliveryWatermark :one
+UPDATE conversation_members
+SET delivered_sequence = $1::bigint,
+    delivered_at = now()
+WHERE conversation_id = $2::uuid
+  AND user_id = $3::uuid
+  AND delivered_sequence < $1::bigint
+RETURNING delivered_sequence
+`
+
+type AdvanceDeliveryWatermarkParams struct {
+	DeliveredSequence int64  `json:"delivered_sequence"`
+	ConversationID    string `json:"conversation_id"`
+	RecipientID       string `json:"recipient_id"`
+}
+
+func (q *Queries) AdvanceDeliveryWatermark(ctx context.Context, arg AdvanceDeliveryWatermarkParams) (int64, error) {
+	row := q.db.QueryRow(ctx, advanceDeliveryWatermark, arg.DeliveredSequence, arg.ConversationID, arg.RecipientID)
+	var delivered_sequence int64
+	err := row.Scan(&delivered_sequence)
+	return delivered_sequence, err
+}
+
 const advanceReceiptWatermark = `-- name: AdvanceReceiptWatermark :one
 UPDATE conversation_members
 SET receipt_message_id = $1::uuid,
@@ -542,7 +565,8 @@ func (q *Queries) GetConversationForUser(ctx context.Context, arg GetConversatio
 
 const getConversationMember = `-- name: GetConversationMember :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
-       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence, joined_at
+       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
+       delivered_sequence, delivered_at, joined_at
 FROM conversation_members
 WHERE conversation_id = $1 AND user_id = $2
 `
@@ -552,9 +576,24 @@ type GetConversationMemberParams struct {
 	UserID         string `json:"user_id"`
 }
 
-func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversationMemberParams) (ConversationMember, error) {
+type GetConversationMemberRow struct {
+	ConversationID          string             `json:"conversation_id"`
+	UserID                  string             `json:"user_id"`
+	LastReadMessageID       *string            `json:"last_read_message_id"`
+	LastReadSequence        int64              `json:"last_read_sequence"`
+	LastReadAt              pgtype.Timestamptz `json:"last_read_at"`
+	ReceiptMessageID        *string            `json:"receipt_message_id"`
+	ReceiptSequence         int64              `json:"receipt_sequence"`
+	ReceiptAt               pgtype.Timestamptz `json:"receipt_at"`
+	ReceiptBaselineSequence int64              `json:"receipt_baseline_sequence"`
+	DeliveredSequence       int64              `json:"delivered_sequence"`
+	DeliveredAt             pgtype.Timestamptz `json:"delivered_at"`
+	JoinedAt                pgtype.Timestamptz `json:"joined_at"`
+}
+
+func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversationMemberParams) (GetConversationMemberRow, error) {
 	row := q.db.QueryRow(ctx, getConversationMember, arg.ConversationID, arg.UserID)
-	var i ConversationMember
+	var i GetConversationMemberRow
 	err := row.Scan(
 		&i.ConversationID,
 		&i.UserID,
@@ -565,6 +604,8 @@ func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversation
 		&i.ReceiptSequence,
 		&i.ReceiptAt,
 		&i.ReceiptBaselineSequence,
+		&i.DeliveredSequence,
+		&i.DeliveredAt,
 		&i.JoinedAt,
 	)
 	return i, err
@@ -572,7 +613,8 @@ func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversation
 
 const getConversationMemberForUpdate = `-- name: GetConversationMemberForUpdate :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
-       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence, joined_at
+       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
+       delivered_sequence, delivered_at, joined_at
 FROM conversation_members
 WHERE conversation_id = $1 AND user_id = $2
 FOR UPDATE
@@ -583,9 +625,24 @@ type GetConversationMemberForUpdateParams struct {
 	UserID         string `json:"user_id"`
 }
 
-func (q *Queries) GetConversationMemberForUpdate(ctx context.Context, arg GetConversationMemberForUpdateParams) (ConversationMember, error) {
+type GetConversationMemberForUpdateRow struct {
+	ConversationID          string             `json:"conversation_id"`
+	UserID                  string             `json:"user_id"`
+	LastReadMessageID       *string            `json:"last_read_message_id"`
+	LastReadSequence        int64              `json:"last_read_sequence"`
+	LastReadAt              pgtype.Timestamptz `json:"last_read_at"`
+	ReceiptMessageID        *string            `json:"receipt_message_id"`
+	ReceiptSequence         int64              `json:"receipt_sequence"`
+	ReceiptAt               pgtype.Timestamptz `json:"receipt_at"`
+	ReceiptBaselineSequence int64              `json:"receipt_baseline_sequence"`
+	DeliveredSequence       int64              `json:"delivered_sequence"`
+	DeliveredAt             pgtype.Timestamptz `json:"delivered_at"`
+	JoinedAt                pgtype.Timestamptz `json:"joined_at"`
+}
+
+func (q *Queries) GetConversationMemberForUpdate(ctx context.Context, arg GetConversationMemberForUpdateParams) (GetConversationMemberForUpdateRow, error) {
 	row := q.db.QueryRow(ctx, getConversationMemberForUpdate, arg.ConversationID, arg.UserID)
-	var i ConversationMember
+	var i GetConversationMemberForUpdateRow
 	err := row.Scan(
 		&i.ConversationID,
 		&i.UserID,
@@ -596,6 +653,8 @@ func (q *Queries) GetConversationMemberForUpdate(ctx context.Context, arg GetCon
 		&i.ReceiptSequence,
 		&i.ReceiptAt,
 		&i.ReceiptBaselineSequence,
+		&i.DeliveredSequence,
+		&i.DeliveredAt,
 		&i.JoinedAt,
 	)
 	return i, err
@@ -603,21 +662,37 @@ func (q *Queries) GetConversationMemberForUpdate(ctx context.Context, arg GetCon
 
 const getConversationMembers = `-- name: GetConversationMembers :many
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
-       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence, joined_at
+       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
+       delivered_sequence, delivered_at, joined_at
 FROM conversation_members
 WHERE conversation_id = $1
 ORDER BY joined_at ASC
 `
 
-func (q *Queries) GetConversationMembers(ctx context.Context, conversationID string) ([]ConversationMember, error) {
+type GetConversationMembersRow struct {
+	ConversationID          string             `json:"conversation_id"`
+	UserID                  string             `json:"user_id"`
+	LastReadMessageID       *string            `json:"last_read_message_id"`
+	LastReadSequence        int64              `json:"last_read_sequence"`
+	LastReadAt              pgtype.Timestamptz `json:"last_read_at"`
+	ReceiptMessageID        *string            `json:"receipt_message_id"`
+	ReceiptSequence         int64              `json:"receipt_sequence"`
+	ReceiptAt               pgtype.Timestamptz `json:"receipt_at"`
+	ReceiptBaselineSequence int64              `json:"receipt_baseline_sequence"`
+	DeliveredSequence       int64              `json:"delivered_sequence"`
+	DeliveredAt             pgtype.Timestamptz `json:"delivered_at"`
+	JoinedAt                pgtype.Timestamptz `json:"joined_at"`
+}
+
+func (q *Queries) GetConversationMembers(ctx context.Context, conversationID string) ([]GetConversationMembersRow, error) {
 	rows, err := q.db.Query(ctx, getConversationMembers, conversationID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ConversationMember{}
+	items := []GetConversationMembersRow{}
 	for rows.Next() {
-		var i ConversationMember
+		var i GetConversationMembersRow
 		if err := rows.Scan(
 			&i.ConversationID,
 			&i.UserID,
@@ -628,6 +703,8 @@ func (q *Queries) GetConversationMembers(ctx context.Context, conversationID str
 			&i.ReceiptSequence,
 			&i.ReceiptAt,
 			&i.ReceiptBaselineSequence,
+			&i.DeliveredSequence,
+			&i.DeliveredAt,
 			&i.JoinedAt,
 		); err != nil {
 			return nil, err
@@ -777,6 +854,31 @@ func (q *Queries) GetUserSettingsForUpdate(ctx context.Context, userID string) (
 	var i UserSetting
 	err := row.Scan(&i.UserID, &i.ReadReceiptsEnabled, &i.UpdatedAt)
 	return i, err
+}
+
+const hasUndeliveredIncomingBefore = `-- name: HasUndeliveredIncomingBefore :one
+SELECT EXISTS (
+    SELECT 1
+    FROM messages
+    WHERE conversation_id = $1::uuid
+      AND sequence_num < $2::bigint
+      AND sender_id <> $3::uuid
+      AND delivered_at IS NULL
+      AND deleted_at IS NULL
+) AS has_gap
+`
+
+type HasUndeliveredIncomingBeforeParams struct {
+	ConversationID string `json:"conversation_id"`
+	BeforeSequence int64  `json:"before_sequence"`
+	RecipientID    string `json:"recipient_id"`
+}
+
+func (q *Queries) HasUndeliveredIncomingBefore(ctx context.Context, arg HasUndeliveredIncomingBeforeParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasUndeliveredIncomingBefore, arg.ConversationID, arg.BeforeSequence, arg.RecipientID)
+	var has_gap bool
+	err := row.Scan(&has_gap)
+	return has_gap, err
 }
 
 const incrementConversationSequence = `-- name: IncrementConversationSequence :one
@@ -1217,6 +1319,55 @@ func (q *Queries) ListPresencePeersForUser(ctx context.Context, userID string) (
 			return nil, err
 		}
 		items = append(items, peer_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markIncomingMessagesDeliveredUpTo = `-- name: MarkIncomingMessagesDeliveredUpTo :many
+UPDATE messages
+SET delivered_at = now()
+WHERE conversation_id = $1::uuid
+  AND sequence_num <= $2::bigint
+  AND sender_id <> $3::uuid
+  AND delivered_at IS NULL
+  AND deleted_at IS NULL
+RETURNING id, sender_id, sequence_num, delivered_at
+`
+
+type MarkIncomingMessagesDeliveredUpToParams struct {
+	ConversationID string `json:"conversation_id"`
+	TargetSequence int64  `json:"target_sequence"`
+	RecipientID    string `json:"recipient_id"`
+}
+
+type MarkIncomingMessagesDeliveredUpToRow struct {
+	ID          string             `json:"id"`
+	SenderID    string             `json:"sender_id"`
+	SequenceNum int64              `json:"sequence_num"`
+	DeliveredAt pgtype.Timestamptz `json:"delivered_at"`
+}
+
+func (q *Queries) MarkIncomingMessagesDeliveredUpTo(ctx context.Context, arg MarkIncomingMessagesDeliveredUpToParams) ([]MarkIncomingMessagesDeliveredUpToRow, error) {
+	rows, err := q.db.Query(ctx, markIncomingMessagesDeliveredUpTo, arg.ConversationID, arg.TargetSequence, arg.RecipientID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MarkIncomingMessagesDeliveredUpToRow{}
+	for rows.Next() {
+		var i MarkIncomingMessagesDeliveredUpToRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SenderID,
+			&i.SequenceNum,
+			&i.DeliveredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

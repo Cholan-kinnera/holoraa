@@ -178,6 +178,29 @@ describe("messagingReducer: message status (P0.2 slice A)", () => {
     expect(statusOf(s)).toBe("delivered");
   });
 
+  it("advances multiple sent messages up to delivery watermark without touching newer or read messages", () => {
+    const m1 = toUiMessage(serverMessage({ id: "m1", clientMessageId: "c1", sequenceNum: 1, readAt: "2026-11-25T10:01:00Z" }), ME);
+    const m2 = toUiMessage(serverMessage({ id: "m2", clientMessageId: "c2", sequenceNum: 2 }), ME);
+    const m3 = toUiMessage(serverMessage({ id: "m3", clientMessageId: "c3", sequenceNum: 3 }), ME);
+    const m4 = toUiMessage(serverMessage({ id: "m4", clientMessageId: "c4", sequenceNum: 4 }), ME);
+    const peerMsg = toUiMessage(serverMessage({ id: "m-peer", senderId: BOB, clientMessageId: "c-peer", sequenceNum: 2 }), ME);
+
+    const s = messagingReducer(withMessages([m1, m2, peerMsg, m3, m4]), {
+      type: "REALTIME_MESSAGE_DELIVERED",
+      payload: {
+        conversationId: CONV_BOB,
+        messageId: "m3",
+        sequenceNum: 3,
+        userId: BOB,
+      },
+    });
+    expect(statusOf(s, "m1")).toBe("read");
+    expect(statusOf(s, "m2")).toBe("delivered");
+    expect(statusOf(s, "m3")).toBe("delivered");
+    expect(statusOf(s, "m4")).toBe("sent");
+    expect(statusOf(s, "m-peer")).toBe("sent");
+  });
+
   it("still upgrades a status through reconciliation", () => {
     const s = messagingReducer(withMessages([toUiMessage(serverMessage(), ME)]), {
       type: "MESSAGES_SUCCESS",
@@ -380,5 +403,37 @@ describe("messagingReducer: offline catch-up cursors (P0.3 slice C)", () => {
     });
     expect(s.pagination[CONV_BOB]?.newestCursor).toBe(m(1).id);
     expect(s.pagination[CONV_BOB]?.newestSequence).toBe(1);
+  });
+
+  it("advances own messages <= sequenceNum to delivered without touching peer messages or read status", () => {
+    const m1 = toUiMessage(m(1, ME), ME, "sent");
+    const m2 = toUiMessage(m(2, BOB), ME, "sent");
+    const m3 = toUiMessage(m(3, ME), ME, "read");
+    const m4 = toUiMessage(m(4, ME), ME, "sent");
+    const m5 = toUiMessage(m(5, ME), ME, "sent");
+
+    let s = stateWith([conv(CONV_BOB, BOB)], CONV_BOB);
+    s = { ...s, messages: { [CONV_BOB]: [m1, m2, m3, m4, m5] } };
+
+    s = messagingReducer(s, {
+      type: "REALTIME_MESSAGE_DELIVERED",
+      payload: {
+        conversationId: CONV_BOB,
+        messageId: m(4).id,
+        sequenceNum: 4,
+        userId: BOB,
+      },
+    });
+
+    const statuses = Object.fromEntries(
+      (s.messages[CONV_BOB] ?? []).map((msg) => [msg.sequenceNum, msg.deliveryStatus]),
+    );
+    expect(statuses).toEqual({
+      1: "delivered",
+      2: "sent", // peer message is not our outgoing delivery status
+      3: "read", // already read stays read
+      4: "delivered",
+      5: "sent", // newer than watermark remains sent
+    });
   });
 });

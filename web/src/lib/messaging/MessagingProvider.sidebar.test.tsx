@@ -23,6 +23,7 @@ vi.mock("@/app/app/messages/actions", () => ({
   acceptMessageRequestAction: vi.fn(),
   declineMessageRequestAction: vi.fn(),
   issueRealtimeTicketAction: vi.fn(),
+  markConversationDeliveredAction: vi.fn(),
   markMessageDeliveredAction: vi.fn(),
 }));
 

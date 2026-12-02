@@ -35,6 +35,16 @@
         "messageId": {
           "type": "string",
           "format": "uuid"
+        },
+        "sequenceNum": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Highest incoming message sequence number covered by this delivery acknowledgement."
+        },
+        "userId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Recipient user who acknowledged delivery."
         }
       }
     }

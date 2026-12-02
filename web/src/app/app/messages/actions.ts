@@ -15,6 +15,7 @@ import {
   getOrCreateDirectConversation,
   issueRealtimeTicket,
   listConversations,
+  markConversationDelivered,
   markConversationRead,
   markMessageDelivered,
   sendMessage,
@@ -28,6 +29,7 @@ import {
 import {
   validateMessageContent,
   validatePaginationLimit,
+  validateSequenceNum,
   validateUuid,
 } from "@/lib/messaging/validation";
 
@@ -307,6 +309,40 @@ export async function markMessageDeliveredAction(
     csrfToken: session.csrfToken,
     conversationId,
     messageId,
+  });
+}
+
+/** 9b. Monotonically acknowledges incoming messages delivered up to a sequence number. */
+export async function markConversationDeliveredAction(
+  conversationId: string,
+  sequenceNum: number,
+): Promise<FlowResult> {
+  const convUuidError = validateUuid(conversationId, "conversation ID");
+  if (convUuidError) {
+    return { ok: false, message: convUuidError };
+  }
+  const seqError = validateSequenceNum(sequenceNum);
+  if (seqError) {
+    return { ok: false, message: seqError };
+  }
+
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+
+  const session = await getSession();
+  if (session.state !== "signed-in") {
+    return { ok: false, message: "Your session has ended. Sign in again to continue.", expired: true };
+  }
+
+  const cookieHeader = await currentCookieHeader();
+  return markConversationDelivered(context.client, {
+    origin: context.origin,
+    cookieHeader,
+    csrfToken: session.csrfToken,
+    conversationId,
+    sequenceNum,
   });
 }
 

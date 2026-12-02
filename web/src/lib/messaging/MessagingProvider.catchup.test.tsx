@@ -13,6 +13,7 @@ import { MessagingProvider, useMessaging, type MessagingContextValue } from "./M
 const actions = vi.hoisted(() => ({
   getConversationsAction: vi.fn(),
   getMessagesAction: vi.fn(),
+  markConversationDeliveredAction: vi.fn(),
   markConversationReadAction: vi.fn(),
   markMessageDeliveredAction: vi.fn(),
 }));
@@ -117,6 +118,7 @@ describe("MessagingProvider offline catch-up (P0.3 Slice C)", () => {
     FakeSocket.all = [];
     actions.getConversationsAction.mockReset().mockResolvedValue({ ok: true, conversations: [conv] });
     actions.getMessagesAction.mockReset();
+    actions.markConversationDeliveredAction.mockReset().mockResolvedValue({ ok: true });
     actions.markConversationReadAction.mockReset().mockResolvedValue({ ok: true });
     actions.markMessageDeliveredAction.mockReset().mockResolvedValue({ ok: true });
     container = document.createElement("div");
@@ -424,6 +426,59 @@ describe("MessagingProvider offline catch-up (P0.3 Slice C)", () => {
     expect(actions.getMessagesAction).toHaveBeenCalledWith(CONV, { limit: 50 });
     expect(ctx.messages[CONV]?.map((m) => m.sequenceNum)).toEqual([1, 2]);
     expect(ctx.pagination[CONV]?.newestCursor).toBe(msg(2).id);
+  });
+
+  it("acknowledges caught-up incoming messages up to sequence watermark without triggering read receipts", async () => {
+    // Seed deliveredAt on initial history so mount doesn't acknowledge initialMsgs.
+    const deliveredMsg = (seq: number, senderId = BOB): Message => ({
+      ...msg(seq, senderId),
+      deliveredAt: "2026-11-25T10:00:05Z",
+    });
+    const socket = await mountWithHistory([deliveredMsg(2), deliveredMsg(1)], false);
+    actions.markConversationDeliveredAction.mockClear();
+
+    // Catch-up returns incoming seq 3 & seq 4 plus Alice's own seq 5.
+    actions.getMessagesAction.mockResolvedValueOnce({
+      ok: true,
+      messages: [msg(3, BOB), msg(4, BOB), msg(5, ME.id)],
+      hasMore: false,
+    });
+
+    const socket2 = await reconnect(socket);
+
+    // Explicitly acknowledges only the highest incoming message (seq 4), not seq 5 (ours), and never marks read.
+    expect(actions.markConversationDeliveredAction).toHaveBeenCalledTimes(1);
+    expect(actions.markConversationDeliveredAction).toHaveBeenCalledWith(CONV, 4);
+    expect(actions.markConversationReadAction).not.toHaveBeenCalled();
+
+    // Repeated reconnect with already-delivered incoming messages is idempotent.
+    actions.getMessagesAction.mockResolvedValueOnce({
+      ok: true,
+      messages: [deliveredMsg(4, BOB)],
+      hasMore: false,
+    });
+    await reconnect(socket2);
+    expect(actions.markConversationDeliveredAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("acknowledges undelivered incoming messages loaded via HTTP loadConversationMessages", async () => {
+    const socket = await mountWithHistory([], false);
+    void socket;
+    actions.markConversationDeliveredAction.mockClear();
+
+    actions.getMessagesAction.mockResolvedValueOnce({
+      ok: true,
+      messages: [msg(3, ME.id), msg(2, BOB), msg(1, BOB)],
+      hasMore: false,
+    });
+    await act(async () => {
+      await ctx.loadConversationMessages(CONV);
+    });
+    await flush();
+
+    expect(actions.markConversationDeliveredAction).toHaveBeenCalledTimes(1);
+    expect(actions.markConversationDeliveredAction).toHaveBeenCalledWith(CONV, 2);
+    expect(actions.markConversationReadAction).not.toHaveBeenCalled();
   });
 });
 

@@ -403,6 +403,43 @@ export async function markMessageDelivered(
   });
 }
 
+// 9b. markConversationDelivered
+// ---------------------------------------------------------------------------
+export async function markConversationDelivered(
+  client: ApiClient,
+  input: {
+    origin: string;
+    cookieHeader: string | null;
+    csrfToken: string;
+    conversationId: string;
+    sequenceNum: number;
+  },
+): Promise<FlowResult> {
+  const conversationId = input.conversationId.trim();
+
+  return attempt(async (): Promise<FlowResult> => {
+    const { error, response } = await client.POST("/v1/conversations/{id}/delivered", {
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+      params: { path: { id: conversationId } },
+      body: { sequenceNum: input.sequenceNum },
+    });
+
+    if (response.status === 204) {
+      return { ok: true };
+    }
+    if (response.status === 401) {
+      return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    }
+    if (response.status === 403) {
+      return { ok: false, message: extractErrorDetail(error, MESSAGES.refused) };
+    }
+    if (response.status === 404) {
+      return { ok: false, message: extractErrorDetail(error, "Conversation not found.") };
+    }
+    return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
+  });
+}
+
 // ---------------------------------------------------------------------------
 // 10. blockUser
 // ---------------------------------------------------------------------------

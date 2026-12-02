@@ -2447,3 +2447,88 @@ func TestServeConnCloseSessionHandshakeRaceFailsClosed(t *testing.T) {
 		}
 	})
 }
+
+func TestRealtimeDeliveryWatermarkEvent(t *testing.T) {
+	pool := testdb.Pool(t)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	msgSvc := messaging.NewService(pool)
+	tickets := realtime.NewTicketService(pool)
+	hub := realtime.NewHub(pool, msgSvc, log, realtime.HubConfig{})
+	defer hub.Close()
+	relay := realtime.NewOutboxRelay(pool, hub, tickets, log, realtime.RelayConfig{PollInterval: 20 * time.Millisecond})
+	hub.SetRelayNotifier(relay)
+	msgSvc.SetRealtimeHooks(relay, hub)
+
+	relayCtx, relayCancel := context.WithCancel(context.Background())
+	defer relayCancel()
+	go relay.Run(relayCtx)
+
+	srv := startTestWSServer(t, pool, hub, tickets)
+	ctx := context.Background()
+
+	alice := createUser(t, pool, "alice_rt_dw")
+	bob := createUser(t, pool, "bob_rt_dw")
+	makeMutual(t, pool, alice, bob)
+	conv, _, err := msgSvc.GetOrCreateDirectConversation(ctx, alice, "bob_rt_dw")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Disable Bob's read receipts to verify delivery watermark events still emit independently.
+	if _, err := msgSvc.UpdateSettings(ctx, bob, false); err != nil {
+		t.Fatal(err)
+	}
+
+	aTok, _, _ := tickets.Issue(ctx, alice, createSession(t, pool, alice))
+	aConn := dialWSWithTicket(t, srv, aTok)
+	aCh, _ := startReader(t, aConn)
+	_ = nextFrameOfType(t, aCh, "connection.ready", 2*time.Second)
+
+	// Alice sends 3 messages while Bob is offline.
+	_, err = msgSvc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "Offline 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = msgSvc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "Offline 2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m3, err := msgSvc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "Offline 3")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Bob explicitly acknowledges delivered up to sequence 3 -> Alice receives message.delivered with sequenceNum 3.
+	if err := msgSvc.MarkDeliveredUpTo(ctx, bob, conv.ID, 3); err != nil {
+		t.Fatalf("MarkDeliveredUpTo(3): %v", err)
+	}
+	delivEvt := nextFrameOfType(t, aCh, "message.delivered", 2*time.Second)
+	if delivEvt.Payload["messageId"] != m3.ID || delivEvt.Payload["sequenceNum"] != float64(3) || delivEvt.Payload["userId"] != bob {
+		t.Fatalf("unexpected delivery watermark event on Alice socket: %+v", delivEvt)
+	}
+	assertNoFrame(t, aCh, 150*time.Millisecond)
+
+	// Bob connects over WS and sends sequenceNum watermark frame for subsequent messages.
+	_, err = msgSvc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "WS WM 4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m5, err := msgSvc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "WS WM 5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bTok, _, _ := tickets.Issue(ctx, bob, createSession(t, pool, bob))
+	bConn := dialWSWithTicket(t, srv, bTok)
+	bCh, _ := startReader(t, bConn)
+	_ = nextFrameOfType(t, bCh, "connection.ready", 2*time.Second)
+	_ = nextFrameOfType(t, aCh, "presence.updated", 2*time.Second)
+
+	writeFrame(t, bConn, "message.delivered", map[string]any{
+		"conversationId": conv.ID,
+		"sequenceNum":    5,
+	})
+	wsDeliv := nextFrameOfType(t, aCh, "message.delivered", 2*time.Second)
+	if wsDeliv.Payload["messageId"] != m5.ID || wsDeliv.Payload["sequenceNum"] != float64(5) || wsDeliv.Payload["userId"] != bob {
+		t.Fatalf("unexpected WS sequence delivery event on Alice socket: %+v", wsDeliv)
+	}
+}

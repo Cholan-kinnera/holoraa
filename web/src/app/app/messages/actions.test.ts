@@ -13,6 +13,7 @@ import {
   getMySettingsAction,
   getOrCreateDirectConversationAction,
   issueRealtimeTicketAction,
+  markConversationDeliveredAction,
   markConversationReadAction,
   markMessageDeliveredAction,
   sendMessageAction,
@@ -98,6 +99,21 @@ describe("Messaging Server Actions", () => {
       expect(res1.ok).toBe(false);
       const res2 = await markMessageDeliveredAction("123e4567-e89b-12d3-a456-426614174000", "not-a-uuid");
       expect(res2.ok).toBe(false);
+      const res3 = await markConversationDeliveredAction("not-a-uuid", 1);
+      expect(res3.ok).toBe(false);
+      const res4 = await markConversationDeliveredAction("123e4567-e89b-12d3-a456-426614174000", 0);
+      expect(res4.ok).toBe(false);
+      const res5 = await markConversationDeliveredAction("123e4567-e89b-12d3-a456-426614174000", -3);
+      expect(res5.ok).toBe(false);
+    });
+
+    it("markConversationDeliveredAction rejects invalid conversation UUID and non-positive sequence numbers", async () => {
+      const badConv = await markConversationDeliveredAction("not-a-uuid", 1);
+      expect(badConv.ok).toBe(false);
+      const zeroSeq = await markConversationDeliveredAction("123e4567-e89b-12d3-a456-426614174000", 0);
+      expect(zeroSeq.ok).toBe(false);
+      const negSeq = await markConversationDeliveredAction("123e4567-e89b-12d3-a456-426614174000", -4);
+      expect(negSeq.ok).toBe(false);
     });
 
     it("blockUserAction and unblockUserAction reject invalid usernames", async () => {

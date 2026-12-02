@@ -707,12 +707,20 @@ export function messagingReducer(
     }
 
     case "REALTIME_MESSAGE_DELIVERED": {
-      const { conversationId, messageId } = action.payload;
+      const { conversationId, messageId, sequenceNum, userId } = action.payload;
       const currentMessages = state.messages[conversationId];
       if (!currentMessages) return state;
 
       const updated = currentMessages.map((m) => {
-        if (m.id === messageId && m.deliveryStatus === "sent") {
+        const matchesSingle = m.id === messageId;
+        const matchesWatermark =
+          sequenceNum !== undefined &&
+          sequenceNum > 0 &&
+          m.sequenceNum > 0 &&
+          m.sequenceNum <= sequenceNum &&
+          (!userId || m.senderId !== userId) &&
+          (state.currentUserId === null || m.senderId === state.currentUserId);
+        if ((matchesSingle || matchesWatermark) && m.deliveryStatus === "sent") {
           return { ...m, deliveryStatus: "delivered" as const };
         }
         return m;
