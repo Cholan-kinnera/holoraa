@@ -478,7 +478,7 @@ export interface paths {
         };
         /**
          * WebSocket upgrade
-         * @description Upgrades HTTP connection to bidirectional WebSocket protocol using a single-use ticket carried in Sec-WebSocket-Protocol ("holoraa, holoraa-ticket.<ticket>"). Query-string credentials and session cookies are rejected.
+         * @description Upgrades HTTP connection to bidirectional WebSocket protocol using a single-use ticket carried in Sec-WebSocket-Protocol ("holoraa, holoraa-ticket.<ticket>"). Query-string credentials and session cookies are rejected. After the upgrade the server may close the socket with a documented code, 4401 when the session ended (sign out or expiry; only that session's sockets close; do not reconnect) and 1013 "connection limit reached" when the user already holds the maximum number of live connections (HOLORAA_WS_MAX_CONNS_PER_USER, default 20; existing connections are never evicted; wait before reconnecting).
          */
         get: operations["upgradeWebSocket"];
         put?: never;
@@ -1637,7 +1637,15 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
-            429: components["responses"]["Problem"];
+            /** @description Too many ticket requests from this session (10 per minute). Retry-After gives the wait in whole seconds. Clients must wait at least that long before asking again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };

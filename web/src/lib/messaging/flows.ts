@@ -1,5 +1,6 @@
 import type { ApiClient } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
+import { parseRetryAfterHeader } from "./retry-after";
 
 /**
  * Messaging domain flows against the Go API.
@@ -19,6 +20,8 @@ export type FlowFailure = {
   message: string;
   expired?: boolean;
   invalidCursor?: boolean;
+  /** Safe wait in seconds taken from a Retry-After header (see retry-after.ts). */
+  retryAfterSeconds?: number;
 };
 export type FlowResult<T = void> =
   | (T extends void ? { ok: true } : { ok: true } & T)
@@ -532,7 +535,12 @@ export async function issueRealtimeTicket(
       return { ok: false, message: MESSAGES.sessionExpired, expired: true };
     }
     if (response.status === 429) {
-      return { ok: false, message: "Too many ticket requests. Please wait a moment." };
+      const retryAfterSeconds = parseRetryAfterHeader(response.headers.get("Retry-After"));
+      return {
+        ok: false,
+        message: "Too many ticket requests. Please wait a moment.",
+        ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+      };
     }
     return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
   });

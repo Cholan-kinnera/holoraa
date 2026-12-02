@@ -29,9 +29,18 @@ const (
 	defaultMaxInboundBytes      = 16 << 10 // 16 KiB per PRD § 6.4
 	defaultWSSendLimit          = 30       // 30 msgs/min per PRD FR-11
 	defaultWSSendWindow         = time.Minute
+	defaultMaxConnsPerUser      = 20
 
 	// StatusSessionEnded is sent when an active session is revoked or expires.
 	StatusSessionEnded websocket.StatusCode = 4401
+
+	// StatusConnectionLimit is sent to a connection refused because its user already holds the
+	// maximum number of live connections. It is the standard "Try Again Later" code (1013). The
+	// refused connection is closed; the user's existing connections are never evicted. The reason
+	// text is ConnectionLimitReason and deliberately does not mention the session.
+	StatusConnectionLimit websocket.StatusCode = websocket.StatusTryAgainLater
+	// ConnectionLimitReason is the close reason that accompanies StatusConnectionLimit.
+	ConnectionLimitReason = "connection limit reached"
 )
 
 var (
@@ -52,6 +61,8 @@ type HubConfig struct {
 	SessionCheckInterval    time.Duration
 	RevokedSessionRetention time.Duration
 	MaxInboundBytes         int64
+	// MaxConnsPerUser caps live connections per user across all of their sessions and tabs.
+	MaxConnsPerUser int
 	// DispatchGate is an optional barrier channel (closed to release dispatchLoop); nil in production.
 	DispatchGate <-chan struct{}
 	// Optional deterministic concurrency hooks (nil in production).
@@ -89,6 +100,9 @@ func (c HubConfig) withDefaults() HubConfig {
 	}
 	if c.MaxInboundBytes <= 0 {
 		c.MaxInboundBytes = defaultMaxInboundBytes
+	}
+	if c.MaxConnsPerUser <= 0 {
+		c.MaxConnsPerUser = defaultMaxConnsPerUser
 	}
 	return c
 }
@@ -570,6 +584,13 @@ func (h *Hub) ServeConn(ctx context.Context, userID, sessionID string, conn *web
 	}
 	client.lastReadUnixNano.Store(time.Now().UnixNano())
 
+	// Cheap early refusal so a user at the limit cannot make the server run the connection.ready
+	// query for every attempt. register() below re-checks atomically; this one only saves work.
+	if h.atConnectionLimit(userID) {
+		client.closeWithCode(StatusConnectionLimit, ConnectionLimitReason)
+		return
+	}
+
 	// Queue connection.ready BEFORE registering in h.conns so it is guaranteed
 	// to be the very first frame transmitted ahead of any outbox/presence events.
 	h.sendConnectionReady(ctx, client)
@@ -578,13 +599,16 @@ func (h *Hub) ServeConn(ctx context.Context, userID, sessionID string, conn *web
 		h.cfg.BeforeRegisterHook(userID, sessionID)
 	}
 
-	registered, revoked := h.register(client)
-	if !registered {
-		if revoked {
-			client.closeWithCode(StatusSessionEnded, "session ended")
-		} else {
-			client.closeWithCode(websocket.StatusGoingAway, "server shutting down")
-		}
+	switch h.register(client) {
+	case registerOK:
+	case registerSessionRevoked:
+		client.closeWithCode(StatusSessionEnded, "session ended")
+		return
+	case registerLimitReached:
+		client.closeWithCode(StatusConnectionLimit, ConnectionLimitReason)
+		return
+	default:
+		client.closeWithCode(websocket.StatusGoingAway, "server shutting down")
 		return
 	}
 	defer h.unregister(client)
@@ -846,17 +870,40 @@ func (h *Hub) enqueueToUser(userID string, payload []byte) {
 	}
 }
 
-func (h *Hub) register(c *Client) (registered bool, revoked bool) {
+type registerResult int
+
+const (
+	registerOK registerResult = iota
+	registerHubClosed
+	registerSessionRevoked
+	registerLimitReached
+)
+
+// atConnectionLimit reports whether userID already holds the maximum live connections.
+func (h *Hub) atConnectionLimit(userID string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.conns[userID]) >= h.cfg.MaxConnsPerUser
+}
+
+// register adds c under h.mu, so the closed, revoked-session and per-user-limit checks and the
+// insertion are one atomic step: concurrent handshakes can never push a user past the limit.
+// A refused client is never added, so it holds no capacity. It never evicts an existing
+// connection to make room.
+func (h *Hub) register(c *Client) registerResult {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
-		return false, false
+		return registerHubClosed
 	}
 	if exp, ok := h.revokedSessions[c.sessionID]; ok {
 		if time.Now().Before(exp) {
-			return false, true
+			return registerSessionRevoked
 		}
 		delete(h.revokedSessions, c.sessionID)
+	}
+	if len(h.conns[c.userID]) >= h.cfg.MaxConnsPerUser {
+		return registerLimitReached
 	}
 	h.wg.Add(2)
 	set, ok := h.conns[c.userID]
@@ -873,7 +920,7 @@ func (h *Hub) register(c *Client) (registered bool, revoked bool) {
 	}
 	sessSet[c] = struct{}{}
 
-	return true, false
+	return registerOK
 }
 
 func (h *Hub) activateClient(c *Client) (firstVerified bool) {

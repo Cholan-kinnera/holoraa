@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -351,8 +352,11 @@ func TestTicketIssuanceRateLimiting(t *testing.T) {
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("11th ticket request: expected 429 Too Many Requests, got %d %s", rec.Code, rec.Body.String())
 	}
-	if rec.Header().Get("Retry-After") == "" {
-		t.Fatal("expected Retry-After header on 429 response")
+	// Retry-After is whole delta-seconds, at least 1 and never more than the 1 minute window.
+	ra := rec.Header().Get("Retry-After")
+	secs, convErr := strconv.Atoi(ra)
+	if convErr != nil || strconv.Itoa(secs) != ra || secs < 1 || secs > 60 {
+		t.Fatalf("Retry-After = %q, want whole seconds from 1 to 60", ra)
 	}
 	if got := rec.Header().Get("Content-Type"); got != "application/problem+json" {
 		t.Fatalf("expected problem+json, got %q", got)

@@ -91,7 +91,7 @@ export class LocalTestStack {
   private apiProc: ChildProcess | null = null;
   private webProc: ChildProcess | null = null;
 
-  private constructor(apiPort: number, webPort: number) {
+  private constructor(apiPort: number, webPort: number, apiEnv: Record<string, string> = {}) {
     if (!fs.existsSync(API_BIN)) {
       throw new Error(`Missing ${API_BIN}. Run "make build" before running E2E tests.`);
     }
@@ -124,13 +124,15 @@ export class LocalTestStack {
       HOSTNAME: "127.0.0.1",
       PORT: String(webPort),
       NODE_ENV: "production",
+      ...apiEnv,
     };
   }
 
-  static async create(): Promise<LocalTestStack> {
+  /** apiEnv adds or overrides environment variables for the API and web processes (e.g. a lower connection cap). */
+  static async create(apiEnv: Record<string, string> = {}): Promise<LocalTestStack> {
     const apiPort = process.env.E2E_API_PORT ? Number(process.env.E2E_API_PORT) : await allocateFreePort();
     const webPort = process.env.E2E_WEB_PORT ? Number(process.env.E2E_WEB_PORT) : await allocateFreePort();
-    return new LocalTestStack(apiPort, webPort);
+    return new LocalTestStack(apiPort, webPort, apiEnv);
   }
 
   migrateUp(): void {

@@ -55,7 +55,7 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 
 	msgSvc := messaging.NewService(pool)
 	tickets := realtime.NewTicketService(pool)
-	hub := realtime.NewHub(pool, msgSvc, log, realtime.HubConfig{})
+	hub := realtime.NewHub(pool, msgSvc, log, realtime.HubConfig{MaxConnsPerUser: cfg.WSMaxConnsPerUser})
 	relay := realtime.NewOutboxRelay(pool, hub, tickets, log, realtime.RelayConfig{})
 	hub.SetRelayNotifier(relay)
 	msgSvc.SetRealtimeHooks(relay, hub)

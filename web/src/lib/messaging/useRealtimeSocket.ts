@@ -17,6 +17,11 @@ import {
   type RealtimeEventMap,
   type RealtimeEventType,
 } from "./realtime-types";
+import {
+  calculateRetryAfterDelayMs,
+  CONNECTION_LIMIT_RETRY_SECONDS,
+  normalizeRetryAfterSeconds,
+} from "./retry-after";
 
 /** Generates an RFC 4122 v4 UUID with fallback for test environments. */
 export function generateUuid(): string {
@@ -129,6 +134,8 @@ export interface UseRealtimeSocketOptions {
     wsUrl?: string;
     message?: string;
     expired?: boolean;
+    /** Seconds from a Retry-After header on a refused ticket request. */
+    retryAfterSeconds?: number;
   }>;
   /** Injectable delivery acknowledgment (defaults to markMessageDeliveredAction). */
   acknowledgeDelivery?: (conversationId: string, messageId: string) => Promise<unknown>;
@@ -169,6 +176,8 @@ export interface UseRealtimeSocketReturn {
 
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30000;
 const DEFAULT_HEARTBEAT_TIMEOUT_MS = 10000;
+/** Close code the server sends when the user is at the per-user connection limit (1013 Try Again Later). */
+const CONNECTION_LIMIT_CLOSE_CODE = 1013;
 const DEFAULT_BASE_RECONNECT_DELAY_MS = 1000;
 const DEFAULT_MAX_RECONNECT_DELAY_MS = 30000;
 const DEFAULT_STABLE_CONNECTION_THRESHOLD_MS = 5000;
@@ -282,7 +291,7 @@ export function useRealtimeSocket(options: UseRealtimeSocketOptions = {}): UseRe
   }, [clearTimers]);
 
   // Forward declaration for mutual recursion
-  const scheduleReconnectRef = useRef<() => void>(() => {});
+  const scheduleReconnectRef = useRef<(retryAfterSeconds?: number) => void>(() => {});
 
   const handleIncomingMessage = useCallback((raw: string) => {
     // Reset heartbeat timeout timer on any server activity
@@ -444,6 +453,7 @@ export function useRealtimeSocket(options: UseRealtimeSocketOptions = {}): UseRe
       wsUrl?: string;
       message?: string;
       expired?: boolean;
+      retryAfterSeconds?: number;
     };
     try {
       ticketResult = await callbacksRef.current.issueTicket();
@@ -469,7 +479,8 @@ export function useRealtimeSocket(options: UseRealtimeSocketOptions = {}): UseRe
       }
 
       updateState("RECONNECTING", ticketResult.message || "Failed to acquire realtime ticket.");
-      scheduleReconnectRef.current();
+      // A rate-limited ticket request says how long to wait; honour it instead of guessing.
+      scheduleReconnectRef.current(ticketResult.retryAfterSeconds);
       return;
     }
 
@@ -552,6 +563,14 @@ export function useRealtimeSocket(options: UseRealtimeSocketOptions = {}): UseRe
         return;
       }
 
+      // Refused because this user is at the connection limit. Retrying soon would only be
+      // refused again, so wait a long, jittered while (or until another tab frees a slot).
+      if (event.code === CONNECTION_LIMIT_CLOSE_CODE) {
+        updateState("RECONNECTING", "Too many open connections. Close another tab to connect here.");
+        scheduleReconnectRef.current(CONNECTION_LIMIT_RETRY_SECONDS);
+        return;
+      }
+
       updateState("RECONNECTING", event.reason || "Realtime connection closed unexpectedly.");
       scheduleReconnectRef.current();
     };
@@ -564,16 +583,21 @@ export function useRealtimeSocket(options: UseRealtimeSocketOptions = {}): UseRe
     stableConnectionThresholdMs,
   ]);
 
-  const scheduleReconnect = useCallback(() => {
+  const scheduleReconnect = useCallback((retryAfterSeconds?: number) => {
     if (isUnmountedRef.current || isManuallyDisconnectedRef.current) {
       return;
     }
-    const attempt = reconnectAttemptRef.current++;
-    const delay = calculateBackoffWithJitter(
-      attempt,
-      baseReconnectDelayMs,
-      maxReconnectDelayMs,
-    );
+    // A valid server hint wins and does not advance the exponential attempt counter. Anything
+    // missing or malformed falls back to the existing exponential backoff with full jitter.
+    const hint = normalizeRetryAfterSeconds(retryAfterSeconds);
+    const delay =
+      hint !== undefined
+        ? calculateRetryAfterDelayMs(hint)
+        : calculateBackoffWithJitter(
+            reconnectAttemptRef.current++,
+            baseReconnectDelayMs,
+            maxReconnectDelayMs,
+          );
 
     if (reconnectTimerRef.current !== null) {
       clearTimeout(reconnectTimerRef.current);
