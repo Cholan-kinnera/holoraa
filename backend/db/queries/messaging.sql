@@ -191,6 +191,19 @@ WHERE conversation_id = @conversation_id::uuid
   AND @sequence_num::bigint > last_read_sequence
 RETURNING last_read_sequence;
 
+-- name: HasUnreadIncoming :one
+SELECT EXISTS (
+    SELECT 1
+    FROM messages m
+    JOIN conversation_members cm
+      ON cm.conversation_id = m.conversation_id
+     AND cm.user_id = @reader_id::uuid
+    WHERE m.conversation_id = @conversation_id::uuid
+      AND m.sender_id <> @reader_id::uuid
+      AND m.deleted_at IS NULL
+      AND m.sequence_num > cm.last_read_sequence
+) AS has_unread;
+
 -- name: PinConversationMembersBaseline :exec
 UPDATE conversation_members
 SET receipt_baseline_sequence = last_read_sequence

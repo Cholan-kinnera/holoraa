@@ -881,6 +881,32 @@ func (q *Queries) HasUndeliveredIncomingBefore(ctx context.Context, arg HasUndel
 	return has_gap, err
 }
 
+const hasUnreadIncoming = `-- name: HasUnreadIncoming :one
+SELECT EXISTS (
+    SELECT 1
+    FROM messages m
+    JOIN conversation_members cm
+      ON cm.conversation_id = m.conversation_id
+     AND cm.user_id = $1::uuid
+    WHERE m.conversation_id = $2::uuid
+      AND m.sender_id <> $1::uuid
+      AND m.deleted_at IS NULL
+      AND m.sequence_num > cm.last_read_sequence
+) AS has_unread
+`
+
+type HasUnreadIncomingParams struct {
+	ReaderID       string `json:"reader_id"`
+	ConversationID string `json:"conversation_id"`
+}
+
+func (q *Queries) HasUnreadIncoming(ctx context.Context, arg HasUnreadIncomingParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasUnreadIncoming, arg.ReaderID, arg.ConversationID)
+	var has_unread bool
+	err := row.Scan(&has_unread)
+	return has_unread, err
+}
+
 const incrementConversationSequence = `-- name: IncrementConversationSequence :one
 UPDATE conversations
 SET last_message_sequence = last_message_sequence + 1,

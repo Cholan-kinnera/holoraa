@@ -227,4 +227,51 @@ describe("MessagingProvider sidebar behaviour", () => {
     expect(actions.getConversationsAction).toHaveBeenCalledTimes(1);
     now.mockRestore();
   });
+
+  // P0.3 slice E: read progress from the user's own other devices.
+  describe("own-device read sync (conversation.read)", () => {
+    const readEvent = (sequenceNum: number, conversationId = CONV) => ({
+      conversationId,
+      messageId: crypto.randomUUID(),
+      sequenceNum,
+      readAt: new Date().toISOString(),
+    });
+
+    it("clears unread when another device read everything we know about, without echoing a read back", async () => {
+      const socket = await mount([{ ...bobConversation, unreadCount: 3, lastMessageSequence: 4 }]);
+      await act(async () => socket.emit("conversation.read", readEvent(4)));
+      await flush();
+      expect(unread()).toBe(0);
+      expect(actions.getConversationsAction).not.toHaveBeenCalled();
+      expect(actions.markConversationReadAction).not.toHaveBeenCalled();
+    });
+
+    it("asks the server for the exact count when newer messages exist than the event covers", async () => {
+      actions.getConversationsAction.mockResolvedValue({
+        ok: true,
+        conversations: [{ ...bobConversation, unreadCount: 1, lastMessageSequence: 6 }],
+      });
+      const socket = await mount([{ ...bobConversation, unreadCount: 3, lastMessageSequence: 6 }]);
+      await act(async () => socket.emit("conversation.read", readEvent(5)));
+      await flush();
+      expect(actions.getConversationsAction).toHaveBeenCalledTimes(1);
+      expect(unread()).toBe(1);
+    });
+
+    it("never raises the count: an old event after a full clear changes nothing", async () => {
+      const socket = await mount([{ ...bobConversation, unreadCount: 2, lastMessageSequence: 4 }]);
+      await act(async () => socket.emit("conversation.read", readEvent(4)));
+      await act(async () => socket.emit("conversation.read", readEvent(2)));
+      await flush();
+      expect(unread()).toBe(0);
+      expect(actions.getConversationsAction).not.toHaveBeenCalled();
+    });
+
+    it("refetches when the event names a conversation the list does not have", async () => {
+      const socket = await mount();
+      await act(async () => socket.emit("conversation.read", readEvent(3, OTHER)));
+      await flush();
+      expect(actions.getConversationsAction).toHaveBeenCalledTimes(1);
+    });
+  });
 });

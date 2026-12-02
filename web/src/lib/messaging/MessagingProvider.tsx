@@ -227,6 +227,11 @@ export function MessagingProvider({
       dispatch({ type: "REALTIME_MESSAGE_READ", payload });
     });
 
+    // Own-device read sync: another device of this user read the conversation.
+    const unsubReadSync = subscribe("conversation.read", (payload) => {
+      dispatch({ type: "REALTIME_CONVERSATION_READ", payload });
+    });
+
     const unsubUpdated = subscribe("conversation.updated", (payload) => {
       dispatch({ type: "REALTIME_CONVERSATION_UPDATED", payload });
     });
@@ -235,6 +240,7 @@ export function MessagingProvider({
       unsubCreated();
       unsubDelivered();
       unsubRead();
+      unsubReadSync();
       unsubUpdated();
     };
   }, [subscribe, markAsRead, user.id]);

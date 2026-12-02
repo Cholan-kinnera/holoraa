@@ -547,7 +547,8 @@ func TestBlockVsRelayConcurrencyAndNoResurrectionOnUnblock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Prepare all 4 outbox event types before blocking.
+	// Prepare all 5 outbox event types before blocking: message.created, message.delivered,
+	// message.read, conversation.updated, and the own-device conversation.read from Bob's read.
 	msg1, err := msgSvc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "Msg 1")
 	if err != nil {
 		t.Fatal(err)
@@ -629,8 +630,8 @@ func TestBlockVsRelayConcurrencyAndNoResurrectionOnUnblock(t *testing.T) {
 	).Scan(&suppressedCount); err != nil {
 		t.Fatal(err)
 	}
-	if suppressedCount != 4 {
-		t.Fatalf("expected all 4 event types suppressed, got %d", suppressedCount)
+	if suppressedCount != 5 {
+		t.Fatalf("expected all 5 event types suppressed, got %d", suppressedCount)
 	}
 
 	// Neither Alice nor Bob received any suppressed peer-visible frame!
@@ -1513,8 +1514,10 @@ func TestCommitGatedShutdownAndPartialConnectivity(t *testing.T) {
 	}
 
 	relayB := realtime.NewOutboxRelay(pool, hubB, tickets, log, realtime.RelayConfig{WorkerID: "partial-conn-worker"})
-	if n, rErr := relayB.ProcessOnce(ctx); rErr != nil || n != 2 {
-		t.Fatalf("expected 2 partial-conn events published cleanly, got n=%d err=%v", n, rErr)
+	// 4 events: Bob's reply created (to Alice), Bob's reply read-syncing his own unread (to Bob,
+	// who is offline), Alice's read-sync (to Alice), and the peer message.read (to Bob, offline).
+	if n, rErr := relayB.ProcessOnce(ctx); rErr != nil || n != 4 {
+		t.Fatalf("expected 4 partial-conn events published cleanly, got n=%d err=%v", n, rErr)
 	}
 	gotAlice := nextFrameOfType(t, aCh, "message.created", 2*time.Second)
 	if gotAlice.Payload["messageId"] != m2.ID {
@@ -2530,5 +2533,138 @@ func TestRealtimeDeliveryWatermarkEvent(t *testing.T) {
 	wsDeliv := nextFrameOfType(t, aCh, "message.delivered", 2*time.Second)
 	if wsDeliv.Payload["messageId"] != m5.ID || wsDeliv.Payload["sequenceNum"] != float64(5) || wsDeliv.Payload["userId"] != bob {
 		t.Fatalf("unexpected WS sequence delivery event on Alice socket: %+v", wsDeliv)
+	}
+}
+
+// P0.3 Slice E: a user's read progress reaches all of their own live sessions, and only them.
+func TestRealtimeCrossDeviceReadSync(t *testing.T) {
+	for _, receipts := range []bool{true, false} {
+		receipts := receipts
+		name := "receipts_enabled"
+		if !receipts {
+			name = "receipts_disabled"
+		}
+		t.Run(name, func(t *testing.T) {
+			pool := testdb.Pool(t)
+			log := slog.New(slog.NewTextHandler(io.Discard, nil))
+			msgSvc := messaging.NewService(pool)
+			tickets := realtime.NewTicketService(pool)
+			hub := realtime.NewHub(pool, msgSvc, log, realtime.HubConfig{})
+			defer hub.Close()
+			relay := realtime.NewOutboxRelay(pool, hub, tickets, log, realtime.RelayConfig{PollInterval: 20 * time.Millisecond})
+			hub.SetRelayNotifier(relay)
+			msgSvc.SetRealtimeHooks(relay, hub)
+			relayCtx, relayCancel := context.WithCancel(context.Background())
+			defer relayCancel()
+			go relay.Run(relayCtx)
+
+			srv := startTestWSServer(t, pool, hub, tickets)
+			ctx := context.Background()
+
+			alice := createUser(t, pool, "alice_xrs_"+name)
+			bob := createUser(t, pool, "bob_xrs_"+name)
+			carol := createUser(t, pool, "carol_xrs_"+name)
+			makeMutual(t, pool, alice, bob)
+			conv, _, err := msgSvc.GetOrCreateDirectConversation(ctx, alice, "bob_xrs_"+name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := msgSvc.UpdateSettings(ctx, bob, receipts); err != nil {
+				t.Fatal(err)
+			}
+
+			connect := func(user string) <-chan envFrame {
+				t.Helper()
+				tok, _, err := tickets.Issue(ctx, user, createSession(t, pool, user)) // one session per device
+				if err != nil {
+					t.Fatal(err)
+				}
+				ch, _ := startReader(t, dialWSWithTicket(t, srv, tok))
+				_ = nextFrameOfType(t, ch, "connection.ready", 3*time.Second)
+				return ch
+			}
+			aliceCh := connect(alice)
+			carolCh := connect(carol)
+			bobDev1 := connect(bob)
+			_ = nextFrameOfType(t, aliceCh, "presence.updated", 3*time.Second) // bob online
+			bobDev2 := connect(bob)
+
+			m1, err := msgSvc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "one")
+			if err != nil {
+				t.Fatal(err)
+			}
+			m2, err := msgSvc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "two")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, ch := range []<-chan envFrame{bobDev1, bobDev2} {
+				_ = nextFrameOfType(t, ch, "message.created", 3*time.Second)
+				_ = nextFrameOfType(t, ch, "message.created", 3*time.Second)
+			}
+
+			// Bob reads on device 1. BOTH of Bob's sessions get conversation.read.
+			if err := msgSvc.MarkRead(ctx, bob, conv.ID, m2.ID); err != nil {
+				t.Fatal(err)
+			}
+			for i, ch := range []<-chan envFrame{bobDev1, bobDev2} {
+				f := nextFrameOfType(t, ch, "conversation.read", 3*time.Second)
+				if f.Payload["conversationId"] != conv.ID || f.Payload["messageId"] != m2.ID || f.Payload["sequenceNum"] != float64(2) {
+					t.Fatalf("device %d: unexpected conversation.read %+v", i+1, f)
+				}
+				if _, leaked := f.Payload["userId"]; leaked {
+					t.Fatalf("device %d: sync event carries a userId: %+v", i+1, f)
+				}
+			}
+
+			// Peer privacy: Alice sees a read tick only when Bob's receipts are on, and never the sync event.
+			if receipts {
+				f := nextFrameOfType(t, aliceCh, "message.read", 3*time.Second)
+				if f.Payload["userId"] != bob || f.Payload["sequenceNum"] != float64(2) {
+					t.Fatalf("alice: unexpected message.read %+v", f)
+				}
+			}
+			assertNoFrame(t, aliceCh, 250*time.Millisecond) // nothing else: no conversation.read, no read when disabled
+			assertNoFrame(t, carolCh, 100*time.Millisecond)
+
+			// Repeated and out-of-order acknowledgements are silent on every socket.
+			if err := msgSvc.MarkRead(ctx, bob, conv.ID, m2.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := msgSvc.MarkRead(ctx, bob, conv.ID, m1.ID); err != nil {
+				t.Fatal(err)
+			}
+			assertNoFrame(t, bobDev1, 200*time.Millisecond)
+			assertNoFrame(t, bobDev2, 200*time.Millisecond)
+			assertNoFrame(t, aliceCh, 100*time.Millisecond)
+
+			// An unauthorized reader gets an error and causes no event anywhere.
+			if err := msgSvc.MarkRead(ctx, carol, conv.ID, m2.ID); !errors.Is(err, messaging.ErrForbidden) {
+				t.Fatalf("carol read: got %v, want ErrForbidden", err)
+			}
+			assertNoFrame(t, bobDev1, 100*time.Millisecond)
+			assertNoFrame(t, carolCh, 100*time.Millisecond)
+
+			// A third device that was offline gets no replay, and sees the correct state over HTTP.
+			m3, err := msgSvc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "three")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = nextFrameOfType(t, bobDev1, "message.created", 3*time.Second)
+			_ = nextFrameOfType(t, bobDev2, "message.created", 3*time.Second)
+			if err := msgSvc.MarkRead(ctx, bob, conv.ID, m3.ID); err != nil {
+				t.Fatal(err)
+			}
+			_ = nextFrameOfType(t, bobDev1, "conversation.read", 3*time.Second)
+			_ = nextFrameOfType(t, bobDev2, "conversation.read", 3*time.Second)
+			bobDev3 := connect(bob)
+			assertNoFrame(t, bobDev3, 250*time.Millisecond)
+			convs, err := msgSvc.ListConversations(ctx, bob)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(convs) != 1 || convs[0].UnreadCount != 0 {
+				t.Fatalf("reconnecting device sees %+v, want one conversation with unread 0", convs)
+			}
+		})
 	}
 }

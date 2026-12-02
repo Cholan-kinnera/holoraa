@@ -225,6 +225,33 @@ type messageReadPayload struct {
 	ReadAt          string `json:"readAt"`
 }
 
+// conversationReadPayload syncs a user's own read progress to their other devices. It is
+// only ever targeted at that user, never at the peer, so it is independent of read receipts.
+type conversationReadPayload struct {
+	ConversationID string `json:"conversationId"`
+	MessageID      string `json:"messageId"`
+	SequenceNum    int64  `json:"sequenceNum"`
+	ReadAt         string `json:"readAt"`
+}
+
+// insertReadSyncEvent queues a conversation.read event for the reader's own devices.
+func insertReadSyncEvent(ctx context.Context, qtx *dbstore.Queries, userID, convID, messageID string, sequenceNum int64) error {
+	at := time.Now().UTC().Format(time.RFC3339Nano)
+	envBytes, err := json.Marshal(eventEnvelope{
+		V: 1, ID: NewUUID(), Type: "conversation.read", Timestamp: at,
+		Payload: conversationReadPayload{ConversationID: convID, MessageID: messageID, SequenceNum: sequenceNum, ReadAt: at},
+	})
+	if err != nil {
+		return fmt.Errorf("marshal read sync event: %w", err)
+	}
+	if _, err := qtx.InsertOutboxEvent(ctx, dbstore.InsertOutboxEventParams{
+		EventType: "conversation.read", ConversationID: convID, Payload: envBytes, TargetUserIds: []string{userID},
+	}); err != nil {
+		return fmt.Errorf("insert read sync event: %w", err)
+	}
+	return nil
+}
+
 type messageDeliveredPayload struct {
 	ConversationID string `json:"conversationId"`
 	MessageID      string `json:"messageId"`
@@ -640,11 +667,24 @@ func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessa
 		return Message{}, fmt.Errorf("insert message: %w", err)
 	}
 
-	// Advance sender's own private watermark.
+	// Advance sender's own private watermark. Sending implies the sender has seen everything
+	// before it, so if that clears unread messages, the sender's other devices are told.
+	// The conversation row is locked here, so no peer message can slip in between the check
+	// and the update.
+	hadUnread, err := qtx.HasUnreadIncoming(ctx, dbstore.HasUnreadIncomingParams{ReaderID: callerID, ConversationID: convID})
+	if err != nil {
+		return Message{}, fmt.Errorf("check unread before send: %w", err)
+	}
 	if _, err := qtx.UpdatePrivateReadWatermark(ctx, dbstore.UpdatePrivateReadWatermarkParams{
 		MessageID: msgID, SequenceNum: nextSeq, ConversationID: convID, UserID: callerID,
-	}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return Message{}, fmt.Errorf("advance sender watermark: %w", err)
+	}); err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return Message{}, fmt.Errorf("advance sender watermark: %w", err)
+		}
+	} else if hadUnread {
+		if err := insertReadSyncEvent(ctx, qtx, callerID, convID, msgID, nextSeq); err != nil {
+			return Message{}, err
+		}
 	}
 
 	// Outbox event targeting peer.
@@ -800,12 +840,19 @@ func (s *Service) MarkRead(ctx context.Context, callerID, convID, messageID stri
 		return fmt.Errorf("lookup target: %w", err)
 	}
 
-	// Always advance private watermark.
+	// Always advance private watermark, and tell the caller's own devices when it moved.
+	// The member row is locked, so the check-then-update cannot race another read, and a
+	// repeated or lower read emits nothing (monotonic, idempotent). This event never goes
+	// to the peer and does not depend on read receipts.
 	if target.SequenceNum > member.LastReadSequence {
 		if _, err := qtx.UpdatePrivateReadWatermark(ctx, dbstore.UpdatePrivateReadWatermarkParams{
 			MessageID: messageID, SequenceNum: target.SequenceNum, ConversationID: convID, UserID: callerID,
-		}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("update private watermark: %w", err)
+		}); err != nil {
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("update private watermark: %w", err)
+			}
+		} else if err := insertReadSyncEvent(ctx, qtx, callerID, convID, messageID, target.SequenceNum); err != nil {
+			return err
 		}
 	}
 

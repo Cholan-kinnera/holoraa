@@ -2,6 +2,7 @@ package messaging_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -1296,5 +1297,283 @@ func TestDeliveryWatermarksSliceD(t *testing.T) {
 	).Scan(&undeliveredUpTo10)
 	if undeliveredUpTo10 != 0 {
 		t.Fatalf("expected 0 undelivered incoming msgs <= 10, got %d", undeliveredUpTo10)
+	}
+}
+
+// P0.3 Slice E: own-device read synchronization (conversation.read) and its privacy rules.
+func TestCrossDeviceReadSyncSliceE(t *testing.T) {
+	for _, receipts := range []bool{true, false} {
+		receipts := receipts
+		name := "receipts_enabled"
+		if !receipts {
+			name = "receipts_disabled"
+		}
+		t.Run(name, func(t *testing.T) {
+			pool := testdb.Pool(t)
+			svc := messaging.NewService(pool)
+			ctx := context.Background()
+
+			alice := createTestUser(t, pool, "alice_xdev_"+name)
+			bob := createTestUser(t, pool, "bob_xdev_"+name)
+			carol := createTestUser(t, pool, "carol_xdev_"+name)
+			for _, p := range [][2]string{{alice, bob}, {bob, alice}, {bob, carol}, {carol, bob}} {
+				followUser(t, pool, p[0], p[1])
+			}
+			conv, _, err := svc.GetOrCreateDirectConversation(ctx, alice, "bob_xdev_"+name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			other, _, err := svc.GetOrCreateDirectConversation(ctx, bob, "carol_xdev_"+name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.UpdateSettings(ctx, bob, receipts); err != nil {
+				t.Fatal(err)
+			}
+
+			send := func(from, text string) messaging.Message {
+				t.Helper()
+				m, err := svc.SendMessage(ctx, from, conv.ID, messaging.NewUUID(), text)
+				if err != nil {
+					t.Fatalf("send %q: %v", text, err)
+				}
+				return m
+			}
+			// syncEvents returns the sequence numbers of conversation.read events queued for one
+			// user in conv, in outbox order. Targets must be exactly that one user.
+			syncEvents := func(user string) []int64 {
+				t.Helper()
+				rows, err := pool.Query(ctx,
+					`SELECT payload FROM outbox_events
+					 WHERE event_type = 'conversation.read' AND conversation_id = $1 AND target_user_ids = ARRAY[$2::uuid]
+					 ORDER BY id`, conv.ID, user)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer rows.Close()
+				var seqs []int64
+				for rows.Next() {
+					var raw []byte
+					if err := rows.Scan(&raw); err != nil {
+						t.Fatal(err)
+					}
+					var env struct {
+						Type    string `json:"type"`
+						Payload struct {
+							ConversationID string `json:"conversationId"`
+							MessageID      string `json:"messageId"`
+							SequenceNum    int64  `json:"sequenceNum"`
+							ReadAt         string `json:"readAt"`
+							UserID         string `json:"userId"`
+						} `json:"payload"`
+					}
+					if err := json.Unmarshal(raw, &env); err != nil {
+						t.Fatal(err)
+					}
+					if env.Type != "conversation.read" || env.Payload.ConversationID != conv.ID ||
+						env.Payload.MessageID == "" || env.Payload.ReadAt == "" || env.Payload.UserID != "" {
+						t.Fatalf("malformed conversation.read payload: %s", raw)
+					}
+					seqs = append(seqs, env.Payload.SequenceNum)
+				}
+				if err := rows.Err(); err != nil {
+					t.Fatal(err)
+				}
+				return seqs
+			}
+			count := func(query string, args ...any) int {
+				t.Helper()
+				var n int
+				if err := pool.QueryRow(ctx, query, args...).Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				return n
+			}
+			peerReadEvents := func() int {
+				return count(`SELECT count(*) FROM outbox_events WHERE event_type = 'message.read' AND conversation_id = $1`, conv.ID)
+			}
+			member := func(user string) (read, delivered int64) {
+				t.Helper()
+				if err := pool.QueryRow(ctx,
+					`SELECT last_read_sequence, delivered_sequence FROM conversation_members WHERE conversation_id = $1 AND user_id = $2`,
+					conv.ID, user).Scan(&read, &delivered); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			equal := func(got, want []int64, what string) {
+				t.Helper()
+				if fmt.Sprint(got) != fmt.Sprint(want) {
+					t.Fatalf("%s = %v, want %v", what, got, want)
+				}
+			}
+
+			m1, m2, m3 := send(alice, "1"), send(alice, "2"), send(alice, "3")
+			equal(syncEvents(bob), nil, "bob sync events before any read")
+
+			// 1. Bob reads up to 2: ONE own-device event, targeted only at Bob, whatever the receipt setting.
+			if err := svc.MarkRead(ctx, bob, conv.ID, m2.ID); err != nil {
+				t.Fatal(err)
+			}
+			equal(syncEvents(bob), []int64{2}, "bob sync events after reading 2")
+			equal(syncEvents(alice), nil, "alice must never get bob's own-device sync event")
+			wantPeer := 0
+			if receipts {
+				wantPeer = 1
+			}
+			if got := peerReadEvents(); got != wantPeer {
+				t.Fatalf("peer message.read events = %d, want %d (receipts=%v)", got, wantPeer, receipts)
+			}
+
+			// 2. Repeated and lower (out-of-order) acknowledgements change nothing and emit nothing.
+			for _, id := range []string{m2.ID, m1.ID, m2.ID} {
+				if err := svc.MarkRead(ctx, bob, conv.ID, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			equal(syncEvents(bob), []int64{2}, "bob sync events after repeat/lower reads")
+			if r, _ := member(bob); r != 2 {
+				t.Fatalf("watermark went backwards: last_read=%d, want 2", r)
+			}
+
+			// 3. Advancing again emits again. Read and delivery stay separate.
+			if err := svc.MarkRead(ctx, bob, conv.ID, m3.ID); err != nil {
+				t.Fatal(err)
+			}
+			equal(syncEvents(bob), []int64{2, 3}, "bob sync events after reading 3")
+			if r, d := member(bob); r != 3 || d != 0 {
+				t.Fatalf("reading must not touch delivery: last_read=%d delivered=%d, want 3 and 0", r, d)
+			}
+			if err := svc.MarkDeliveredUpTo(ctx, bob, conv.ID, 3); err != nil {
+				t.Fatal(err)
+			}
+			equal(syncEvents(bob), []int64{2, 3}, "delivery ack must not emit read sync")
+			if r, d := member(bob); r != 3 || d != 3 {
+				t.Fatalf("after delivery ack: last_read=%d delivered=%d, want 3 and 3", r, d)
+			}
+
+			// 4. Concurrent reads in scrambled order: watermark ends at the max and the events a
+			// device would see are strictly increasing with no duplicates.
+			var later []messaging.Message
+			for i := 4; i <= 9; i++ {
+				later = append(later, send(alice, fmt.Sprint(i)))
+			}
+			var wg sync.WaitGroup
+			errs := make(chan error, 12)
+			for _, i := range []int{3, 5, 1, 4, 2, 0, 5, 3, 1} { // indexes into later = seq 4..9
+				wg.Add(1)
+				go func(id string) {
+					defer wg.Done()
+					errs <- svc.MarkRead(ctx, bob, conv.ID, id)
+				}(later[i].ID)
+			}
+			wg.Wait()
+			close(errs)
+			for e := range errs {
+				if e != nil {
+					t.Fatalf("concurrent read: %v", e)
+				}
+			}
+			if r, _ := member(bob); r != 9 {
+				t.Fatalf("after concurrent reads last_read=%d, want 9", r)
+			}
+			evs := syncEvents(bob)
+			if len(evs) < 3 || evs[len(evs)-1] != 9 {
+				t.Fatalf("sync events after concurrency = %v, want to end at 9", evs)
+			}
+			for i := 1; i < len(evs); i++ {
+				if evs[i] <= evs[i-1] {
+					t.Fatalf("sync events not strictly increasing: %v", evs)
+				}
+			}
+			before := len(evs)
+
+			// 5. Replying implicitly reads what came before: Bob's other devices are told, once.
+			send(alice, "10")
+			reply := send(bob, "reply")
+			evs = syncEvents(bob)
+			if len(evs) != before+1 || evs[len(evs)-1] != reply.SequenceNum {
+				t.Fatalf("reply with unread incoming should emit one sync event at seq %d, got %v", reply.SequenceNum, evs)
+			}
+			send(bob, "second reply, nothing unread") // no unread -> no event
+			if got := len(syncEvents(bob)); got != before+1 {
+				t.Fatalf("reply with nothing unread must not emit, events=%d want %d", got, before+1)
+			}
+			equal(syncEvents(alice), nil, "alice has read nothing new yet")
+			send(alice, "alice replies to bob's reply") // alice had unread bob messages
+			if got := syncEvents(alice); len(got) != 1 {
+				t.Fatalf("alice sending over unread should emit exactly one sync event, got %v", got)
+			}
+			equal(syncEvents(carol), nil, "third user must receive nothing")
+
+			// 6. A device that was offline reconnects and refetches: the server state is the truth.
+			send(alice, "while device 2 is offline")
+			listUnread := func() int64 {
+				t.Helper()
+				convs, err := svc.ListConversations(ctx, bob)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, c := range convs {
+					if c.ID == conv.ID {
+						return c.UnreadCount
+					}
+				}
+				t.Fatal("conversation missing from list")
+				return -1
+			}
+			if got := listUnread(); got != 2 {
+				t.Fatalf("offline device would see unread=%d, want 2", got)
+			}
+			latest := send(alice, "latest")
+			if err := svc.MarkRead(ctx, bob, conv.ID, latest.ID); err != nil {
+				t.Fatal(err)
+			}
+			if got := listUnread(); got != 0 {
+				t.Fatalf("reconnecting device must see unread=0 after another device read, got %d", got)
+			}
+
+			// 7. Authorization and validation: nothing changes, nothing is emitted.
+			beforeRead, _ := member(bob)
+			otherMsg, err := svc.SendMessage(ctx, carol, other.ID, messaging.NewUUID(), "elsewhere")
+			if err != nil {
+				t.Fatal(err)
+			}
+			beforeAll := count(`SELECT count(*) FROM outbox_events WHERE event_type = 'conversation.read'`)
+			if err := svc.MarkRead(ctx, carol, conv.ID, m1.ID); !errors.Is(err, messaging.ErrForbidden) {
+				t.Fatalf("non-member read: got %v, want ErrForbidden", err)
+			}
+			if err := svc.MarkRead(ctx, bob, conv.ID, otherMsg.ID); !errors.Is(err, messaging.ErrInvalidCursor) {
+				t.Fatalf("message from another conversation: got %v, want ErrInvalidCursor", err)
+			}
+			if err := svc.MarkRead(ctx, bob, conv.ID, messaging.NewUUID()); !errors.Is(err, messaging.ErrInvalidCursor) {
+				t.Fatalf("unknown message: got %v, want ErrInvalidCursor", err)
+			}
+			var ve *messaging.ValidationError
+			if err := svc.MarkRead(ctx, bob, conv.ID, "not-a-uuid"); !errors.As(err, &ve) {
+				t.Fatalf("bad message id: got %v, want ValidationError", err)
+			}
+			if err := svc.MarkRead(ctx, bob, "not-a-uuid", m1.ID); !errors.As(err, &ve) {
+				t.Fatalf("bad conversation id: got %v, want ValidationError", err)
+			}
+			if got := count(`SELECT count(*) FROM outbox_events WHERE event_type = 'conversation.read'`); got != beforeAll {
+				t.Fatalf("rejected reads emitted %d sync events", got-beforeAll)
+			}
+			if r, _ := member(bob); r != beforeRead {
+				t.Fatalf("rejected reads moved the watermark %d -> %d", beforeRead, r)
+			}
+
+			// 8. No leakage: every sync event stays in its own conversation and targets one member.
+			if n := count(`SELECT count(*) FROM outbox_events
+				WHERE event_type = 'conversation.read'
+				  AND (cardinality(target_user_ids) <> 1
+				       OR payload->'payload'->>'conversationId' <> conversation_id::text
+				       OR target_user_ids[1] NOT IN (SELECT user_id FROM conversation_members WHERE conversation_id = outbox_events.conversation_id))`); n != 0 {
+				t.Fatalf("%d sync events leak across users or conversations", n)
+			}
+			if n := count(`SELECT count(*) FROM outbox_events WHERE conversation_id = $1 AND event_type = 'conversation.read' AND target_user_ids @> ARRAY[$2::uuid]`, other.ID, bob); n != 0 {
+				t.Fatalf("bob's unrelated conversation received %d sync events", n)
+			}
+		})
 	}
 }

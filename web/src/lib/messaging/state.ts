@@ -1,5 +1,6 @@
 import type { Conversation, Message } from "./flows";
 import type {
+  ConversationReadPayload,
   ConversationUpdatedPayload,
   MessageCreatedPayload,
   MessageDeliveredPayload,
@@ -299,6 +300,10 @@ export type MessagingAction =
   | {
       type: "REALTIME_MESSAGE_READ";
       payload: MessageReadPayload;
+    }
+  | {
+      type: "REALTIME_CONVERSATION_READ";
+      payload: ConversationReadPayload;
     }
   | {
       type: "REALTIME_CONVERSATION_UPDATED";
@@ -754,6 +759,21 @@ export function messagingReducer(
         ...state,
         messages: { ...state.messages, [conversationId]: updated },
       };
+    }
+
+    case "REALTIME_CONVERSATION_READ": {
+      // The user's own other device read (or replied). Unread only ever goes down here:
+      // if it covers every message we know of, clear it; if newer messages exist, or the
+      // conversation is unknown, ask the server for the exact count instead of guessing.
+      // An older (out-of-order) event never raises a count.
+      const { conversationId, sequenceNum } = action.payload;
+      const conv = state.conversations.find((c) => c.id === conversationId);
+      if (!conv) return { ...state, conversationsStale: true };
+      if (conv.unreadCount === 0) return state;
+      if (sequenceNum >= conv.lastMessageSequence) {
+        return { ...state, conversations: clearUnread(state.conversations, conversationId) };
+      }
+      return { ...state, conversationsStale: true };
     }
 
     case "REALTIME_CONVERSATION_UPDATED": {

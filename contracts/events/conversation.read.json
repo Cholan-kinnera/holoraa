@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://holoraa.app/schemas/events/conversation.read.v1.json",
+  "title": "ConversationReadEvent",
+  "description": "Realtime notification sent only to the reader's own devices when their private read watermark advances (reading, or sending a message that implicitly reads earlier ones). It is never sent to the peer and does not depend on read receipt settings. Clients treat it as monotonic: a sequenceNum lower than one already applied is ignored.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "type", "timestamp", "payload"],
+  "properties": {
+    "v": {
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "type": "string",
+      "const": "conversation.read"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["conversationId", "messageId", "sequenceNum", "readAt"],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "messageId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Message the private read watermark now points at."
+        },
+        "sequenceNum": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "New private read watermark (last_read_sequence)."
+        },
+        "readAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}

@@ -437,3 +437,47 @@ describe("messagingReducer: offline catch-up cursors (P0.3 slice C)", () => {
     });
   });
 });
+
+describe("messagingReducer: own-device read sync (P0.3 slice E)", () => {
+  const readPayload = (conversationId: string, sequenceNum: number) => ({
+    conversationId,
+    messageId: crypto.randomUUID(),
+    sequenceNum,
+    readAt: "2026-11-25T10:00:00Z",
+  });
+
+  it("clears unread when the read covers the latest known sequence", () => {
+    const s0 = stateWith([conv(CONV_BOB, BOB, { unreadCount: 3, lastMessageSequence: 7 })]);
+    const s1 = messagingReducer(s0, { type: "REALTIME_CONVERSATION_READ", payload: readPayload(CONV_BOB, 7) });
+    expect(unreadOf(s1, CONV_BOB)).toBe(0);
+    expect(s1.conversationsStale).toBe(false);
+  });
+
+  it("marks the list stale instead of guessing when newer messages exist", () => {
+    const s0 = stateWith([conv(CONV_BOB, BOB, { unreadCount: 3, lastMessageSequence: 9 })]);
+    const s1 = messagingReducer(s0, { type: "REALTIME_CONVERSATION_READ", payload: readPayload(CONV_BOB, 7) });
+    expect(unreadOf(s1, CONV_BOB)).toBe(3);
+    expect(s1.conversationsStale).toBe(true);
+  });
+
+  it("is a no-op when nothing is unread (repeated or out-of-order events)", () => {
+    const s0 = stateWith([conv(CONV_BOB, BOB, { unreadCount: 0, lastMessageSequence: 9 })]);
+    const s1 = messagingReducer(s0, { type: "REALTIME_CONVERSATION_READ", payload: readPayload(CONV_BOB, 2) });
+    expect(s1).toBe(s0);
+  });
+
+  it("only touches the named conversation", () => {
+    const s0 = stateWith([
+      conv(CONV_BOB, BOB, { unreadCount: 2, lastMessageSequence: 5 }),
+      conv(CONV_CAROL, CAROL, { unreadCount: 4, lastMessageSequence: 5 }),
+    ]);
+    const s1 = messagingReducer(s0, { type: "REALTIME_CONVERSATION_READ", payload: readPayload(CONV_BOB, 5) });
+    expect(unreadOf(s1, CONV_BOB)).toBe(0);
+    expect(unreadOf(s1, CONV_CAROL)).toBe(4);
+  });
+
+  it("refetches for an unknown conversation", () => {
+    const s1 = messagingReducer(stateWith([]), { type: "REALTIME_CONVERSATION_READ", payload: readPayload(CONV_NEW, 1) });
+    expect(s1.conversationsStale).toBe(true);
+  });
+});
