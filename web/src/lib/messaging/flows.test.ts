@@ -312,6 +312,34 @@ describe("getMessages flow", () => {
       limit: 20,
     });
   });
+
+  it("forwards after query parameter and marks 400 invalidCursor", async () => {
+    const calls: Recorded[] = [];
+    const client = fakeClient(
+      {
+        "GET /v1/conversations/123e4567-e89b-12d3-a456-426614174000/messages": {
+          status: 400,
+          body: { detail: "Invalid pagination cursor." },
+        },
+      },
+      calls,
+    );
+    const res = await getMessages(client, {
+      cookieHeader: "sess=abc",
+      conversationId: "123e4567-e89b-12d3-a456-426614174000",
+      after: "999e4567-e89b-12d3-a456-426614174000",
+      limit: 100,
+    });
+    expect(res).toEqual({
+      ok: false,
+      message: "Invalid pagination cursor.",
+      invalidCursor: true,
+    });
+    expect(calls[0]?.query).toEqual({
+      after: "999e4567-e89b-12d3-a456-426614174000",
+      limit: 100,
+    });
+  });
 });
 
 describe("sendMessage flow", () => {

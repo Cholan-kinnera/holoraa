@@ -1014,3 +1014,88 @@ func TestAuditAuthorizationBoundaries(t *testing.T) {
 		t.Fatalf("alice SendMessage while blocking bob: got %v, want ErrBlocked", err)
 	}
 }
+
+func TestCatchupAfterPagination(t *testing.T) {
+	pool := testdb.Pool(t)
+	svc := messaging.NewService(pool)
+	ctx := context.Background()
+
+	alice := createTestUser(t, pool, "alice_catchup")
+	bob := createTestUser(t, pool, "bob_catchup")
+	eve := createTestUser(t, pool, "eve_catchup")
+	followUser(t, pool, alice, bob)
+	followUser(t, pool, bob, alice)
+	followUser(t, pool, alice, eve)
+	followUser(t, pool, eve, alice)
+
+	conv, _, err := svc.GetOrCreateDirectConversation(ctx, alice, "bob_catchup")
+	if err != nil {
+		t.Fatalf("create conv alice/bob: %v", err)
+	}
+	otherConv, _, err := svc.GetOrCreateDirectConversation(ctx, alice, "eve_catchup")
+	if err != nil {
+		t.Fatalf("create conv alice/eve: %v", err)
+	}
+	otherMsg, err := svc.SendMessage(ctx, alice, otherConv.ID, messaging.NewUUID(), "Other conv msg")
+	if err != nil {
+		t.Fatalf("send other conv msg: %v", err)
+	}
+
+	// Send initial 2 messages, then 7 missed messages (seq 3..9).
+	sent := make([]messaging.Message, 9)
+	for i := range sent {
+		m, sendErr := svc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), fmt.Sprintf("Catchup %d", i+1))
+		if sendErr != nil {
+			t.Fatalf("send msg %d: %v", i+1, sendErr)
+		}
+		sent[i] = m
+	}
+
+	// Multi-page ?after=sent[1] (seq 2) with limit=3 -> [3,4,5], [6,7,8], [9].
+	var caught []messaging.Message
+	cursor := sent[1].ID
+	var pages int
+	for {
+		page, listErr := svc.ListMessages(ctx, bob, conv.ID, "", cursor, 3)
+		if listErr != nil {
+			t.Fatalf("list after page %d: %v", pages, listErr)
+		}
+		pages++
+		caught = append(caught, page.Messages...)
+		if !page.HasMore {
+			break
+		}
+		cursor = page.Messages[len(page.Messages)-1].ID
+	}
+	if pages != 3 || len(caught) != 7 {
+		t.Fatalf("expected 3 pages and 7 messages, got pages=%d len=%d", pages, len(caught))
+	}
+	for i, m := range caught {
+		wantSeq := int64(3 + i)
+		if m.SequenceNum != wantSeq {
+			t.Fatalf("caught[%d] seq = %d, want %d", i, m.SequenceNum, wantSeq)
+		}
+		if m.DeliveredAt != nil || m.ReadAt != nil {
+			t.Fatalf("caught[%d] must not mark delivered/read during catchup: %+v", i, m)
+		}
+	}
+
+	// Empty catch-up when already at head.
+	emptyPage, err := svc.ListMessages(ctx, bob, conv.ID, "", sent[8].ID, 50)
+	if err != nil {
+		t.Fatalf("empty catchup: %v", err)
+	}
+	if len(emptyPage.Messages) != 0 || emptyPage.HasMore {
+		t.Fatalf("expected empty catchup with hasMore=false, got %+v", emptyPage)
+	}
+
+	// Cross-conversation ?after cursor must be rejected.
+	if _, err := svc.ListMessages(ctx, bob, conv.ID, "", otherMsg.ID, 50); !errors.Is(err, messaging.ErrInvalidCursor) {
+		t.Fatalf("cross-conversation cursor: got %v, want ErrInvalidCursor", err)
+	}
+
+	// Non-member with valid cursor fails closed with ErrForbidden.
+	if _, err := svc.ListMessages(ctx, eve, conv.ID, "", sent[1].ID, 50); !errors.Is(err, messaging.ErrForbidden) {
+		t.Fatalf("non-member catchup: got %v, want ErrForbidden", err)
+	}
+}

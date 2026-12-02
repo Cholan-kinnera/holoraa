@@ -14,7 +14,12 @@ export type UserSettings = components["schemas"]["UserSettings"];
 export type RealtimeTicket = components["schemas"]["RealtimeTicketResponse"];
 export type Problem = components["schemas"]["Problem"];
 
-export type FlowFailure = { ok: false; message: string; expired?: boolean };
+export type FlowFailure = {
+  ok: false;
+  message: string;
+  expired?: boolean;
+  invalidCursor?: boolean;
+};
 export type FlowResult<T = void> =
   | (T extends void ? { ok: true } : { ok: true } & T)
   | FlowFailure;
@@ -256,6 +261,13 @@ export async function getMessages(
 
     if (response.status === 200 && data) {
       return { ok: true, messages: data.messages, hasMore: data.hasMore };
+    }
+    if (response.status === 400) {
+      return {
+        ok: false,
+        message: extractErrorDetail(error, "Invalid pagination cursor."),
+        invalidCursor: true,
+      };
     }
     if (response.status === 401) {
       return { ok: false, message: MESSAGES.sessionExpired, expired: true };

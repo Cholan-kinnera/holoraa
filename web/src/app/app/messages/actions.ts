@@ -181,7 +181,7 @@ export async function getMessagesAction(
   }
   if (options?.after) {
     const afterError = validateUuid(options.after, "after message ID");
-    if (afterError) return { ok: false, message: afterError };
+    if (afterError) return { ok: false, message: afterError, invalidCursor: true };
   }
   const limitError = validatePaginationLimit(options?.limit);
   if (limitError) {

@@ -25,6 +25,7 @@ export interface UiMessage {
 export interface PaginationState {
   oldestCursor?: string;
   newestCursor?: string;
+  newestSequence?: number;
   hasMoreOlder: boolean;
   loadingOlder: boolean;
   /** Set when the last older-page fetch failed; cleared on the next attempt. */
@@ -204,6 +205,42 @@ export function reconcileMessages(
   });
 }
 
+/** Returns the confirmed message with the highest sequence number, or undefined if empty. */
+export function highestSequenceMessage<T extends { id: string; sequenceNum: number }>(
+  messages: readonly T[],
+): T | undefined {
+  let best: T | undefined;
+  for (const m of messages) {
+    if (m.sequenceNum > 0 && (!best || m.sequenceNum > best.sequenceNum)) {
+      best = m;
+    }
+  }
+  return best;
+}
+
+/**
+ * Advances newestCursor/newestSequence only when a newly observed message is
+ * contiguous (sequenceNum === current + 1). Out-of-order messages keep
+ * newestCursor anchored before the gap so reconnect catch-up still fetches the gap.
+ */
+function advanceNewestIfContiguous(
+  pag: PaginationState | undefined,
+  messageId: string,
+  sequenceNum: number,
+): PaginationState | undefined {
+  if (!pag || pag.newestSequence === undefined) {
+    return pag;
+  }
+  if (sequenceNum !== pag.newestSequence + 1) {
+    return pag;
+  }
+  return {
+    ...pag,
+    newestCursor: messageId,
+    newestSequence: sequenceNum,
+  };
+}
+
 export type MessagingAction =
   | { type: "SET_CURRENT_USER"; userId: string | null }
   | { type: "CONVERSATIONS_LOADING" }
@@ -228,6 +265,11 @@ export type MessagingAction =
       messages: Message[];
       hasMoreOlder: boolean;
       oldestCursor?: string;
+    }
+  | {
+      type: "CATCHUP_MESSAGES_SUCCESS";
+      conversationId: string;
+      messages: Message[];
     }
   | {
       type: "OPTIMISTIC_MESSAGE_ENQUEUE";
@@ -327,6 +369,23 @@ export function messagingReducer(
         merged = reconcileMessages(merged, msg);
       }
 
+      const existingPag = state.pagination[convId];
+      const newestFromFetch = highestSequenceMessage(action.messages);
+      let newestCursor = existingPag?.newestCursor;
+      let newestSequence = existingPag?.newestSequence ?? 0;
+      if (newestFromFetch) {
+        if (
+          existingPag?.newestSequence === newestFromFetch.sequenceNum + 1 &&
+          existingPag.newestCursor
+        ) {
+          newestCursor = existingPag.newestCursor;
+          newestSequence = existingPag.newestSequence;
+        } else {
+          newestCursor = newestFromFetch.id;
+          newestSequence = newestFromFetch.sequenceNum;
+        }
+      }
+
       const oldest =
         action.oldestCursor ??
         (action.messages.length > 0
@@ -342,6 +401,8 @@ export function messagingReducer(
           ...state.pagination,
           [convId]: {
             oldestCursor: oldest,
+            newestCursor,
+            newestSequence,
             hasMoreOlder: action.hasMoreOlder ?? false,
             loadingOlder: false,
             olderError: null,
@@ -391,16 +452,89 @@ export function messagingReducer(
         merged = reconcileMessages(merged, m);
       }
 
+      const existingPag = state.pagination[convId] ?? initialPaginationState;
       return {
         ...state,
         messages: { ...state.messages, [convId]: merged },
         pagination: {
           ...state.pagination,
           [convId]: {
+            ...existingPag,
             oldestCursor: action.oldestCursor,
             hasMoreOlder: action.hasMoreOlder,
             loadingOlder: false,
             olderError: null,
+          },
+        },
+      };
+    }
+
+    case "CATCHUP_MESSAGES_SUCCESS": {
+      const convId = action.conversationId;
+      const normalized = action.messages.map((m) =>
+        toUiMessage(m, state.currentUserId),
+      );
+      const existing = state.messages[convId] ?? [];
+
+      let merged = existing;
+      for (const m of normalized) {
+        merged = reconcileMessages(merged, m);
+      }
+
+      const existingPag = state.pagination[convId] ?? initialPaginationState;
+      const newestFromFetch = highestSequenceMessage(action.messages);
+      let newestCursor = existingPag.newestCursor;
+      let newestSequence = existingPag.newestSequence;
+      if (newestFromFetch && newestFromFetch.sequenceNum >= (newestSequence ?? 0)) {
+        newestCursor = newestFromFetch.id;
+        newestSequence = newestFromFetch.sequenceNum;
+      }
+      if (newestSequence !== undefined) {
+        for (const m of merged) {
+          if (!m.isOptimistic && m.sequenceNum === newestSequence + 1) {
+            newestSequence = m.sequenceNum;
+            newestCursor = m.id;
+          }
+        }
+      }
+
+      const oldestCursor =
+        existingPag.oldestCursor ?? merged.find((m) => !m.isOptimistic)?.id;
+
+      let conversations = state.conversations;
+      if (newestFromFetch) {
+        const conv = state.conversations.find((c) => c.id === convId);
+        if (conv && newestFromFetch.sequenceNum > conv.lastMessageSequence) {
+          const updatedConvs = state.conversations.map((c) =>
+            c.id === convId
+              ? {
+                  ...c,
+                  updatedAt: newestFromFetch.createdAt,
+                  lastMessageSequence: newestFromFetch.sequenceNum,
+                  lastMessage: {
+                    id: newestFromFetch.id,
+                    senderId: newestFromFetch.senderId,
+                    content: newestFromFetch.content,
+                    createdAt: newestFromFetch.createdAt,
+                  },
+                }
+              : c,
+          );
+          conversations = sortConversationsByRecent(updatedConvs);
+        }
+      }
+
+      return {
+        ...state,
+        messages: { ...state.messages, [convId]: merged },
+        conversations,
+        pagination: {
+          ...state.pagination,
+          [convId]: {
+            ...existingPag,
+            oldestCursor,
+            newestCursor,
+            newestSequence,
           },
         },
       };
@@ -468,10 +602,20 @@ export function messagingReducer(
           )
         : state.conversations;
 
+      const currentPag = state.pagination[convId];
+      const nextPag = advanceNewestIfContiguous(
+        currentPag,
+        confirmed.id,
+        confirmed.sequenceNum,
+      );
+
       return {
         ...state,
         messages: { ...state.messages, [convId]: updatedMessages },
         conversations,
+        ...(nextPag && nextPag !== currentPag
+          ? { pagination: { ...state.pagination, [convId]: nextPag } }
+          : {}),
       };
     }
 
@@ -508,6 +652,16 @@ export function messagingReducer(
 
       const currentMessages = state.messages[p.conversationId] ?? [];
       const updatedMessages = reconcileMessages(currentMessages, incomingUi);
+      const currentPag = state.pagination[p.conversationId];
+      const nextPag = advanceNewestIfContiguous(
+        currentPag,
+        p.messageId,
+        p.sequenceNum,
+      );
+      const paginationUpdate =
+        nextPag && nextPag !== currentPag
+          ? { pagination: { ...state.pagination, [p.conversationId]: nextPag } }
+          : {};
 
       const conv = state.conversations.find((c) => c.id === p.conversationId);
       if (!conv) {
@@ -516,6 +670,7 @@ export function messagingReducer(
           ...state,
           messages: { ...state.messages, [p.conversationId]: updatedMessages },
           conversationsStale: true,
+          ...paginationUpdate,
         };
       }
 
@@ -547,6 +702,7 @@ export function messagingReducer(
         ...state,
         messages: { ...state.messages, [p.conversationId]: updatedMessages },
         conversations: sortConversationsByRecent(updatedConvs),
+        ...paginationUpdate,
       };
     }
 
