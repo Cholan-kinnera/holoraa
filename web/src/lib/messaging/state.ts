@@ -47,6 +47,12 @@ export interface MessagingState {
   pagination: Record<string, PaginationState>;
   connectionState: RealtimeConnectionState;
   connectionError: string | null;
+  /**
+   * Highest sequence the peer has acknowledged as delivered/read, per conversation. A realtime
+   * acknowledgement can arrive before the HTTP send response, while the message is still optimistic
+   * and cannot be matched; the confirmation applies this so the status is not lost.
+   */
+  peerAcks: Record<string, { delivered: number; read: number }>;
 }
 
 export const initialPaginationState: PaginationState = {
@@ -67,6 +73,7 @@ export const initialMessagingState: MessagingState = {
   pagination: {},
   connectionState: "IDLE",
   connectionError: null,
+  peerAcks: {},
 };
 
 /** Compares two ISO timestamps safely for sorting. */
@@ -204,6 +211,18 @@ export function reconcileMessages(
     }
     return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
   });
+}
+
+/** Raises (never lowers) the peer's acknowledged sequence of one kind for a conversation. */
+function recordPeerAck(
+  acks: MessagingState["peerAcks"],
+  conversationId: string,
+  kind: "delivered" | "read",
+  sequenceNum: number,
+): MessagingState["peerAcks"] {
+  const cur = acks[conversationId] ?? { delivered: 0, read: 0 };
+  if (sequenceNum <= cur[kind]) return acks;
+  return { ...acks, [conversationId]: { ...cur, [kind]: sequenceNum } };
 }
 
 /** Returns the confirmed message with the highest sequence number, or undefined if empty. */
@@ -576,10 +595,12 @@ export function messagingReducer(
 
     case "OPTIMISTIC_MESSAGE_CONFIRMED": {
       const convId = action.conversationId;
+      const ack = state.peerAcks[convId];
+      const seq = action.confirmedMessage.sequenceNum;
       const confirmedUi = toUiMessage(
         action.confirmedMessage,
         state.currentUserId,
-        "sent",
+        ack && seq <= ack.read ? "read" : ack && seq <= ack.delivered ? "delivered" : "sent",
       );
       const currentMessages = state.messages[convId] ?? [];
       const optimisticId = currentMessages.find(
@@ -713,8 +734,12 @@ export function messagingReducer(
 
     case "REALTIME_MESSAGE_DELIVERED": {
       const { conversationId, messageId, sequenceNum, userId } = action.payload;
+      const peerAcks =
+        sequenceNum !== undefined && sequenceNum > 0 && userId !== state.currentUserId
+          ? recordPeerAck(state.peerAcks, conversationId, "delivered", sequenceNum)
+          : state.peerAcks;
       const currentMessages = state.messages[conversationId];
-      if (!currentMessages) return state;
+      if (!currentMessages) return { ...state, peerAcks };
 
       const updated = currentMessages.map((m) => {
         const matchesSingle = m.id === messageId;
@@ -733,6 +758,7 @@ export function messagingReducer(
 
       return {
         ...state,
+        peerAcks,
         messages: { ...state.messages, [conversationId]: updated },
       };
     }
@@ -740,8 +766,12 @@ export function messagingReducer(
     case "REALTIME_MESSAGE_READ": {
       // The reader is the peer: only messages they received (ours) become "read".
       const { conversationId, sequenceNum, userId: readerId } = action.payload;
+      const peerAcks =
+        sequenceNum > 0 && readerId !== state.currentUserId
+          ? recordPeerAck(state.peerAcks, conversationId, "read", sequenceNum)
+          : state.peerAcks;
       const currentMessages = state.messages[conversationId];
-      if (!currentMessages) return state;
+      if (!currentMessages) return { ...state, peerAcks };
 
       const updated = currentMessages.map((m) => {
         if (
@@ -757,6 +787,7 @@ export function messagingReducer(
 
       return {
         ...state,
+        peerAcks,
         messages: { ...state.messages, [conversationId]: updated },
       };
     }
