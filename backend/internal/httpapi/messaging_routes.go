@@ -28,6 +28,7 @@ func (d Deps) registerMessagingRoutes(v1 chi.Router) {
 	v1.With(session).Get("/conversations/{id}/messages", d.listMessages)
 	v1.With(origin, session, csrf).Post("/conversations/{id}/messages", d.sendMessage)
 	v1.With(origin, session, csrf).Post("/conversations/{id}/read", d.markConversationRead)
+	v1.With(origin, session, csrf).Post("/conversations/{id}/delivered", d.markConversationDelivered)
 	v1.With(origin, session, csrf).Post("/conversations/{id}/messages/{messageId}/delivered", d.markMessageDelivered)
 
 	// Blocking.
@@ -220,6 +221,34 @@ func (d Deps) markConversationRead(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := d.Messaging.MarkRead(r.Context(), sess.UserID, chi.URLParam(r, "id"), body.MessageID); err != nil {
+		d.messagingProblem(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type markDeliveredReq struct {
+	SequenceNum *int64 `json:"sequenceNum"`
+}
+
+func (d Deps) markConversationDelivered(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+
+	var body markDeliveredReq
+	if err := decodeJSON(w, r, &body); err != nil {
+		d.writeDecodeProblem(w, r, err)
+		return
+	}
+	if body.SequenceNum == nil {
+		d.writeProblem(w, r, http.StatusBadRequest, "sequenceNum is required.")
+		return
+	}
+
+	if err := d.Messaging.MarkDeliveredUpTo(r.Context(), sess.UserID, chi.URLParam(r, "id"), *body.SequenceNum); err != nil {
 		d.messagingProblem(w, r, err)
 		return
 	}

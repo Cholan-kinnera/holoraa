@@ -225,9 +225,38 @@ type messageReadPayload struct {
 	ReadAt          string `json:"readAt"`
 }
 
+// conversationReadPayload syncs a user's own read progress to their other devices. It is
+// only ever targeted at that user, never at the peer, so it is independent of read receipts.
+type conversationReadPayload struct {
+	ConversationID string `json:"conversationId"`
+	MessageID      string `json:"messageId"`
+	SequenceNum    int64  `json:"sequenceNum"`
+	ReadAt         string `json:"readAt"`
+}
+
+// insertReadSyncEvent queues a conversation.read event for the reader's own devices.
+func insertReadSyncEvent(ctx context.Context, qtx *dbstore.Queries, userID, convID, messageID string, sequenceNum int64) error {
+	at := time.Now().UTC().Format(time.RFC3339Nano)
+	envBytes, err := json.Marshal(eventEnvelope{
+		V: 1, ID: NewUUID(), Type: "conversation.read", Timestamp: at,
+		Payload: conversationReadPayload{ConversationID: convID, MessageID: messageID, SequenceNum: sequenceNum, ReadAt: at},
+	})
+	if err != nil {
+		return fmt.Errorf("marshal read sync event: %w", err)
+	}
+	if _, err := qtx.InsertOutboxEvent(ctx, dbstore.InsertOutboxEventParams{
+		EventType: "conversation.read", ConversationID: convID, Payload: envBytes, TargetUserIds: []string{userID},
+	}); err != nil {
+		return fmt.Errorf("insert read sync event: %w", err)
+	}
+	return nil
+}
+
 type messageDeliveredPayload struct {
 	ConversationID string `json:"conversationId"`
 	MessageID      string `json:"messageId"`
+	SequenceNum    int64  `json:"sequenceNum,omitempty"`
+	UserID         string `json:"userId,omitempty"`
 }
 
 type conversationUpdatedPayload struct {
@@ -638,11 +667,24 @@ func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessa
 		return Message{}, fmt.Errorf("insert message: %w", err)
 	}
 
-	// Advance sender's own private watermark.
+	// Advance sender's own private watermark. Sending implies the sender has seen everything
+	// before it, so if that clears unread messages, the sender's other devices are told.
+	// The conversation row is locked here, so no peer message can slip in between the check
+	// and the update.
+	hadUnread, err := qtx.HasUnreadIncoming(ctx, dbstore.HasUnreadIncomingParams{ReaderID: callerID, ConversationID: convID})
+	if err != nil {
+		return Message{}, fmt.Errorf("check unread before send: %w", err)
+	}
 	if _, err := qtx.UpdatePrivateReadWatermark(ctx, dbstore.UpdatePrivateReadWatermarkParams{
 		MessageID: msgID, SequenceNum: nextSeq, ConversationID: convID, UserID: callerID,
-	}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return Message{}, fmt.Errorf("advance sender watermark: %w", err)
+	}); err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return Message{}, fmt.Errorf("advance sender watermark: %w", err)
+		}
+	} else if hadUnread {
+		if err := insertReadSyncEvent(ctx, qtx, callerID, convID, msgID, nextSeq); err != nil {
+			return Message{}, err
+		}
 	}
 
 	// Outbox event targeting peer.
@@ -798,12 +840,19 @@ func (s *Service) MarkRead(ctx context.Context, callerID, convID, messageID stri
 		return fmt.Errorf("lookup target: %w", err)
 	}
 
-	// Always advance private watermark.
+	// Always advance private watermark, and tell the caller's own devices when it moved.
+	// The member row is locked, so the check-then-update cannot race another read, and a
+	// repeated or lower read emits nothing (monotonic, idempotent). This event never goes
+	// to the peer and does not depend on read receipts.
 	if target.SequenceNum > member.LastReadSequence {
 		if _, err := qtx.UpdatePrivateReadWatermark(ctx, dbstore.UpdatePrivateReadWatermarkParams{
 			MessageID: messageID, SequenceNum: target.SequenceNum, ConversationID: convID, UserID: callerID,
-		}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("update private watermark: %w", err)
+		}); err != nil {
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("update private watermark: %w", err)
+			}
+		} else if err := insertReadSyncEvent(ctx, qtx, callerID, convID, messageID, target.SequenceNum); err != nil {
+			return err
 		}
 	}
 
@@ -881,7 +930,8 @@ func (s *Service) MarkRead(ctx context.Context, callerID, convID, messageID stri
 	return nil
 }
 
-// MarkDelivered records delivery acknowledgement.
+// MarkDelivered records single-message delivery acknowledgement and monotonically
+// advances delivered_sequence when no earlier undelivered incoming message exists.
 func (s *Service) MarkDelivered(ctx context.Context, callerID, convID, messageID string) error {
 	if !IsValidUUID(convID) {
 		return &ValidationError{Field: "id", Reason: "must be a valid UUID"}
@@ -897,7 +947,7 @@ func (s *Service) MarkDelivered(ctx context.Context, callerID, convID, messageID
 	defer tx.Rollback(ctx)
 	qtx := s.queries.WithTx(tx)
 
-	_, err = qtx.GetConversationMember(ctx, dbstore.GetConversationMemberParams{ConversationID: convID, UserID: callerID})
+	member, err := qtx.GetConversationMemberForUpdate(ctx, dbstore.GetConversationMemberForUpdateParams{ConversationID: convID, UserID: callerID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrForbidden
 	}
@@ -917,19 +967,41 @@ func (s *Service) MarkDelivered(ctx context.Context, callerID, convID, messageID
 	if msg.SenderID == callerID {
 		return ErrForbidden
 	}
-	if msg.DeliveredAt.Valid {
-		return tx.Commit(ctx)
+
+	var rows int64
+	if !msg.DeliveredAt.Valid {
+		rows, err = qtx.MarkMessageDelivered(ctx, dbstore.MarkMessageDeliveredParams{MessageID: messageID, ConversationID: convID})
+		if err != nil {
+			return fmt.Errorf("mark delivered: %w", err)
+		}
 	}
 
-	rows, err := qtx.MarkMessageDelivered(ctx, dbstore.MarkMessageDeliveredParams{MessageID: messageID, ConversationID: convID})
-	if err != nil {
-		return fmt.Errorf("mark delivered: %w", err)
+	if msg.SequenceNum > member.DeliveredSequence {
+		hasGap, err := qtx.HasUndeliveredIncomingBefore(ctx, dbstore.HasUndeliveredIncomingBeforeParams{
+			ConversationID: convID, BeforeSequence: msg.SequenceNum, RecipientID: callerID,
+		})
+		if err != nil {
+			return fmt.Errorf("check delivery gap: %w", err)
+		}
+		if !hasGap {
+			if _, err := qtx.AdvanceDeliveryWatermark(ctx, dbstore.AdvanceDeliveryWatermarkParams{
+				DeliveredSequence: msg.SequenceNum, ConversationID: convID, RecipientID: callerID,
+			}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("advance delivery watermark: %w", err)
+			}
+		}
 	}
+
 	if rows > 0 {
 		env := eventEnvelope{
 			V: 1, ID: NewUUID(), Type: "message.delivered",
 			Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
-			Payload:   messageDeliveredPayload{ConversationID: convID, MessageID: messageID},
+			Payload: messageDeliveredPayload{
+				ConversationID: convID,
+				MessageID:      messageID,
+				SequenceNum:    msg.SequenceNum,
+				UserID:         callerID,
+			},
 		}
 		envBytes, err := json.Marshal(env)
 		if err != nil {
@@ -946,6 +1018,105 @@ func (s *Service) MarkDelivered(ctx context.Context, callerID, convID, messageID
 		return fmt.Errorf("commit: %w", err)
 	}
 	if rows > 0 {
+		s.wakeRelay()
+	}
+	return nil
+}
+
+// MarkDeliveredUpTo monotonically advances the recipient's delivery watermark and
+// acknowledges all eligible incoming messages up to sequenceNum without touching read state.
+func (s *Service) MarkDeliveredUpTo(ctx context.Context, callerID, convID string, sequenceNum int64) error {
+	if !IsValidUUID(convID) {
+		return &ValidationError{Field: "id", Reason: "must be a valid UUID"}
+	}
+	if sequenceNum < 1 {
+		return &ValidationError{Field: "sequenceNum", Reason: "must be at least 1"}
+	}
+
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	qtx := s.queries.WithTx(tx)
+
+	// Lock member row first to serialize concurrent delivery acknowledgements and
+	// deny non-members before validating sequence bounds (no existence oracle).
+	member, err := qtx.GetConversationMemberForUpdate(ctx, dbstore.GetConversationMemberForUpdateParams{
+		ConversationID: convID, UserID: callerID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrForbidden
+	}
+	if err != nil {
+		return fmt.Errorf("lock member: %w", err)
+	}
+
+	conv, err := qtx.GetConversationByID(ctx, convID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lookup conv: %w", err)
+	}
+	if sequenceNum > conv.LastMessageSequence {
+		return &ValidationError{Field: "sequenceNum", Reason: "exceeds latest sequence in conversation"}
+	}
+
+	delivMsgs, err := qtx.MarkIncomingMessagesDeliveredUpTo(ctx, dbstore.MarkIncomingMessagesDeliveredUpToParams{
+		ConversationID: convID,
+		TargetSequence: sequenceNum,
+		RecipientID:    callerID,
+	})
+	if err != nil {
+		return fmt.Errorf("mark delivered up to: %w", err)
+	}
+
+	if sequenceNum > member.DeliveredSequence {
+		if _, err := qtx.AdvanceDeliveryWatermark(ctx, dbstore.AdvanceDeliveryWatermarkParams{
+			DeliveredSequence: sequenceNum,
+			ConversationID:    convID,
+			RecipientID:       callerID,
+		}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("advance delivery watermark: %w", err)
+		}
+	}
+
+	if len(delivMsgs) > 0 {
+		latest := delivMsgs[0]
+		for _, m := range delivMsgs[1:] {
+			if m.SequenceNum > latest.SequenceNum {
+				latest = m
+			}
+		}
+		env := eventEnvelope{
+			V: 1, ID: NewUUID(), Type: "message.delivered",
+			Timestamp: tsToTime(latest.DeliveredAt).Format(time.RFC3339Nano),
+			Payload: messageDeliveredPayload{
+				ConversationID: convID,
+				MessageID:      latest.ID,
+				SequenceNum:    latest.SequenceNum,
+				UserID:         callerID,
+			},
+		}
+		envBytes, err := json.Marshal(env)
+		if err != nil {
+			return fmt.Errorf("marshal delivered event: %w", err)
+		}
+		if _, err := qtx.InsertOutboxEvent(ctx, dbstore.InsertOutboxEventParams{
+			EventType:      "message.delivered",
+			ConversationID: convID,
+			Payload:        envBytes,
+			TargetUserIds:  []string{latest.SenderID},
+		}); err != nil {
+			return fmt.Errorf("insert delivered event: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	if len(delivMsgs) > 0 {
 		s.wakeRelay()
 	}
 	return nil

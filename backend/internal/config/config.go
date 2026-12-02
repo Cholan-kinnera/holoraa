@@ -30,6 +30,9 @@ const (
 	EnvMailOutboxDir  = "HOLORAA_MAIL_OUTBOX_DIR"
 	EnvMailFrom       = "HOLORAA_MAIL_FROM"
 	EnvResendAPIKey   = "HOLORAA_RESEND_API_KEY"
+
+	// EnvWSMaxConnsPerUser caps live WebSocket connections per user (one per open tab or device).
+	EnvWSMaxConnsPerUser = "HOLORAA_WS_MAX_CONNS_PER_USER"
 )
 
 // Defaults and limits.
@@ -42,6 +45,11 @@ const (
 	DefaultLogLevel      = "info"
 	DefaultMailProvider  = "fake"
 	DefaultMailOutboxDir = ".local/mail"
+
+	// DefaultWSMaxConnsPerUser leaves room for many tabs and devices while bounding what one
+	// account can hold open. MaxWSMaxConnsPerUser is the largest value the setting accepts.
+	DefaultWSMaxConnsPerUser = 20
+	MaxWSMaxConnsPerUser     = 100
 
 	MailProviderFake   = "fake"
 	MailProviderResend = "resend"
@@ -87,6 +95,8 @@ type Config struct {
 	// the cookie is Secure, and plain HTTP development uses the unprefixed name.
 	CookieName string
 	Mail       MailConfig
+	// WSMaxConnsPerUser is the most live WebSocket connections one user may hold at once.
+	WSMaxConnsPerUser int
 }
 
 // Error reports one invalid setting. It deliberately has no value field.
@@ -159,6 +169,12 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.CookieName = cookieNameSecure
 	}
 
+	maxConns, err := parseWSMaxConns(getenv(EnvWSMaxConnsPerUser))
+	if err != nil {
+		return Config{}, &Error{Setting: EnvWSMaxConnsPerUser, Reason: err.Error()}
+	}
+	cfg.WSMaxConnsPerUser = maxConns
+
 	mail, err := loadMail(env, getenv)
 	if err != nil {
 		return Config{}, err
@@ -206,6 +222,19 @@ func loadMail(env string, getenv func(string) string) (MailConfig, error) {
 		return MailConfig{}, &Error{Setting: EnvMailProvider, Reason: "must be fake (development only) or resend"}
 	}
 	return m, nil
+}
+
+// parseWSMaxConns reads the per-user WebSocket connection cap. Unset means the default.
+func parseWSMaxConns(raw string) (int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return DefaultWSMaxConnsPerUser, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > MaxWSMaxConnsPerUser {
+		return 0, fmt.Errorf("must be a whole number from 1 to %d", MaxWSMaxConnsPerUser)
+	}
+	return n, nil
 }
 
 func parseEnv(s string) (string, error) {

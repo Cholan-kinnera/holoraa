@@ -37,3 +37,7 @@ web/next-env.d.ts
 
 # Local temporary visual test captures (anchored to root only)
 /screenshot_*.png
+
+# Playwright test artifacts
+test-results/
+playwright-report/

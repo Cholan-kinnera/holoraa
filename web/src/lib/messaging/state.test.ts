@@ -178,6 +178,29 @@ describe("messagingReducer: message status (P0.2 slice A)", () => {
     expect(statusOf(s)).toBe("delivered");
   });
 
+  it("advances multiple sent messages up to delivery watermark without touching newer or read messages", () => {
+    const m1 = toUiMessage(serverMessage({ id: "m1", clientMessageId: "c1", sequenceNum: 1, readAt: "2026-11-25T10:01:00Z" }), ME);
+    const m2 = toUiMessage(serverMessage({ id: "m2", clientMessageId: "c2", sequenceNum: 2 }), ME);
+    const m3 = toUiMessage(serverMessage({ id: "m3", clientMessageId: "c3", sequenceNum: 3 }), ME);
+    const m4 = toUiMessage(serverMessage({ id: "m4", clientMessageId: "c4", sequenceNum: 4 }), ME);
+    const peerMsg = toUiMessage(serverMessage({ id: "m-peer", senderId: BOB, clientMessageId: "c-peer", sequenceNum: 2 }), ME);
+
+    const s = messagingReducer(withMessages([m1, m2, peerMsg, m3, m4]), {
+      type: "REALTIME_MESSAGE_DELIVERED",
+      payload: {
+        conversationId: CONV_BOB,
+        messageId: "m3",
+        sequenceNum: 3,
+        userId: BOB,
+      },
+    });
+    expect(statusOf(s, "m1")).toBe("read");
+    expect(statusOf(s, "m2")).toBe("delivered");
+    expect(statusOf(s, "m3")).toBe("delivered");
+    expect(statusOf(s, "m4")).toBe("sent");
+    expect(statusOf(s, "m-peer")).toBe("sent");
+  });
+
   it("still upgrades a status through reconciliation", () => {
     const s = messagingReducer(withMessages([toUiMessage(serverMessage(), ME)]), {
       type: "MESSAGES_SUCCESS",
@@ -267,5 +290,194 @@ describe("messagingReducer: message status (P0.2 slice A)", () => {
       hasMoreOlder: false,
     });
     expect(s.pagination[CONV_BOB]).toMatchObject({ loadingOlder: false, olderError: null });
+  });
+});
+
+describe("messagingReducer: offline catch-up cursors (P0.3 slice C)", () => {
+  const m = (seqNum: number, senderId = BOB, overrides: Partial<Message> = {}): Message => ({
+    id: `00000000-0000-4000-8000-${String(seqNum).padStart(12, "0")}`,
+    conversationId: CONV_BOB,
+    senderId,
+    clientMessageId: `10000000-0000-4000-8000-${String(seqNum).padStart(12, "0")}`,
+    content: `msg-${seqNum}`,
+    sequenceNum: seqNum,
+    createdAt: `2026-11-25T10:${String(seqNum).padStart(2, "0")}:00Z`,
+    ...overrides,
+  });
+
+  it("tracks newestCursor cleanly and holds before out-of-order realtime gaps", () => {
+    let s = stateWith([conv(CONV_BOB, BOB)], CONV_BOB);
+    s = messagingReducer(s, {
+      type: "MESSAGES_SUCCESS",
+      conversationId: CONV_BOB,
+      messages: [m(2), m(1)], // descending page from server
+      hasMoreOlder: true,
+      oldestCursor: m(1).id,
+    });
+    expect(s.pagination[CONV_BOB]).toMatchObject({
+      oldestCursor: m(1).id,
+      newestCursor: m(2).id,
+      newestSequence: 2,
+      hasMoreOlder: true,
+    });
+
+    // Contiguous realtime message (seq 3) advances newestCursor.
+    s = messagingReducer(s, {
+      type: "REALTIME_MESSAGE_CREATED",
+      payload: {
+        messageId: m(3).id,
+        conversationId: CONV_BOB,
+        senderId: BOB,
+        clientMessageId: m(3).clientMessageId,
+        content: m(3).content,
+        sequenceNum: 3,
+        createdAt: m(3).createdAt,
+      },
+    });
+    expect(s.pagination[CONV_BOB]?.newestCursor).toBe(m(3).id);
+    expect(s.pagination[CONV_BOB]?.newestSequence).toBe(3);
+
+    // Scrolling up preserves newestCursor / newestSequence.
+    s = messagingReducer(s, {
+      type: "OLDER_MESSAGES_SUCCESS",
+      conversationId: CONV_BOB,
+      messages: [],
+      hasMoreOlder: false,
+      oldestCursor: m(1).id,
+    });
+    expect(s.pagination[CONV_BOB]?.newestCursor).toBe(m(3).id);
+    expect(s.pagination[CONV_BOB]?.newestSequence).toBe(3);
+
+    // Out-of-order realtime message (seq 6 while seq 4-5 are missing) must NOT skip seq 4-5.
+    s = messagingReducer(s, {
+      type: "REALTIME_MESSAGE_CREATED",
+      payload: {
+        messageId: m(6).id,
+        conversationId: CONV_BOB,
+        senderId: BOB,
+        clientMessageId: m(6).clientMessageId,
+        content: m(6).content,
+        sequenceNum: 6,
+        createdAt: m(6).createdAt,
+      },
+    });
+    expect(s.pagination[CONV_BOB]?.newestCursor).toBe(m(3).id);
+    expect(s.pagination[CONV_BOB]?.newestSequence).toBe(3);
+
+    // Catch-up fetches seq 4 and seq 5 (seq 4 duplicate-free merge); newestCursor walks through seq 6.
+    s = messagingReducer(s, {
+      type: "CATCHUP_MESSAGES_SUCCESS",
+      conversationId: CONV_BOB,
+      messages: [m(4, BOB), m(5, ME)],
+    });
+    expect(s.messages[CONV_BOB]?.map((x) => x.sequenceNum)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(s.pagination[CONV_BOB]).toMatchObject({
+      oldestCursor: m(1).id,
+      hasMoreOlder: false,
+      newestCursor: m(6).id,
+      newestSequence: 6,
+    });
+    // Self message fetched during catch-up with no deliveredAt/readAt stays "sent" (not falsely delivered/read).
+    expect(s.messages[CONV_BOB]?.find((x) => x.sequenceNum === 5)?.deliveryStatus).toBe("sent");
+    // Sidebar preview updated cleanly without adding unread for active conversation.
+    expect(s.conversations[0]?.lastMessageSequence).toBe(6);
+    expect(unreadOf(s, CONV_BOB)).toBe(0);
+  });
+
+  it("initializes newestSequence=0 for empty conversations and advances on seq 1", () => {
+    let s = stateWith([conv(CONV_BOB, BOB)], CONV_BOB);
+    s = messagingReducer(s, {
+      type: "MESSAGES_SUCCESS",
+      conversationId: CONV_BOB,
+      messages: [],
+      hasMoreOlder: false,
+    });
+    expect(s.pagination[CONV_BOB]?.newestSequence).toBe(0);
+    expect(s.pagination[CONV_BOB]?.newestCursor).toBeUndefined();
+
+    s = messagingReducer(s, {
+      type: "OPTIMISTIC_MESSAGE_CONFIRMED",
+      conversationId: CONV_BOB,
+      clientMessageId: m(1, ME).clientMessageId,
+      confirmedMessage: m(1, ME),
+    });
+    expect(s.pagination[CONV_BOB]?.newestCursor).toBe(m(1).id);
+    expect(s.pagination[CONV_BOB]?.newestSequence).toBe(1);
+  });
+
+  it("advances own messages <= sequenceNum to delivered without touching peer messages or read status", () => {
+    const m1 = toUiMessage(m(1, ME), ME, "sent");
+    const m2 = toUiMessage(m(2, BOB), ME, "sent");
+    const m3 = toUiMessage(m(3, ME), ME, "read");
+    const m4 = toUiMessage(m(4, ME), ME, "sent");
+    const m5 = toUiMessage(m(5, ME), ME, "sent");
+
+    let s = stateWith([conv(CONV_BOB, BOB)], CONV_BOB);
+    s = { ...s, messages: { [CONV_BOB]: [m1, m2, m3, m4, m5] } };
+
+    s = messagingReducer(s, {
+      type: "REALTIME_MESSAGE_DELIVERED",
+      payload: {
+        conversationId: CONV_BOB,
+        messageId: m(4).id,
+        sequenceNum: 4,
+        userId: BOB,
+      },
+    });
+
+    const statuses = Object.fromEntries(
+      (s.messages[CONV_BOB] ?? []).map((msg) => [msg.sequenceNum, msg.deliveryStatus]),
+    );
+    expect(statuses).toEqual({
+      1: "delivered",
+      2: "sent", // peer message is not our outgoing delivery status
+      3: "read", // already read stays read
+      4: "delivered",
+      5: "sent", // newer than watermark remains sent
+    });
+  });
+});
+
+describe("messagingReducer: own-device read sync (P0.3 slice E)", () => {
+  const readPayload = (conversationId: string, sequenceNum: number) => ({
+    conversationId,
+    messageId: crypto.randomUUID(),
+    sequenceNum,
+    readAt: "2026-11-25T10:00:00Z",
+  });
+
+  it("clears unread when the read covers the latest known sequence", () => {
+    const s0 = stateWith([conv(CONV_BOB, BOB, { unreadCount: 3, lastMessageSequence: 7 })]);
+    const s1 = messagingReducer(s0, { type: "REALTIME_CONVERSATION_READ", payload: readPayload(CONV_BOB, 7) });
+    expect(unreadOf(s1, CONV_BOB)).toBe(0);
+    expect(s1.conversationsStale).toBe(false);
+  });
+
+  it("marks the list stale instead of guessing when newer messages exist", () => {
+    const s0 = stateWith([conv(CONV_BOB, BOB, { unreadCount: 3, lastMessageSequence: 9 })]);
+    const s1 = messagingReducer(s0, { type: "REALTIME_CONVERSATION_READ", payload: readPayload(CONV_BOB, 7) });
+    expect(unreadOf(s1, CONV_BOB)).toBe(3);
+    expect(s1.conversationsStale).toBe(true);
+  });
+
+  it("is a no-op when nothing is unread (repeated or out-of-order events)", () => {
+    const s0 = stateWith([conv(CONV_BOB, BOB, { unreadCount: 0, lastMessageSequence: 9 })]);
+    const s1 = messagingReducer(s0, { type: "REALTIME_CONVERSATION_READ", payload: readPayload(CONV_BOB, 2) });
+    expect(s1).toBe(s0);
+  });
+
+  it("only touches the named conversation", () => {
+    const s0 = stateWith([
+      conv(CONV_BOB, BOB, { unreadCount: 2, lastMessageSequence: 5 }),
+      conv(CONV_CAROL, CAROL, { unreadCount: 4, lastMessageSequence: 5 }),
+    ]);
+    const s1 = messagingReducer(s0, { type: "REALTIME_CONVERSATION_READ", payload: readPayload(CONV_BOB, 5) });
+    expect(unreadOf(s1, CONV_BOB)).toBe(0);
+    expect(unreadOf(s1, CONV_CAROL)).toBe(4);
+  });
+
+  it("refetches for an unknown conversation", () => {
+    const s1 = messagingReducer(stateWith([]), { type: "REALTIME_CONVERSATION_READ", payload: readPayload(CONV_NEW, 1) });
+    expect(s1.conversationsStale).toBe(true);
   });
 });

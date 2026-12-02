@@ -12,6 +12,7 @@ import {
   getOrCreateDirectConversation,
   issueRealtimeTicket,
   listConversations,
+  markConversationDelivered,
   markConversationRead,
   markMessageDelivered,
   sendMessage,
@@ -33,6 +34,7 @@ interface Recorded {
 interface Reply {
   status: number;
   body?: unknown;
+  headers?: Record<string, string>;
 }
 
 function fakeClient(replies: Record<string, Reply | Error>, calls: Recorded[] = []): ApiClient {
@@ -66,7 +68,7 @@ function fakeClient(replies: Record<string, Reply | Error>, calls: Recorded[] = 
     if (reply instanceof Error) {
       throw reply;
     }
-    const headers = new Headers({ "content-type": "application/json" });
+    const headers = new Headers({ "content-type": "application/json", ...reply.headers });
     const response = new Response(reply.body !== undefined ? JSON.stringify(reply.body) : null, {
       status: reply.status,
       headers,
@@ -312,6 +314,34 @@ describe("getMessages flow", () => {
       limit: 20,
     });
   });
+
+  it("forwards after query parameter and marks 400 invalidCursor", async () => {
+    const calls: Recorded[] = [];
+    const client = fakeClient(
+      {
+        "GET /v1/conversations/123e4567-e89b-12d3-a456-426614174000/messages": {
+          status: 400,
+          body: { detail: "Invalid pagination cursor." },
+        },
+      },
+      calls,
+    );
+    const res = await getMessages(client, {
+      cookieHeader: "sess=abc",
+      conversationId: "123e4567-e89b-12d3-a456-426614174000",
+      after: "999e4567-e89b-12d3-a456-426614174000",
+      limit: 100,
+    });
+    expect(res).toEqual({
+      ok: false,
+      message: "Invalid pagination cursor.",
+      invalidCursor: true,
+    });
+    expect(calls[0]?.query).toEqual({
+      after: "999e4567-e89b-12d3-a456-426614174000",
+      limit: 100,
+    });
+  });
 });
 
 describe("sendMessage flow", () => {
@@ -400,6 +430,25 @@ describe("markConversationRead & markMessageDelivered flows", () => {
     });
     expect(res).toEqual({ ok: true });
   });
+
+  it("acknowledges delivery watermark up to sequence on 204", async () => {
+    const calls: Recorded[] = [];
+    const client = fakeClient(
+      {
+        "POST /v1/conversations/123e4567-e89b-12d3-a456-426614174000/delivered": { status: 204 },
+      },
+      calls,
+    );
+    const res = await markConversationDelivered(client, {
+      origin: "http://localhost:3000",
+      cookieHeader: "sess=abc",
+      csrfToken: "csrf-xyz",
+      conversationId: "123e4567-e89b-12d3-a456-426614174000",
+      sequenceNum: 5,
+    });
+    expect(res).toEqual({ ok: true });
+    expect(calls[0]?.body).toEqual({ sequenceNum: 5 });
+  });
 });
 
 describe("blockUser & unblockUser flows", () => {
@@ -483,6 +532,34 @@ describe("issueRealtimeTicket flow", () => {
       message: "Too many ticket requests. Please wait a moment.",
     });
   });
+
+  it.each([
+    ["17", 17],
+    [" 42 ", 42],
+    ["0", 1],
+    ["99999", 120],
+  ])("passes a usable Retry-After (%j) on 429 as %d seconds", async (header, seconds) => {
+    const client = fakeClient({
+      "POST /v1/realtime/ticket": { status: 429, body: { detail: "rate limited" }, headers: { "Retry-After": header } },
+    });
+    const res = await issueRealtimeTicket(client, { origin: "http://localhost:3000", cookieHeader: null, csrfToken: "c" });
+    expect(res).toEqual({
+      ok: false,
+      message: "Too many ticket requests. Please wait a moment.",
+      retryAfterSeconds: seconds,
+    });
+  });
+
+  it.each(["", "soon", "-5", "1.5", "Wed, 21 Oct 2026 07:28:00 GMT", "1e3", "12345678901234567890"])(
+    "drops an unusable Retry-After (%j) so the caller falls back to backoff",
+    async (header) => {
+      const client = fakeClient({
+        "POST /v1/realtime/ticket": { status: 429, body: { detail: "rate limited" }, headers: { "Retry-After": header } },
+      });
+      const res = await issueRealtimeTicket(client, { origin: "http://localhost:3000", cookieHeader: null, csrfToken: "c" });
+      expect(res).toEqual({ ok: false, message: "Too many ticket requests. Please wait a moment." });
+    },
+  );
 });
 
 describe("getMySettings & updateMySettings flows", () => {

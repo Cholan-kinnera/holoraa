@@ -160,20 +160,23 @@ VALUES ($1, $2);
 
 -- name: GetConversationMember :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
-       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence, joined_at
+       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
+       delivered_sequence, delivered_at, joined_at
 FROM conversation_members
 WHERE conversation_id = $1 AND user_id = $2;
 
 -- name: GetConversationMemberForUpdate :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
-       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence, joined_at
+       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
+       delivered_sequence, delivered_at, joined_at
 FROM conversation_members
 WHERE conversation_id = $1 AND user_id = $2
 FOR UPDATE;
 
 -- name: GetConversationMembers :many
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
-       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence, joined_at
+       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
+       delivered_sequence, delivered_at, joined_at
 FROM conversation_members
 WHERE conversation_id = $1
 ORDER BY joined_at ASC;
@@ -187,6 +190,19 @@ WHERE conversation_id = @conversation_id::uuid
   AND user_id = @user_id::uuid
   AND @sequence_num::bigint > last_read_sequence
 RETURNING last_read_sequence;
+
+-- name: HasUnreadIncoming :one
+SELECT EXISTS (
+    SELECT 1
+    FROM messages m
+    JOIN conversation_members cm
+      ON cm.conversation_id = m.conversation_id
+     AND cm.user_id = @reader_id::uuid
+    WHERE m.conversation_id = @conversation_id::uuid
+      AND m.sender_id <> @reader_id::uuid
+      AND m.deleted_at IS NULL
+      AND m.sequence_num > cm.last_read_sequence
+) AS has_unread;
 
 -- name: PinConversationMembersBaseline :exec
 UPDATE conversation_members
@@ -250,6 +266,36 @@ SET delivered_at = COALESCE(delivered_at, now())
 WHERE id = @message_id::uuid
   AND conversation_id = @conversation_id::uuid
   AND delivered_at IS NULL;
+
+-- name: HasUndeliveredIncomingBefore :one
+SELECT EXISTS (
+    SELECT 1
+    FROM messages
+    WHERE conversation_id = @conversation_id::uuid
+      AND sequence_num < @before_sequence::bigint
+      AND sender_id <> @recipient_id::uuid
+      AND delivered_at IS NULL
+      AND deleted_at IS NULL
+) AS has_gap;
+
+-- name: MarkIncomingMessagesDeliveredUpTo :many
+UPDATE messages
+SET delivered_at = now()
+WHERE conversation_id = @conversation_id::uuid
+  AND sequence_num <= @target_sequence::bigint
+  AND sender_id <> @recipient_id::uuid
+  AND delivered_at IS NULL
+  AND deleted_at IS NULL
+RETURNING id, sender_id, sequence_num, delivered_at;
+
+-- name: AdvanceDeliveryWatermark :one
+UPDATE conversation_members
+SET delivered_sequence = @delivered_sequence::bigint,
+    delivered_at = now()
+WHERE conversation_id = @conversation_id::uuid
+  AND user_id = @recipient_id::uuid
+  AND delivered_sequence < @delivered_sequence::bigint
+RETURNING delivered_sequence;
 
 -- name: MarkIncomingMessagesRead :many
 UPDATE messages
@@ -396,16 +442,50 @@ WHERE c.status = 'accepted'
   );
 
 -- WebSocket Tickets
--- name: CreateWSTicket :exec
-INSERT INTO ws_tickets (ticket_hash, user_id, expires_at)
-VALUES ($1, $2, $3);
+-- name: CreateWSTicket :execrows
+INSERT INTO ws_tickets (ticket_hash, user_id, session_id, expires_at)
+SELECT @ticket_hash, s.user_id, s.id, @expires_at
+FROM sessions s
+WHERE s.id = @session_id::uuid
+  AND s.user_id = @user_id::uuid
+  AND s.revoked_at IS NULL
+  AND now() < s.idle_expires_at
+  AND now() < s.absolute_expires_at;
 
 -- name: ConsumeWSTicket :one
-DELETE FROM ws_tickets
-WHERE ticket_hash = $1
-  AND expires_at > now()
-RETURNING user_id;
+WITH deleted AS (
+    DELETE FROM ws_tickets
+    WHERE ticket_hash = $1
+      AND expires_at > now()
+    RETURNING user_id, session_id
+)
+SELECT d.user_id, d.session_id
+FROM deleted d
+JOIN sessions s ON s.id = d.session_id
+WHERE s.user_id = d.user_id
+  AND s.revoked_at IS NULL
+  AND now() < s.idle_expires_at
+  AND now() < s.absolute_expires_at;
 
 -- name: CleanupExpiredWSTickets :execrows
 DELETE FROM ws_tickets
 WHERE expires_at <= now();
+
+-- name: IsSessionActiveForUser :one
+SELECT EXISTS (
+    SELECT 1
+    FROM sessions s
+    WHERE s.id = @session_id::uuid
+      AND s.user_id = @user_id::uuid
+      AND s.revoked_at IS NULL
+      AND now() < s.idle_expires_at
+      AND now() < s.absolute_expires_at
+)::boolean;
+
+-- name: ListActiveSessionIDs :many
+SELECT id
+FROM sessions
+WHERE id = ANY(@session_ids::uuid[])
+  AND revoked_at IS NULL
+  AND now() < idle_expires_at
+  AND now() < absolute_expires_at;

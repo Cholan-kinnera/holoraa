@@ -10,14 +10,18 @@ import (
 	"github.com/Cholan-kinnera/holoraa/backend/internal/testdb"
 )
 
-// The tables from migrations 00001 through 00004 must come and go cleanly.
+// The tables from all migrations must come and go cleanly.
 // The test rolls back all migrations, checks the tables are gone, and migrates up again.
 func TestMigrationsRoundTripFromAnEmptyDatabase(t *testing.T) {
 	pool := testdb.Pool(t) // already migrated to the latest version
 	ctx := context.Background()
 	db := stdlib.OpenDBFromPool(pool)
 
-	for i := 0; i < 4; i++ {
+	initialStatuses, err := store.RunMigrations(ctx, db, store.OpStatus)
+	if err != nil {
+		t.Fatalf("initial status: %v", err)
+	}
+	for i := 0; i < len(initialStatuses); i++ {
 		if _, err := store.RunMigrations(ctx, db, store.OpDown); err != nil {
 			t.Fatalf("down step %d: %v", i+1, err)
 		}

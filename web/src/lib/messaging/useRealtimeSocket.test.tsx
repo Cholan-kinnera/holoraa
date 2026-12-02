@@ -240,6 +240,244 @@ describe("useRealtimeSocket unit tests", () => {
     expect(MockWebSocket.instances.length).toBe(1);
   });
 
+  // P0.3 slice F: Retry-After on rate-limited ticket requests, and the connection-limit close.
+  describe("Retry-After and connection limit", () => {
+    const wsFactory = (url: string, protocols?: string | string[]) =>
+      new MockWebSocket(url, protocols) as unknown as WebSocket;
+    const okTicket = { ok: true, ticket: "t-ok", wsUrl: "ws://127.0.0.1:8080/v1/realtime/ws" };
+    const limited = (retryAfterSeconds?: unknown) => ({
+      ok: false,
+      message: "Too many ticket requests. Please wait a moment.",
+      retryAfterSeconds,
+    });
+
+    function mount(issueTicket: NonNullable<UseRealtimeSocketOptions["issueTicket"]>) {
+      act(() => {
+        root.render(<TestComponent options={{ issueTicket, webSocketFactory: wsFactory }} />);
+      });
+    }
+    const settle = () => act(async () => { await Promise.resolve(); });
+    const advance = (ms: number) =>
+      act(async () => {
+        vi.advanceTimersByTime(ms);
+        await Promise.resolve();
+      });
+
+    it("waits out a Retry-After hint exactly (plus jitter) before asking for another ticket", async () => {
+      const random = vi.spyOn(Math, "random").mockReturnValue(0);
+      try {
+        const issueTicket = vi.fn().mockResolvedValueOnce(limited(7)).mockResolvedValue(okTicket);
+        mount(issueTicket);
+        await settle();
+        expect(issueTicket).toHaveBeenCalledTimes(1);
+        expect(latestHookResult?.state).toBe("RECONNECTING");
+
+        await advance(6_999);
+        expect(issueTicket).toHaveBeenCalledTimes(1); // plain backoff would have retried by now
+        await advance(1);
+        expect(issueTicket).toHaveBeenCalledTimes(2);
+        expect(MockWebSocket.instances.length).toBe(1);
+      } finally {
+        random.mockRestore();
+      }
+    });
+
+    it("adds jitter on top of the hint so clients told the same number do not return together", async () => {
+      const random = vi.spyOn(Math, "random").mockReturnValue(0.999999);
+      try {
+        const issueTicket = vi.fn().mockResolvedValueOnce(limited(8)).mockResolvedValue(okTicket);
+        mount(issueTicket);
+        await settle();
+        await advance(8_000);
+        expect(issueTicket).toHaveBeenCalledTimes(1); // still inside the jitter window
+        await advance(2_001);
+        expect(issueTicket).toHaveBeenCalledTimes(2);
+      } finally {
+        random.mockRestore();
+      }
+    });
+
+    it("floors a zero hint to one second instead of retrying immediately", async () => {
+      const random = vi.spyOn(Math, "random").mockReturnValue(0);
+      try {
+        const issueTicket = vi.fn().mockResolvedValueOnce(limited(0)).mockResolvedValue(okTicket);
+        mount(issueTicket);
+        await settle();
+        await advance(999);
+        expect(issueTicket).toHaveBeenCalledTimes(1);
+        await advance(1);
+        expect(issueTicket).toHaveBeenCalledTimes(2);
+      } finally {
+        random.mockRestore();
+      }
+    });
+
+    it("clamps an excessive hint to the maximum wait", async () => {
+      const random = vi.spyOn(Math, "random").mockReturnValue(0);
+      try {
+        const issueTicket = vi.fn().mockResolvedValueOnce(limited(86_400)).mockResolvedValue(okTicket);
+        mount(issueTicket);
+        await settle();
+        await advance(119_999);
+        expect(issueTicket).toHaveBeenCalledTimes(1);
+        await advance(1);
+        expect(issueTicket).toHaveBeenCalledTimes(2);
+      } finally {
+        random.mockRestore();
+      }
+    });
+
+    it.each([undefined, Number.NaN, -3, "soon", null])(
+      "falls back to exponential backoff for an unusable hint (%j)",
+      async (bad) => {
+        const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+        try {
+          const issueTicket = vi.fn().mockResolvedValue(limited(bad));
+          mount(issueTicket);
+          await settle();
+          await advance(499);
+          expect(issueTicket).toHaveBeenCalledTimes(1);
+          await advance(1); // attempt 0: 0.5 * 1000
+          expect(issueTicket).toHaveBeenCalledTimes(2);
+          await advance(999);
+          expect(issueTicket).toHaveBeenCalledTimes(2);
+          await advance(1); // attempt 1 doubled the window: 0.5 * 2000
+          expect(issueTicket).toHaveBeenCalledTimes(3);
+        } finally {
+          random.mockRestore();
+        }
+      },
+    );
+
+    it("does not let server hints advance the exponential attempt counter", async () => {
+      const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+      try {
+        const issueTicket = vi
+          .fn()
+          .mockResolvedValueOnce(limited(2))
+          .mockResolvedValueOnce(limited(2))
+          .mockResolvedValue({ ok: false, message: "Network error requesting ticket" });
+        mount(issueTicket);
+        await settle();
+        await advance(2_000 + 500); // hint + jitter (0.5 * 501 = 250)
+        await advance(2_000 + 500);
+        expect(issueTicket).toHaveBeenCalledTimes(3);
+        // The first backoff-driven wait is still attempt 0: 500 ms, not a later, larger attempt.
+        await advance(499);
+        expect(issueTicket).toHaveBeenCalledTimes(3);
+        await advance(1);
+        expect(issueTicket).toHaveBeenCalledTimes(4);
+      } finally {
+        random.mockRestore();
+      }
+    });
+
+    it("cancels a pending Retry-After wait on unmount, so no stale timer asks for a ticket", async () => {
+      const random = vi.spyOn(Math, "random").mockReturnValue(0);
+      try {
+        const issueTicket = vi.fn().mockResolvedValue(limited(30));
+        mount(issueTicket);
+        await settle();
+        await advance(10_000);
+        act(() => {
+          root.unmount();
+        });
+        await advance(10 * 60_000);
+        expect(issueTicket).toHaveBeenCalledTimes(1);
+        expect(MockWebSocket.instances.length).toBe(0);
+      } finally {
+        random.mockRestore();
+      }
+    });
+
+    it("never runs two reconnect attempts: a manual reconnect replaces the pending timer", async () => {
+      const random = vi.spyOn(Math, "random").mockReturnValue(0);
+      try {
+        const issueTicket = vi.fn().mockResolvedValueOnce(limited(30)).mockResolvedValue(okTicket);
+        mount(issueTicket);
+        await settle();
+        expect(issueTicket).toHaveBeenCalledTimes(1);
+
+        act(() => {
+          latestHookResult?.reconnect();
+        });
+        await settle();
+        expect(issueTicket).toHaveBeenCalledTimes(2);
+        expect(MockWebSocket.instances.length).toBe(1);
+
+        await advance(5 * 60_000); // the old 30 s timer must be gone
+        expect(issueTicket).toHaveBeenCalledTimes(2);
+        expect(MockWebSocket.instances.length).toBe(1);
+      } finally {
+        random.mockRestore();
+      }
+    });
+
+    it("keeps a single timer when failures overlap: the latest hint replaces the earlier one", async () => {
+      const random = vi.spyOn(Math, "random").mockReturnValue(0);
+      try {
+        const issueTicket = vi
+          .fn()
+          .mockResolvedValueOnce(limited(60))
+          .mockResolvedValueOnce(limited(5))
+          .mockResolvedValue(okTicket);
+        mount(issueTicket);
+        await settle();
+        act(() => {
+          latestHookResult?.reconnect(); // second failure with a shorter hint
+        });
+        await settle();
+        expect(issueTicket).toHaveBeenCalledTimes(2);
+        await advance(5_000);
+        expect(issueTicket).toHaveBeenCalledTimes(3);
+        await advance(120_000);
+        expect(issueTicket).toHaveBeenCalledTimes(3); // the 60 s timer did not fire as a second attempt
+        expect(MockWebSocket.instances.length).toBe(1);
+      } finally {
+        random.mockRestore();
+      }
+    });
+
+    it("treats a 1013 close as the connection limit: long hold-off, no immediate hammering", async () => {
+      const random = vi.spyOn(Math, "random").mockReturnValue(0);
+      try {
+        const issueTicket = vi.fn().mockResolvedValue(okTicket);
+        mount(issueTicket);
+        await settle();
+        act(() => {
+          getWs(0).mockOpen();
+        });
+        act(() => {
+          getWs(0).close(1013, "connection limit reached");
+        });
+        expect(latestHookResult?.state).toBe("RECONNECTING");
+        expect(latestHookResult?.error).toMatch(/too many open connections/i);
+
+        await advance(29_999);
+        expect(issueTicket).toHaveBeenCalledTimes(1);
+        await advance(1);
+        expect(issueTicket).toHaveBeenCalledTimes(2);
+      } finally {
+        random.mockRestore();
+      }
+    });
+
+    it("still ends permanently on 4401 and reconnects normally on other closes", async () => {
+      const issueTicket = vi.fn().mockResolvedValue(okTicket);
+      mount(issueTicket);
+      await settle();
+      act(() => {
+        getWs(0).mockOpen();
+      });
+      act(() => {
+        getWs(0).close(4401, "session ended");
+      });
+      expect(latestHookResult?.state).toBe("DISCONNECTED");
+      await advance(10 * 60_000);
+      expect(issueTicket).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("stops reconnecting on session expiration", async () => {
     const issueTicket = vi.fn().mockResolvedValue({
       ok: false,

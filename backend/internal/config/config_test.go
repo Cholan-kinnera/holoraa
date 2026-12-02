@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -44,6 +45,30 @@ func TestLoadAppliesDefaults(t *testing.T) {
 	}
 	if cfg.DatabaseURL != validDSN {
 		t.Errorf("DatabaseURL not carried through")
+	}
+	if cfg.WSMaxConnsPerUser != DefaultWSMaxConnsPerUser {
+		t.Errorf("WSMaxConnsPerUser = %d, want %d", cfg.WSMaxConnsPerUser, DefaultWSMaxConnsPerUser)
+	}
+}
+
+func TestLoadWSMaxConnsPerUser(t *testing.T) {
+	for _, ok := range []struct {
+		raw  string
+		want int
+	}{{"1", 1}, {" 7 ", 7}, {"100", 100}} {
+		cfg, err := Load(fakeEnv(map[string]string{EnvDatabaseURL: validDSN, EnvWSMaxConnsPerUser: ok.raw}))
+		if err != nil || cfg.WSMaxConnsPerUser != ok.want {
+			t.Errorf("%q: got %d, %v; want %d", ok.raw, cfg.WSMaxConnsPerUser, err, ok.want)
+		}
+	}
+	template := fmt.Sprintf("must be a whole number from 1 to %d", MaxWSMaxConnsPerUser)
+	for _, bad := range []string{"0", "-3", "101", "ten", "1.5", "99999999999999999999", "4242", "x9x9"} {
+		_, err := Load(fakeEnv(map[string]string{EnvDatabaseURL: validDSN, EnvWSMaxConnsPerUser: bad}))
+		assertSetting(t, err, EnvWSMaxConnsPerUser)
+		// Values that are part of the fixed message text ("0" in "100") cannot prove an echo.
+		if err != nil && !strings.Contains(template, bad) && strings.Contains(err.Error(), bad) {
+			t.Errorf("error for %q echoes the value: %v", bad, err)
+		}
 	}
 }
 

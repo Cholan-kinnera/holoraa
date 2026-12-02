@@ -1,5 +1,6 @@
 import type { ApiClient } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
+import { parseRetryAfterHeader } from "./retry-after";
 
 /**
  * Messaging domain flows against the Go API.
@@ -14,7 +15,14 @@ export type UserSettings = components["schemas"]["UserSettings"];
 export type RealtimeTicket = components["schemas"]["RealtimeTicketResponse"];
 export type Problem = components["schemas"]["Problem"];
 
-export type FlowFailure = { ok: false; message: string; expired?: boolean };
+export type FlowFailure = {
+  ok: false;
+  message: string;
+  expired?: boolean;
+  invalidCursor?: boolean;
+  /** Safe wait in seconds taken from a Retry-After header (see retry-after.ts). */
+  retryAfterSeconds?: number;
+};
 export type FlowResult<T = void> =
   | (T extends void ? { ok: true } : { ok: true } & T)
   | FlowFailure;
@@ -257,6 +265,13 @@ export async function getMessages(
     if (response.status === 200 && data) {
       return { ok: true, messages: data.messages, hasMore: data.hasMore };
     }
+    if (response.status === 400) {
+      return {
+        ok: false,
+        message: extractErrorDetail(error, "Invalid pagination cursor."),
+        invalidCursor: true,
+      };
+    }
     if (response.status === 401) {
       return { ok: false, message: MESSAGES.sessionExpired, expired: true };
     }
@@ -391,6 +406,43 @@ export async function markMessageDelivered(
   });
 }
 
+// 9b. markConversationDelivered
+// ---------------------------------------------------------------------------
+export async function markConversationDelivered(
+  client: ApiClient,
+  input: {
+    origin: string;
+    cookieHeader: string | null;
+    csrfToken: string;
+    conversationId: string;
+    sequenceNum: number;
+  },
+): Promise<FlowResult> {
+  const conversationId = input.conversationId.trim();
+
+  return attempt(async (): Promise<FlowResult> => {
+    const { error, response } = await client.POST("/v1/conversations/{id}/delivered", {
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+      params: { path: { id: conversationId } },
+      body: { sequenceNum: input.sequenceNum },
+    });
+
+    if (response.status === 204) {
+      return { ok: true };
+    }
+    if (response.status === 401) {
+      return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    }
+    if (response.status === 403) {
+      return { ok: false, message: extractErrorDetail(error, MESSAGES.refused) };
+    }
+    if (response.status === 404) {
+      return { ok: false, message: extractErrorDetail(error, "Conversation not found.") };
+    }
+    return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
+  });
+}
+
 // ---------------------------------------------------------------------------
 // 10. blockUser
 // ---------------------------------------------------------------------------
@@ -483,7 +535,12 @@ export async function issueRealtimeTicket(
       return { ok: false, message: MESSAGES.sessionExpired, expired: true };
     }
     if (response.status === 429) {
-      return { ok: false, message: "Too many ticket requests. Please wait a moment." };
+      const retryAfterSeconds = parseRetryAfterHeader(response.headers.get("Retry-After"));
+      return {
+        ok: false,
+        message: "Too many ticket requests. Please wait a moment.",
+        ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+      };
     }
     return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
   });

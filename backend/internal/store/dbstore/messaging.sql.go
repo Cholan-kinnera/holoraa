@@ -28,6 +28,29 @@ func (q *Queries) AcquirePairAdvisoryLock(ctx context.Context, arg AcquirePairAd
 	return err
 }
 
+const advanceDeliveryWatermark = `-- name: AdvanceDeliveryWatermark :one
+UPDATE conversation_members
+SET delivered_sequence = $1::bigint,
+    delivered_at = now()
+WHERE conversation_id = $2::uuid
+  AND user_id = $3::uuid
+  AND delivered_sequence < $1::bigint
+RETURNING delivered_sequence
+`
+
+type AdvanceDeliveryWatermarkParams struct {
+	DeliveredSequence int64  `json:"delivered_sequence"`
+	ConversationID    string `json:"conversation_id"`
+	RecipientID       string `json:"recipient_id"`
+}
+
+func (q *Queries) AdvanceDeliveryWatermark(ctx context.Context, arg AdvanceDeliveryWatermarkParams) (int64, error) {
+	row := q.db.QueryRow(ctx, advanceDeliveryWatermark, arg.DeliveredSequence, arg.ConversationID, arg.RecipientID)
+	var delivered_sequence int64
+	err := row.Scan(&delivered_sequence)
+	return delivered_sequence, err
+}
+
 const advanceReceiptWatermark = `-- name: AdvanceReceiptWatermark :one
 UPDATE conversation_members
 SET receipt_message_id = $1::uuid,
@@ -179,17 +202,31 @@ func (q *Queries) CleanupExpiredWSTickets(ctx context.Context) (int64, error) {
 }
 
 const consumeWSTicket = `-- name: ConsumeWSTicket :one
-DELETE FROM ws_tickets
-WHERE ticket_hash = $1
-  AND expires_at > now()
-RETURNING user_id
+WITH deleted AS (
+    DELETE FROM ws_tickets
+    WHERE ticket_hash = $1
+      AND expires_at > now()
+    RETURNING user_id, session_id
+)
+SELECT d.user_id, d.session_id
+FROM deleted d
+JOIN sessions s ON s.id = d.session_id
+WHERE s.user_id = d.user_id
+  AND s.revoked_at IS NULL
+  AND now() < s.idle_expires_at
+  AND now() < s.absolute_expires_at
 `
 
-func (q *Queries) ConsumeWSTicket(ctx context.Context, ticketHash []byte) (string, error) {
+type ConsumeWSTicketRow struct {
+	UserID    string `json:"user_id"`
+	SessionID string `json:"session_id"`
+}
+
+func (q *Queries) ConsumeWSTicket(ctx context.Context, ticketHash []byte) (ConsumeWSTicketRow, error) {
 	row := q.db.QueryRow(ctx, consumeWSTicket, ticketHash)
-	var user_id string
-	err := row.Scan(&user_id)
-	return user_id, err
+	var i ConsumeWSTicketRow
+	err := row.Scan(&i.UserID, &i.SessionID)
+	return i, err
 }
 
 const createBlock = `-- name: CreateBlock :exec
@@ -310,21 +347,36 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 	return i, err
 }
 
-const createWSTicket = `-- name: CreateWSTicket :exec
-INSERT INTO ws_tickets (ticket_hash, user_id, expires_at)
-VALUES ($1, $2, $3)
+const createWSTicket = `-- name: CreateWSTicket :execrows
+INSERT INTO ws_tickets (ticket_hash, user_id, session_id, expires_at)
+SELECT $1, s.user_id, s.id, $2
+FROM sessions s
+WHERE s.id = $3::uuid
+  AND s.user_id = $4::uuid
+  AND s.revoked_at IS NULL
+  AND now() < s.idle_expires_at
+  AND now() < s.absolute_expires_at
 `
 
 type CreateWSTicketParams struct {
 	TicketHash []byte             `json:"ticket_hash"`
-	UserID     string             `json:"user_id"`
 	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	SessionID  string             `json:"session_id"`
+	UserID     string             `json:"user_id"`
 }
 
 // WebSocket Tickets
-func (q *Queries) CreateWSTicket(ctx context.Context, arg CreateWSTicketParams) error {
-	_, err := q.db.Exec(ctx, createWSTicket, arg.TicketHash, arg.UserID, arg.ExpiresAt)
-	return err
+func (q *Queries) CreateWSTicket(ctx context.Context, arg CreateWSTicketParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createWSTicket,
+		arg.TicketHash,
+		arg.ExpiresAt,
+		arg.SessionID,
+		arg.UserID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteBlock = `-- name: DeleteBlock :execrows
@@ -513,7 +565,8 @@ func (q *Queries) GetConversationForUser(ctx context.Context, arg GetConversatio
 
 const getConversationMember = `-- name: GetConversationMember :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
-       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence, joined_at
+       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
+       delivered_sequence, delivered_at, joined_at
 FROM conversation_members
 WHERE conversation_id = $1 AND user_id = $2
 `
@@ -523,9 +576,24 @@ type GetConversationMemberParams struct {
 	UserID         string `json:"user_id"`
 }
 
-func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversationMemberParams) (ConversationMember, error) {
+type GetConversationMemberRow struct {
+	ConversationID          string             `json:"conversation_id"`
+	UserID                  string             `json:"user_id"`
+	LastReadMessageID       *string            `json:"last_read_message_id"`
+	LastReadSequence        int64              `json:"last_read_sequence"`
+	LastReadAt              pgtype.Timestamptz `json:"last_read_at"`
+	ReceiptMessageID        *string            `json:"receipt_message_id"`
+	ReceiptSequence         int64              `json:"receipt_sequence"`
+	ReceiptAt               pgtype.Timestamptz `json:"receipt_at"`
+	ReceiptBaselineSequence int64              `json:"receipt_baseline_sequence"`
+	DeliveredSequence       int64              `json:"delivered_sequence"`
+	DeliveredAt             pgtype.Timestamptz `json:"delivered_at"`
+	JoinedAt                pgtype.Timestamptz `json:"joined_at"`
+}
+
+func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversationMemberParams) (GetConversationMemberRow, error) {
 	row := q.db.QueryRow(ctx, getConversationMember, arg.ConversationID, arg.UserID)
-	var i ConversationMember
+	var i GetConversationMemberRow
 	err := row.Scan(
 		&i.ConversationID,
 		&i.UserID,
@@ -536,6 +604,8 @@ func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversation
 		&i.ReceiptSequence,
 		&i.ReceiptAt,
 		&i.ReceiptBaselineSequence,
+		&i.DeliveredSequence,
+		&i.DeliveredAt,
 		&i.JoinedAt,
 	)
 	return i, err
@@ -543,7 +613,8 @@ func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversation
 
 const getConversationMemberForUpdate = `-- name: GetConversationMemberForUpdate :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
-       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence, joined_at
+       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
+       delivered_sequence, delivered_at, joined_at
 FROM conversation_members
 WHERE conversation_id = $1 AND user_id = $2
 FOR UPDATE
@@ -554,9 +625,24 @@ type GetConversationMemberForUpdateParams struct {
 	UserID         string `json:"user_id"`
 }
 
-func (q *Queries) GetConversationMemberForUpdate(ctx context.Context, arg GetConversationMemberForUpdateParams) (ConversationMember, error) {
+type GetConversationMemberForUpdateRow struct {
+	ConversationID          string             `json:"conversation_id"`
+	UserID                  string             `json:"user_id"`
+	LastReadMessageID       *string            `json:"last_read_message_id"`
+	LastReadSequence        int64              `json:"last_read_sequence"`
+	LastReadAt              pgtype.Timestamptz `json:"last_read_at"`
+	ReceiptMessageID        *string            `json:"receipt_message_id"`
+	ReceiptSequence         int64              `json:"receipt_sequence"`
+	ReceiptAt               pgtype.Timestamptz `json:"receipt_at"`
+	ReceiptBaselineSequence int64              `json:"receipt_baseline_sequence"`
+	DeliveredSequence       int64              `json:"delivered_sequence"`
+	DeliveredAt             pgtype.Timestamptz `json:"delivered_at"`
+	JoinedAt                pgtype.Timestamptz `json:"joined_at"`
+}
+
+func (q *Queries) GetConversationMemberForUpdate(ctx context.Context, arg GetConversationMemberForUpdateParams) (GetConversationMemberForUpdateRow, error) {
 	row := q.db.QueryRow(ctx, getConversationMemberForUpdate, arg.ConversationID, arg.UserID)
-	var i ConversationMember
+	var i GetConversationMemberForUpdateRow
 	err := row.Scan(
 		&i.ConversationID,
 		&i.UserID,
@@ -567,6 +653,8 @@ func (q *Queries) GetConversationMemberForUpdate(ctx context.Context, arg GetCon
 		&i.ReceiptSequence,
 		&i.ReceiptAt,
 		&i.ReceiptBaselineSequence,
+		&i.DeliveredSequence,
+		&i.DeliveredAt,
 		&i.JoinedAt,
 	)
 	return i, err
@@ -574,21 +662,37 @@ func (q *Queries) GetConversationMemberForUpdate(ctx context.Context, arg GetCon
 
 const getConversationMembers = `-- name: GetConversationMembers :many
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
-       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence, joined_at
+       receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
+       delivered_sequence, delivered_at, joined_at
 FROM conversation_members
 WHERE conversation_id = $1
 ORDER BY joined_at ASC
 `
 
-func (q *Queries) GetConversationMembers(ctx context.Context, conversationID string) ([]ConversationMember, error) {
+type GetConversationMembersRow struct {
+	ConversationID          string             `json:"conversation_id"`
+	UserID                  string             `json:"user_id"`
+	LastReadMessageID       *string            `json:"last_read_message_id"`
+	LastReadSequence        int64              `json:"last_read_sequence"`
+	LastReadAt              pgtype.Timestamptz `json:"last_read_at"`
+	ReceiptMessageID        *string            `json:"receipt_message_id"`
+	ReceiptSequence         int64              `json:"receipt_sequence"`
+	ReceiptAt               pgtype.Timestamptz `json:"receipt_at"`
+	ReceiptBaselineSequence int64              `json:"receipt_baseline_sequence"`
+	DeliveredSequence       int64              `json:"delivered_sequence"`
+	DeliveredAt             pgtype.Timestamptz `json:"delivered_at"`
+	JoinedAt                pgtype.Timestamptz `json:"joined_at"`
+}
+
+func (q *Queries) GetConversationMembers(ctx context.Context, conversationID string) ([]GetConversationMembersRow, error) {
 	rows, err := q.db.Query(ctx, getConversationMembers, conversationID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ConversationMember{}
+	items := []GetConversationMembersRow{}
 	for rows.Next() {
-		var i ConversationMember
+		var i GetConversationMembersRow
 		if err := rows.Scan(
 			&i.ConversationID,
 			&i.UserID,
@@ -599,6 +703,8 @@ func (q *Queries) GetConversationMembers(ctx context.Context, conversationID str
 			&i.ReceiptSequence,
 			&i.ReceiptAt,
 			&i.ReceiptBaselineSequence,
+			&i.DeliveredSequence,
+			&i.DeliveredAt,
 			&i.JoinedAt,
 		); err != nil {
 			return nil, err
@@ -750,6 +856,57 @@ func (q *Queries) GetUserSettingsForUpdate(ctx context.Context, userID string) (
 	return i, err
 }
 
+const hasUndeliveredIncomingBefore = `-- name: HasUndeliveredIncomingBefore :one
+SELECT EXISTS (
+    SELECT 1
+    FROM messages
+    WHERE conversation_id = $1::uuid
+      AND sequence_num < $2::bigint
+      AND sender_id <> $3::uuid
+      AND delivered_at IS NULL
+      AND deleted_at IS NULL
+) AS has_gap
+`
+
+type HasUndeliveredIncomingBeforeParams struct {
+	ConversationID string `json:"conversation_id"`
+	BeforeSequence int64  `json:"before_sequence"`
+	RecipientID    string `json:"recipient_id"`
+}
+
+func (q *Queries) HasUndeliveredIncomingBefore(ctx context.Context, arg HasUndeliveredIncomingBeforeParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasUndeliveredIncomingBefore, arg.ConversationID, arg.BeforeSequence, arg.RecipientID)
+	var has_gap bool
+	err := row.Scan(&has_gap)
+	return has_gap, err
+}
+
+const hasUnreadIncoming = `-- name: HasUnreadIncoming :one
+SELECT EXISTS (
+    SELECT 1
+    FROM messages m
+    JOIN conversation_members cm
+      ON cm.conversation_id = m.conversation_id
+     AND cm.user_id = $1::uuid
+    WHERE m.conversation_id = $2::uuid
+      AND m.sender_id <> $1::uuid
+      AND m.deleted_at IS NULL
+      AND m.sequence_num > cm.last_read_sequence
+) AS has_unread
+`
+
+type HasUnreadIncomingParams struct {
+	ReaderID       string `json:"reader_id"`
+	ConversationID string `json:"conversation_id"`
+}
+
+func (q *Queries) HasUnreadIncoming(ctx context.Context, arg HasUnreadIncomingParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasUnreadIncoming, arg.ReaderID, arg.ConversationID)
+	var has_unread bool
+	err := row.Scan(&has_unread)
+	return has_unread, err
+}
+
 const incrementConversationSequence = `-- name: IncrementConversationSequence :one
 UPDATE conversations
 SET last_message_sequence = last_message_sequence + 1,
@@ -838,6 +995,30 @@ func (q *Queries) IsOutboxLeaseValid(ctx context.Context, arg IsOutboxLeaseValid
 	return valid, err
 }
 
+const isSessionActiveForUser = `-- name: IsSessionActiveForUser :one
+SELECT EXISTS (
+    SELECT 1
+    FROM sessions s
+    WHERE s.id = $1::uuid
+      AND s.user_id = $2::uuid
+      AND s.revoked_at IS NULL
+      AND now() < s.idle_expires_at
+      AND now() < s.absolute_expires_at
+)::boolean
+`
+
+type IsSessionActiveForUserParams struct {
+	SessionID string `json:"session_id"`
+	UserID    string `json:"user_id"`
+}
+
+func (q *Queries) IsSessionActiveForUser(ctx context.Context, arg IsSessionActiveForUserParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isSessionActiveForUser, arg.SessionID, arg.UserID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listActiveConversationIDsForUser = `-- name: ListActiveConversationIDsForUser :many
 SELECT c.id
 FROM conversations c
@@ -849,6 +1030,35 @@ ORDER BY c.updated_at DESC
 // Realtime Presence & Connection Helpers
 func (q *Queries) ListActiveConversationIDsForUser(ctx context.Context, userID string) ([]string, error) {
 	rows, err := q.db.Query(ctx, listActiveConversationIDsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActiveSessionIDs = `-- name: ListActiveSessionIDs :many
+SELECT id
+FROM sessions
+WHERE id = ANY($1::uuid[])
+  AND revoked_at IS NULL
+  AND now() < idle_expires_at
+  AND now() < absolute_expires_at
+`
+
+func (q *Queries) ListActiveSessionIDs(ctx context.Context, sessionIds []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listActiveSessionIDs, sessionIds)
 	if err != nil {
 		return nil, err
 	}
@@ -1135,6 +1345,55 @@ func (q *Queries) ListPresencePeersForUser(ctx context.Context, userID string) (
 			return nil, err
 		}
 		items = append(items, peer_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markIncomingMessagesDeliveredUpTo = `-- name: MarkIncomingMessagesDeliveredUpTo :many
+UPDATE messages
+SET delivered_at = now()
+WHERE conversation_id = $1::uuid
+  AND sequence_num <= $2::bigint
+  AND sender_id <> $3::uuid
+  AND delivered_at IS NULL
+  AND deleted_at IS NULL
+RETURNING id, sender_id, sequence_num, delivered_at
+`
+
+type MarkIncomingMessagesDeliveredUpToParams struct {
+	ConversationID string `json:"conversation_id"`
+	TargetSequence int64  `json:"target_sequence"`
+	RecipientID    string `json:"recipient_id"`
+}
+
+type MarkIncomingMessagesDeliveredUpToRow struct {
+	ID          string             `json:"id"`
+	SenderID    string             `json:"sender_id"`
+	SequenceNum int64              `json:"sequence_num"`
+	DeliveredAt pgtype.Timestamptz `json:"delivered_at"`
+}
+
+func (q *Queries) MarkIncomingMessagesDeliveredUpTo(ctx context.Context, arg MarkIncomingMessagesDeliveredUpToParams) ([]MarkIncomingMessagesDeliveredUpToRow, error) {
+	rows, err := q.db.Query(ctx, markIncomingMessagesDeliveredUpTo, arg.ConversationID, arg.TargetSequence, arg.RecipientID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MarkIncomingMessagesDeliveredUpToRow{}
+	for rows.Next() {
+		var i MarkIncomingMessagesDeliveredUpToRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SenderID,
+			&i.SequenceNum,
+			&i.DeliveredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

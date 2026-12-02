@@ -16,6 +16,7 @@ import {
   declineMessageRequestAction,
   getConversationsAction,
   getMessagesAction,
+  markConversationDeliveredAction,
   markConversationReadAction,
   sendMessageAction,
 } from "@/app/app/messages/actions";
@@ -27,6 +28,7 @@ import {
   type UseRealtimeSocketOptions,
 } from "./useRealtimeSocket";
 import {
+  highestSequenceMessage,
   initialMessagingState,
   messagingReducer,
   sortConversationsByRecent,
@@ -66,6 +68,8 @@ const MessagingContext = createContext<MessagingContextValue | null>(null);
 
 /** Minimum gap between focus-triggered conversation refetches. */
 const FOCUS_REFETCH_MIN_MS = 15_000;
+const CATCHUP_PAGE_LIMIT = 100;
+const MAX_CATCHUP_PAGES = 20;
 
 export interface MessagingProviderProps {
   user: User;
@@ -86,6 +90,59 @@ export function MessagingProvider({
     currentUserId: user.id,
     conversations: sortConversationsByRecent(initialConversations ?? []),
   });
+
+  // Tracks active mount across React StrictMode double-invocations.
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // Synchronous high-water cursor cache so queued catch-up passes see pages dispatched
+  // before React commits the next render into stateRef.
+  const newestCursorHintRef = useRef<Record<string, { id: string; seq: number }>>({});
+
+  // Explicitly acknowledge incoming messages loaded over HTTP (without fabricating read receipts).
+  const lastAckedDeliveredSeqRef = useRef<Record<string, number>>({});
+  const inFlightAckSeqRef = useRef<Record<string, number>>({});
+  const acknowledgeDeliveredMessages = useCallback(
+    async (conversationId: string, messages: readonly Message[]): Promise<void> => {
+      if (!conversationId || messages.length === 0) return;
+      let maxIncomingSeq = 0;
+      for (const m of messages) {
+        if (m.senderId !== user.id && !m.deliveredAt && m.sequenceNum > maxIncomingSeq) {
+          maxIncomingSeq = m.sequenceNum;
+        }
+      }
+      if (maxIncomingSeq <= 0) return;
+      const highWater = Math.max(
+        lastAckedDeliveredSeqRef.current[conversationId] ?? 0,
+        inFlightAckSeqRef.current[conversationId] ?? 0,
+      );
+      if (maxIncomingSeq <= highWater) {
+        return;
+      }
+      inFlightAckSeqRef.current[conversationId] = maxIncomingSeq;
+      try {
+        const res = await markConversationDeliveredAction(conversationId, maxIncomingSeq);
+        if (res.ok) {
+          lastAckedDeliveredSeqRef.current[conversationId] = Math.max(
+            lastAckedDeliveredSeqRef.current[conversationId] ?? 0,
+            maxIncomingSeq,
+          );
+        }
+      } catch {
+        // Non-fatal: the next HTTP load or reconnect retries cleanly.
+      } finally {
+        if ((inFlightAckSeqRef.current[conversationId] ?? 0) <= maxIncomingSeq) {
+          delete inFlightAckSeqRef.current[conversationId];
+        }
+      }
+    },
+    [user.id],
+  );
 
   // Latest committed state, for callbacks that must not capture a stale render.
   const stateRef = useRef(state);
@@ -170,6 +227,11 @@ export function MessagingProvider({
       dispatch({ type: "REALTIME_MESSAGE_READ", payload });
     });
 
+    // Own-device read sync: another device of this user read the conversation.
+    const unsubReadSync = subscribe("conversation.read", (payload) => {
+      dispatch({ type: "REALTIME_CONVERSATION_READ", payload });
+    });
+
     const unsubUpdated = subscribe("conversation.updated", (payload) => {
       dispatch({ type: "REALTIME_CONVERSATION_UPDATED", payload });
     });
@@ -178,6 +240,7 @@ export function MessagingProvider({
       unsubCreated();
       unsubDelivered();
       unsubRead();
+      unsubReadSync();
       unsubUpdated();
     };
   }, [subscribe, markAsRead, user.id]);
@@ -241,15 +304,167 @@ export function MessagingProvider({
     }
   }, [state.conversationsStale, refreshConversations]);
 
-  // Refetch after a reconnect: events sent while offline were missed.
+  // Refetch conversations and catch up the open conversation after a reconnect.
+  // One catch-up pass runs at a time; overlapping triggers coalesce to one follow-up.
+  const catchUpInFlightRef = useRef<string | null>(null);
+  const catchUpQueuedRef = useRef<string | null>(null);
+  const catchUpConversation = useCallback(async function runCatchUp(
+    conversationId: string,
+  ): Promise<void> {
+    if (!conversationId) return;
+    if (catchUpInFlightRef.current !== null) {
+      catchUpQueuedRef.current = conversationId;
+      return;
+    }
+
+    catchUpInFlightRef.current = conversationId;
+    try {
+      const pag = stateRef.current.pagination[conversationId];
+      const hint = newestCursorHintRef.current[conversationId];
+      let after =
+        hint && hint.seq > (pag?.newestSequence ?? -1) ? hint.id : pag?.newestCursor;
+
+      if (!after) {
+        const latest = await getMessagesAction(conversationId, { limit: 50 });
+        if (!isMountedRef.current) return;
+        if (latest.ok) {
+          const newest = highestSequenceMessage(latest.messages);
+          if (newest) {
+            newestCursorHintRef.current[conversationId] = {
+              id: newest.id,
+              seq: newest.sequenceNum,
+            };
+          }
+          const oldest =
+            latest.messages.length > 0
+              ? latest.messages[latest.messages.length - 1]?.id
+              : undefined;
+          dispatch({
+            type: "MESSAGES_SUCCESS",
+            conversationId,
+            messages: latest.messages,
+            hasMoreOlder: latest.hasMore,
+            oldestCursor: oldest,
+          });
+          void acknowledgeDeliveredMessages(conversationId, latest.messages);
+        }
+        return;
+      }
+
+      let didFallback = false;
+      const ackBatch: Message[] = [];
+      try {
+        for (let page = 0; page < MAX_CATCHUP_PAGES; page += 1) {
+          if (!isMountedRef.current) return;
+          if (page > 0 && stateRef.current.activeConversationId !== conversationId) {
+            break;
+          }
+
+          const res = await getMessagesAction(conversationId, {
+            after,
+            limit: CATCHUP_PAGE_LIMIT,
+          });
+          if (!isMountedRef.current) return;
+
+          if (!res.ok) {
+            if (res.invalidCursor && !didFallback) {
+              didFallback = true;
+              delete newestCursorHintRef.current[conversationId];
+              const latest = await getMessagesAction(conversationId, { limit: 50 });
+              if (!isMountedRef.current) return;
+              if (latest.ok) {
+                const newest = highestSequenceMessage(latest.messages);
+                if (newest) {
+                  newestCursorHintRef.current[conversationId] = {
+                    id: newest.id,
+                    seq: newest.sequenceNum,
+                  };
+                }
+                const oldest =
+                  latest.messages.length > 0
+                    ? latest.messages[latest.messages.length - 1]?.id
+                    : undefined;
+                dispatch({
+                  type: "MESSAGES_SUCCESS",
+                  conversationId,
+                  messages: latest.messages,
+                  hasMoreOlder: latest.hasMore,
+                  oldestCursor: oldest,
+                });
+                ackBatch.push(...latest.messages);
+              }
+            }
+            break;
+          }
+
+          const fetched = res.messages;
+          if (fetched.length === 0) {
+            break;
+          }
+
+          const newest = highestSequenceMessage(fetched);
+          if (newest) {
+            const prevHint = newestCursorHintRef.current[conversationId];
+            if (!prevHint || newest.sequenceNum > prevHint.seq) {
+              newestCursorHintRef.current[conversationId] = {
+                id: newest.id,
+                seq: newest.sequenceNum,
+              };
+            }
+          }
+          dispatch({
+            type: "CATCHUP_MESSAGES_SUCCESS",
+            conversationId,
+            messages: fetched,
+          });
+          ackBatch.push(...fetched);
+
+          const nextAfter = fetched[fetched.length - 1]?.id;
+          if (!res.hasMore || !nextAfter || nextAfter === after) {
+            break;
+          }
+          after = nextAfter;
+        }
+      } finally {
+        if (ackBatch.length > 0 && isMountedRef.current) {
+          void acknowledgeDeliveredMessages(conversationId, ackBatch);
+        }
+      }
+    } catch {
+      // Transient failures preserve existing history and retry on next reconnect.
+    } finally {
+      catchUpInFlightRef.current = null;
+      const queued = catchUpQueuedRef.current;
+      catchUpQueuedRef.current = null;
+      if (
+        queued &&
+        isMountedRef.current &&
+        stateRef.current.activeConversationId === queued
+      ) {
+        void runCatchUp(queued);
+      }
+    }
+  }, [acknowledgeDeliveredMessages]);
+
   const hasConnectedRef = useRef(false);
+  const wasInterruptedRef = useRef(false);
   useEffect(() => {
+    if (realtime.state === "RECONNECTING" || realtime.state === "DISCONNECTED") {
+      wasInterruptedRef.current = true;
+      return;
+    }
     if (realtime.state !== "CONNECTED") return;
-    if (hasConnectedRef.current) {
+
+    if (hasConnectedRef.current || wasInterruptedRef.current) {
+      wasInterruptedRef.current = false;
       void refreshConversations();
+      const activeId = stateRef.current.activeConversationId;
+      if (activeId) {
+        void catchUpConversation(activeId);
+      }
     }
     hasConnectedRef.current = true;
-  }, [realtime.state, refreshConversations]);
+  }, [realtime.state, refreshConversations, catchUpConversation]);
 
   // Refetch when the window regains focus (unread counts read on another device).
   useEffect(() => {
@@ -278,6 +493,7 @@ export function MessagingProvider({
       try {
         const res = await getMessagesAction(conversationId, { limit: 50 });
         if (res.ok) {
+          delete newestCursorHintRef.current[conversationId];
           const messages = res.messages;
           const oldest =
             messages.length > 0
@@ -290,6 +506,7 @@ export function MessagingProvider({
             hasMoreOlder: res.hasMore,
             oldestCursor: oldest,
           });
+          void acknowledgeDeliveredMessages(conversationId, messages);
         } else {
           dispatch({
             type: "MESSAGES_ERROR",
@@ -305,7 +522,7 @@ export function MessagingProvider({
         });
       }
     },
-    [],
+    [acknowledgeDeliveredMessages],
   );
 
   // 3b. Hydrate initial messages from server pre-fetch
@@ -316,6 +533,7 @@ export function MessagingProvider({
       hasMoreOlder?: boolean,
       oldestCursor?: string,
     ) => {
+      delete newestCursorHintRef.current[conversationId];
       dispatch({
         type: "MESSAGES_SUCCESS",
         conversationId,
@@ -323,8 +541,9 @@ export function MessagingProvider({
         hasMoreOlder,
         oldestCursor,
       });
+      void acknowledgeDeliveredMessages(conversationId, messages);
     },
-    [],
+    [acknowledgeDeliveredMessages],
   );
 
   // 4. Load older messages (pagination scroll-up). stateRef lags one render behind
@@ -363,6 +582,7 @@ export function MessagingProvider({
           hasMoreOlder: res.hasMore,
           oldestCursor: newOldest,
         });
+        void acknowledgeDeliveredMessages(conversationId, olderMessages);
       } else {
         dispatch({ type: "OLDER_MESSAGES_ERROR", conversationId, error: res.message });
       }
@@ -375,7 +595,7 @@ export function MessagingProvider({
     } finally {
       olderInFlightRef.current.delete(conversationId);
     }
-  }, []);
+  }, [acknowledgeDeliveredMessages]);
 
   // 5. Send message with optimistic dispatch and reconciliation
   const sendMessage = useCallback(

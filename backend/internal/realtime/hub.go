@@ -18,15 +18,29 @@ import (
 )
 
 const (
-	defaultHubQueueSize      = 1024
-	defaultSendBufferSize    = 64
-	defaultWriteTimeout      = 5 * time.Second
-	defaultHeartbeatInterval = 30 * time.Second
-	defaultIdleTimeout       = 60 * time.Second
-	defaultTypingTTL         = 5 * time.Second
-	defaultMaxInboundBytes   = 16 << 10 // 16 KiB per PRD § 6.4
-	defaultWSSendLimit       = 30       // 30 msgs/min per PRD FR-11
-	defaultWSSendWindow      = time.Minute
+	defaultHubQueueSize         = 1024
+	defaultSendBufferSize       = 64
+	defaultWriteTimeout         = 5 * time.Second
+	defaultHeartbeatInterval    = 30 * time.Second
+	defaultIdleTimeout          = 60 * time.Second
+	defaultTypingTTL            = 5 * time.Second
+	defaultSessionCheckInterval = 30 * time.Second
+	defaultRevokedRetention     = 2 * time.Minute
+	defaultMaxInboundBytes      = 16 << 10 // 16 KiB per PRD § 6.4
+	defaultWSSendLimit          = 30       // 30 msgs/min per PRD FR-11
+	defaultWSSendWindow         = time.Minute
+	defaultMaxConnsPerUser      = 20
+
+	// StatusSessionEnded is sent when an active session is revoked or expires.
+	StatusSessionEnded websocket.StatusCode = 4401
+
+	// StatusConnectionLimit is sent to a connection refused because its user already holds the
+	// maximum number of live connections. It is the standard "Try Again Later" code (1013). The
+	// refused connection is closed; the user's existing connections are never evicted. The reason
+	// text is ConnectionLimitReason and deliberately does not mention the session.
+	StatusConnectionLimit websocket.StatusCode = websocket.StatusTryAgainLater
+	// ConnectionLimitReason is the close reason that accompanies StatusConnectionLimit.
+	ConnectionLimitReason = "connection limit reached"
 )
 
 var (
@@ -38,19 +52,25 @@ var (
 
 // HubConfig configures WebSocket connection management, timeouts, and backpressure limits.
 type HubConfig struct {
-	QueueSize         int
-	SendBufferSize    int
-	WriteTimeout      time.Duration
-	HeartbeatInterval time.Duration
-	IdleTimeout       time.Duration
-	TypingTTL         time.Duration
-	MaxInboundBytes   int64
+	QueueSize               int
+	SendBufferSize          int
+	WriteTimeout            time.Duration
+	HeartbeatInterval       time.Duration
+	IdleTimeout             time.Duration
+	TypingTTL               time.Duration
+	SessionCheckInterval    time.Duration
+	RevokedSessionRetention time.Duration
+	MaxInboundBytes         int64
+	// MaxConnsPerUser caps live connections per user across all of their sessions and tabs.
+	MaxConnsPerUser int
 	// DispatchGate is an optional barrier channel (closed to release dispatchLoop); nil in production.
 	DispatchGate <-chan struct{}
 	// Optional deterministic concurrency hooks (nil in production).
-	BeforeDispatchLockHook   func(userA, userB string)
-	AfterDispatchCheckHook   func(userA, userB string)
-	OnBlockAttemptCommitHook func(userA, userB string)
+	BeforeDispatchLockHook       func(userA, userB string)
+	AfterDispatchCheckHook       func(userA, userB string)
+	OnBlockAttemptCommitHook     func(userA, userB string)
+	BeforeRegisterHook           func(userID, sessionID string)
+	BeforePostRegisterVerifyHook func(userID, sessionID string)
 }
 
 func (c HubConfig) withDefaults() HubConfig {
@@ -72,8 +92,17 @@ func (c HubConfig) withDefaults() HubConfig {
 	if c.TypingTTL <= 0 {
 		c.TypingTTL = defaultTypingTTL
 	}
+	if c.SessionCheckInterval <= 0 {
+		c.SessionCheckInterval = defaultSessionCheckInterval
+	}
+	if c.RevokedSessionRetention <= 0 {
+		c.RevokedSessionRetention = defaultRevokedRetention
+	}
 	if c.MaxInboundBytes <= 0 {
 		c.MaxInboundBytes = defaultMaxInboundBytes
+	}
+	if c.MaxConnsPerUser <= 0 {
+		c.MaxConnsPerUser = defaultMaxConnsPerUser
 	}
 	return c
 }
@@ -238,6 +267,7 @@ type Hub struct {
 	queries   *dbstore.Queries
 	messaging *messaging.Service
 	log       *slog.Logger
+	obs       *Observer
 	cfg       HubConfig
 
 	ctx    context.Context
@@ -252,7 +282,10 @@ type Hub struct {
 	mu                 sync.RWMutex
 	closed             bool
 	inFlight           int
+	activeConns        int // total registered sockets; protected by mu
 	conns              map[string]map[*Client]struct{}
+	sessions           map[string]map[*Client]struct{}
+	revokedSessions    map[string]time.Time
 	typing             map[typingKey]*typingEntry
 	blockedPairs       map[pairKey]struct{}
 	pairEpoch          map[pairKey]uint64
@@ -273,11 +306,14 @@ func NewHub(pool *pgxpool.Pool, msgSvc *messaging.Service, log *slog.Logger, cfg
 		queries:            dbstore.New(pool),
 		messaging:          msgSvc,
 		log:                log,
+		obs:                NewObserver(log),
 		cfg:                cfg,
 		ctx:                ctx,
 		cancel:             cancel,
 		inbox:              make(chan hubQueuedEvent, cfg.QueueSize),
 		conns:              make(map[string]map[*Client]struct{}),
+		sessions:           make(map[string]map[*Client]struct{}),
+		revokedSessions:    make(map[string]time.Time),
 		typing:             make(map[typingKey]*typingEntry),
 		blockedPairs:       make(map[pairKey]struct{}),
 		pairEpoch:          make(map[pairKey]uint64),
@@ -285,10 +321,14 @@ func NewHub(pool *pgxpool.Pool, msgSvc *messaging.Service, log *slog.Logger, cfg
 		pairLocks:          make(map[pairKey]*pairLockEntry),
 		sendLimiter:        newUserLimiter(defaultWSSendLimit, defaultWSSendWindow),
 	}
-	h.wg.Add(1)
+	h.wg.Add(2)
 	go func() {
 		defer h.wg.Done()
 		h.dispatchLoop()
+	}()
+	go func() {
+		defer h.wg.Done()
+		h.sessionCheckLoop()
 	}()
 	return h
 }
@@ -410,6 +450,10 @@ func (h *Hub) isPairBlockedMem(userA, userB string) bool {
 	return blocked
 }
 
+// Observer returns the Hub's structured event and metrics facade, shared with the outbox relay
+// and the HTTP ticket handlers so all realtime signals use one schema.
+func (h *Hub) Observer() *Observer { return h.obs }
+
 // ActiveConnections returns the total number of active sockets across all users.
 func (h *Hub) ActiveConnections() int {
 	h.mu.RLock()
@@ -428,40 +472,194 @@ func (h *Hub) UserConnectionCount(userID string) int {
 	return len(h.conns[userID])
 }
 
+// SessionConnectionCount returns how many sockets sessionID currently has connected.
+func (h *Hub) SessionConnectionCount(sessionID string) int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.sessions[sessionID])
+}
+
 // IsUserOnline reports whether userID has at least one active WebSocket connection.
 func (h *Hub) IsUserOnline(userID string) bool {
 	return h.UserConnectionCount(userID) > 0
 }
 
-// ServeConn registers an accepted WebSocket connection and blocks until it disconnects
-// or the Hub shuts down.
-func (h *Hub) ServeConn(ctx context.Context, userID string, conn *websocket.Conn) {
+// CloseSession closes all active WebSocket connections bound to sessionID with code and reason,
+// and tombstones sessionID briefly so any in-flight handshake for that session fails closed.
+// Other active sessions belonging to the same user remain connected.
+func (h *Hub) CloseSession(sessionID string, code websocket.StatusCode, reason string) {
+	if sessionID == "" {
+		return
+	}
+	h.mu.Lock()
+	if h.revokedSessions != nil {
+		h.revokedSessions[sessionID] = time.Now().Add(h.cfg.RevokedSessionRetention)
+	}
+	set := h.sessions[sessionID]
+	var clients []*Client
+	for c := range set {
+		clients = append(clients, c)
+	}
+	h.mu.Unlock()
+
+	for _, c := range clients {
+		c.terminate(code, reason)
+	}
+	h.obs.Event(context.Background(), slog.LevelInfo, "session.terminate", "closed", closeCategory(int(code)),
+		"close_code", int(code), "connections_closed", len(clients))
+}
+
+// SweepExpiredSessions queries PostgreSQL for all session IDs currently registered on the Hub
+// and terminates any session that has been revoked, expired, or removed.
+func (h *Hub) SweepExpiredSessions(ctx context.Context) {
+	now := time.Now()
+	h.mu.Lock()
+	for sid, exp := range h.revokedSessions {
+		if now.After(exp) {
+			delete(h.revokedSessions, sid)
+		}
+	}
+	if h.closed || len(h.sessions) == 0 {
+		h.mu.Unlock()
+		return
+	}
+	sessionIDs := make([]string, 0, len(h.sessions))
+	for sid := range h.sessions {
+		sessionIDs = append(sessionIDs, sid)
+	}
+	h.mu.Unlock()
+
+	qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	activeIDs, err := h.queries.ListActiveSessionIDs(qctx, sessionIDs)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			h.obs.Event(ctx, slog.LevelError, "session.sweep", "error", "db_error", "error", err.Error())
+		}
+		return
+	}
+
+	activeSet := make(map[string]struct{}, len(activeIDs))
+	for _, id := range activeIDs {
+		activeSet[id] = struct{}{}
+	}
+	for _, sid := range sessionIDs {
+		if _, ok := activeSet[sid]; !ok {
+			h.CloseSession(sid, StatusSessionEnded, "session expired")
+		}
+	}
+}
+
+func (h *Hub) sessionCheckLoop() {
+	ticker := time.NewTicker(h.cfg.SessionCheckInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-h.ctx.Done():
+			return
+		case <-ticker.C:
+			h.SweepExpiredSessions(h.ctx)
+			h.mu.RLock()
+			gauges := map[string]int64{"ws_active_connections": int64(h.activeConns), "ws_active_users": int64(len(h.conns))}
+			h.mu.RUnlock()
+			h.obs.EmitMetrics(h.ctx, gauges)
+		}
+	}
+}
+
+func (h *Hub) isSessionActiveDB(ctx context.Context, sessionID, userID string) (bool, error) {
+	qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return h.queries.IsSessionActiveForUser(qctx, dbstore.IsSessionActiveForUserParams{
+		SessionID: sessionID,
+		UserID:    userID,
+	})
+}
+
+// ServeConn registers an accepted WebSocket connection bound to userID and sessionID and blocks
+// until it disconnects, its session ends, or the Hub shuts down.
+func (h *Hub) ServeConn(ctx context.Context, userID, sessionID string, conn *websocket.Conn) {
+	if !messaging.IsValidUUID(userID) || !messaging.IsValidUUID(sessionID) {
+		h.obs.Event(ctx, slog.LevelWarn, "ws.connection", "rejected", "invalid_identity", "close_code", int(StatusSessionEnded))
+		_ = conn.Close(StatusSessionEnded, "session required")
+		return
+	}
+
 	conn.SetReadLimit(h.cfg.MaxInboundBytes)
 
 	client := &Client{
-		hub:    h,
-		userID: userID,
-		conn:   conn,
-		send:   make(chan []byte, h.cfg.SendBufferSize),
-		done:   make(chan struct{}),
+		hub:       h,
+		userID:    userID,
+		sessionID: sessionID,
+		conn:      conn,
+		send:      make(chan []byte, h.cfg.SendBufferSize),
+		done:      make(chan struct{}),
+		connID:    messaging.NewUUID(),
 	}
 	client.lastReadUnixNano.Store(time.Now().UnixNano())
+
+	// Cheap early refusal so a user at the limit cannot make the server run the connection.ready
+	// query for every attempt. register() below re-checks atomically; this one only saves work.
+	if h.atConnectionLimit(userID) {
+		h.rejectConn(ctx, client, "connection_limit", StatusConnectionLimit, ConnectionLimitReason)
+		return
+	}
 
 	// Queue connection.ready BEFORE registering in h.conns so it is guaranteed
 	// to be the very first frame transmitted ahead of any outbox/presence events.
 	h.sendConnectionReady(ctx, client)
 
-	registered, firstDevice := h.register(client)
-	if !registered {
-		client.closeWithCode(websocket.StatusGoingAway, "server shutting down")
+	if h.cfg.BeforeRegisterHook != nil {
+		h.cfg.BeforeRegisterHook(userID, sessionID)
+	}
+
+	switch h.register(client) {
+	case registerOK:
+	case registerSessionRevoked:
+		h.rejectConn(ctx, client, "session_revoked", StatusSessionEnded, "session ended")
+		return
+	case registerLimitReached:
+		h.rejectConn(ctx, client, "connection_limit", StatusConnectionLimit, ConnectionLimitReason)
+		return
+	default:
+		h.rejectConn(ctx, client, "hub_closed", websocket.StatusGoingAway, "server shutting down")
 		return
 	}
 	defer h.unregister(client)
 
-	// Broadcast online presence only when transitioning 0 -> 1 devices.
-	if firstDevice {
+	if h.cfg.BeforePostRegisterVerifyHook != nil {
+		h.cfg.BeforePostRegisterVerifyHook(userID, sessionID)
+	}
+
+	// Authoritatively re-verify session status after registration so any concurrent
+	// logout or expiration committed between ticket consumption and register() fails closed.
+	active, err := h.isSessionActiveDB(ctx, sessionID, userID)
+	if err != nil || !active {
+		if err != nil && !errors.Is(err, context.Canceled) {
+			h.obs.Event(ctx, slog.LevelError, "ws.error", "error", "session_verify", "conn_id", client.connID, "error", err.Error())
+		}
+		reason := "session_ended"
+		if err != nil {
+			reason = "verify_error"
+		}
+		h.obs.Event(ctx, slog.LevelWarn, "ws.connection", "rejected", reason, "conn_id", client.connID, "close_code", int(StatusSessionEnded))
+		client.closeDone()
+		client.closeWithCode(StatusSessionEnded, "session ended")
+		h.wg.Add(-2)
+		return
+	}
+
+	// Mark verified and broadcast online presence only when transitioning 0 -> 1 verified devices.
+	if h.activateClient(client) {
 		h.broadcastPresence(userID, "online")
 	}
+	client.connectedAt = time.Now()
+	h.mu.RLock()
+	userConns, total := len(h.conns[userID]), h.activeConns
+	h.mu.RUnlock()
+	h.obs.Event(ctx, slog.LevelInfo, "ws.connection", "accepted", "",
+		"conn_id", client.connID, "user_conns", userConns, "user_conn_limit", h.cfg.MaxConnsPerUser, "active_connections", total)
 
 	go func() {
 		defer h.wg.Done()
@@ -471,6 +669,13 @@ func (h *Hub) ServeConn(ctx context.Context, userID string, conn *websocket.Conn
 		defer h.wg.Done()
 		client.readPump(h.ctx)
 	}()
+}
+
+// rejectConn records and sends a refusal. A refused connection was never registered.
+func (h *Hub) rejectConn(ctx context.Context, c *Client, reason string, code websocket.StatusCode, text string) {
+	h.obs.Event(ctx, slog.LevelWarn, "ws.connection", "rejected", reason,
+		"conn_id", c.connID, "close_code", int(code), "user_conn_limit", h.cfg.MaxConnsPerUser)
+	c.closeWithCode(code, text)
 }
 
 // PendingOutboundCount returns the number of frames currently buffered across userID's active sockets.
@@ -528,6 +733,9 @@ func (h *Hub) Close() {
 	h.wg.Wait()
 
 	h.mu.Lock()
+	clear(h.conns)
+	clear(h.sessions)
+	clear(h.revokedSessions)
 	clear(h.blockedPairs)
 	clear(h.pairEpoch)
 	clear(h.activeStagedByPair)
@@ -695,11 +903,40 @@ func (h *Hub) enqueueToUser(userID string, payload []byte) {
 	}
 }
 
-func (h *Hub) register(c *Client) (registered bool, firstDevice bool) {
+type registerResult int
+
+const (
+	registerOK registerResult = iota
+	registerHubClosed
+	registerSessionRevoked
+	registerLimitReached
+)
+
+// atConnectionLimit reports whether userID already holds the maximum live connections.
+func (h *Hub) atConnectionLimit(userID string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.conns[userID]) >= h.cfg.MaxConnsPerUser
+}
+
+// register adds c under h.mu, so the closed, revoked-session and per-user-limit checks and the
+// insertion are one atomic step: concurrent handshakes can never push a user past the limit.
+// A refused client is never added, so it holds no capacity. It never evicts an existing
+// connection to make room.
+func (h *Hub) register(c *Client) registerResult {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
-		return false, false
+		return registerHubClosed
+	}
+	if exp, ok := h.revokedSessions[c.sessionID]; ok {
+		if time.Now().Before(exp) {
+			return registerSessionRevoked
+		}
+		delete(h.revokedSessions, c.sessionID)
+	}
+	if len(h.conns[c.userID]) >= h.cfg.MaxConnsPerUser {
+		return registerLimitReached
 	}
 	h.wg.Add(2)
 	set, ok := h.conns[c.userID]
@@ -707,20 +944,60 @@ func (h *Hub) register(c *Client) (registered bool, firstDevice bool) {
 		set = make(map[*Client]struct{})
 		h.conns[c.userID] = set
 	}
-	first := len(set) == 0
 	set[c] = struct{}{}
-	return true, first
+	h.activeConns++
+
+	sessSet, ok := h.sessions[c.sessionID]
+	if !ok {
+		sessSet = make(map[*Client]struct{})
+		h.sessions[c.sessionID] = sessSet
+	}
+	sessSet[c] = struct{}{}
+
+	return registerOK
+}
+
+func (h *Hub) activateClient(c *Client) (firstVerified bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	set := h.conns[c.userID]
+	if _, ok := set[c]; !ok {
+		return false
+	}
+	c.verified = true
+	verifiedCount := 0
+	for peer := range set {
+		if peer.verified {
+			verifiedCount++
+		}
+	}
+	return verifiedCount == 1
 }
 
 func (h *Hub) unregister(c *Client) {
 	c.closeDone()
 
 	h.mu.Lock()
+	h.activeConns--
+	wasVerified := c.verified
 	set := h.conns[c.userID]
 	if set != nil {
 		delete(set, c)
 		if len(set) == 0 {
 			delete(h.conns, c.userID)
+		}
+	}
+	if sessSet := h.sessions[c.sessionID]; sessSet != nil {
+		delete(sessSet, c)
+		if len(sessSet) == 0 {
+			delete(h.sessions, c.sessionID)
+		}
+	}
+	anyVerifiedLeft := false
+	for peer := range h.conns[c.userID] {
+		if peer.verified {
+			anyVerifiedLeft = true
+			break
 		}
 	}
 	lastDevice := len(h.conns[c.userID]) == 0
@@ -743,13 +1020,24 @@ func (h *Hub) unregister(c *Client) {
 			stoppedConvs = append(stoppedConvs, k.convID)
 		}
 	}
+	active := h.activeConns
+	userConns := len(h.conns[c.userID])
 	h.mu.Unlock()
+
+	if wasVerified {
+		code := c.closeCode()
+		dur := time.Since(c.connectedAt)
+		h.obs.Observe("ws_connection", dur)
+		h.obs.Event(context.Background(), slog.LevelInfo, "ws.connection", "closed", closeCategory(code),
+			"conn_id", c.connID, "close_code", code, "duration_ms", dur.Milliseconds(),
+			"user_conns", userConns, "active_connections", active)
+	}
 
 	for i, ent := range stopped {
 		h.emitTyping(stoppedConvs[i], c.userID, ent.peerID, "typing.stopped")
 	}
 
-	if lastDevice {
+	if wasVerified && !anyVerifiedLeft {
 		h.broadcastPresence(c.userID, "offline")
 	}
 }
@@ -757,7 +1045,7 @@ func (h *Hub) unregister(c *Client) {
 func (h *Hub) sendConnectionReady(ctx context.Context, c *Client) {
 	active, err := h.queries.ListActiveConversationIDsForUser(ctx, c.userID)
 	if err != nil {
-		h.log.ErrorContext(ctx, "list active conversations for connection.ready", "error", err.Error())
+		h.obs.Event(ctx, slog.LevelError, "ws.error", "error", "connection_ready", "conn_id", c.connID, "error", err.Error())
 		active = []string{}
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
@@ -785,7 +1073,7 @@ func (h *Hub) broadcastPresence(userID, status string) {
 	peers, err := h.queries.ListPresencePeersForUser(ctx, userID)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
-			h.log.ErrorContext(ctx, "list presence peers", "error", err.Error())
+			h.obs.Event(ctx, slog.LevelError, "ws.error", "error", "presence_peers", "error", err.Error())
 		}
 		return
 	}
@@ -821,16 +1109,24 @@ func (h *Hub) broadcastPresence(userID, status string) {
 
 // Client represents one authenticated WebSocket connection (one device/tab).
 type Client struct {
-	hub              *Hub
-	userID           string
-	conn             *websocket.Conn
-	send             chan []byte
-	done             chan struct{}
-	doneOnce         sync.Once
-	closeOnce        sync.Once
-	lastReadUnixNano atomic.Int64
-	enqueuedCount    atomic.Int64
-	dequeuedCount    atomic.Int64
+	hub                *Hub
+	userID             string
+	sessionID          string
+	conn               *websocket.Conn
+	send               chan []byte
+	done               chan struct{}
+	doneOnce           sync.Once
+	closeOnce          sync.Once
+	closeReasonMu      sync.Mutex
+	pendingCloseCode   websocket.StatusCode
+	pendingCloseReason string
+	verified           bool   // protected by hub.mu
+	connID             string // random per-connection correlation ID; never a session or user ID
+	connectedAt        time.Time
+	readCloseCode      atomic.Int32 // 0 unset, -1 read ended without a close status
+	lastReadUnixNano   atomic.Int64
+	enqueuedCount      atomic.Int64
+	dequeuedCount      atomic.Int64
 }
 
 func (c *Client) closeDone() {
@@ -839,10 +1135,35 @@ func (c *Client) closeDone() {
 	})
 }
 
+func (c *Client) terminate(code websocket.StatusCode, reason string) {
+	c.closeReasonMu.Lock()
+	if c.pendingCloseCode == 0 {
+		c.pendingCloseCode = code
+		c.pendingCloseReason = reason
+	}
+	c.closeReasonMu.Unlock()
+	c.closeDone()
+}
+
 func (c *Client) closeWithCode(code websocket.StatusCode, reason string) {
 	c.closeOnce.Do(func() {
 		_ = c.conn.Close(code, reason)
 	})
+}
+
+// closeCode is the code this connection ended with: the one the server chose, else the one
+// the peer sent, else -1 for an abrupt drop.
+func (c *Client) closeCode() int {
+	c.closeReasonMu.Lock()
+	code := int(c.pendingCloseCode)
+	c.closeReasonMu.Unlock()
+	if code != 0 {
+		return code
+	}
+	if rc := int(c.readCloseCode.Load()); rc != 0 {
+		return rc
+	}
+	return -1
 }
 
 func (c *Client) closeNow() {
@@ -874,10 +1195,21 @@ func (c *Client) readPump(hubCtx context.Context) {
 	for {
 		_, data, err := c.conn.Read(hubCtx)
 		if err != nil {
+			c.readCloseCode.Store(int32(websocket.CloseStatus(err)))
 			return
 		}
 		c.lastReadUnixNano.Store(time.Now().UnixNano())
 		c.hub.handleInbound(hubCtx, c, data)
+	}
+}
+
+func (c *Client) closePendingReason() {
+	c.closeReasonMu.Lock()
+	code := c.pendingCloseCode
+	reason := c.pendingCloseReason
+	c.closeReasonMu.Unlock()
+	if code != 0 {
+		c.closeWithCode(code, reason)
 	}
 }
 
@@ -897,11 +1229,23 @@ func (c *Client) writePump(hubCtx context.Context) {
 	lastPingSent := time.Now()
 
 	for {
+		// Always prioritize termination/shutdown before writing queued frames (e.g. connection.ready).
 		select {
+		case <-c.done:
+			c.closePendingReason()
+			return
 		case <-hubCtx.Done():
 			c.closeWithCode(websocket.StatusGoingAway, "server shutting down")
 			return
+		default:
+		}
+
+		select {
 		case <-c.done:
+			c.closePendingReason()
+			return
+		case <-hubCtx.Done():
+			c.closeWithCode(websocket.StatusGoingAway, "server shutting down")
 			return
 		case frame := <-c.send:
 			c.dequeuedCount.Add(1)
@@ -1012,15 +1356,17 @@ func (h *Hub) handleMessageSend(ctx context.Context, c *Client, raw json.RawMess
 		return
 	}
 	if !h.sendLimiter.Allow(c.userID) {
+		h.obs.Event(ctx, slog.LevelWarn, "message.send", "rejected", "rate_limited", "conn_id", c.connID)
 		h.sendErrorFrame(c, "RATE_LIMITED", "Too many messages. Slow down.", p.ClientMessageID)
 		return
 	}
 
 	msg, err := h.messaging.SendMessage(ctx, c.userID, p.ConversationID, p.ClientMessageID, p.Content)
 	if err != nil {
-		h.mapServiceErrorFrame(c, err, p.ClientMessageID)
+		h.obs.Event(ctx, slog.LevelWarn, "message.send", "rejected", h.mapServiceErrorFrame(c, err, p.ClientMessageID), "conn_id", c.connID)
 		return
 	}
+	h.obs.Event(ctx, slog.LevelDebug, "message.send", "accepted", "", "conn_id", c.connID)
 	h.wakeRelay()
 
 	ack := map[string]interface{}{
@@ -1044,13 +1390,28 @@ func (h *Hub) handleMessageDelivered(ctx context.Context, c *Client, raw json.Ra
 	var p struct {
 		ConversationID string `json:"conversationId"`
 		MessageID      string `json:"messageId"`
+		SequenceNum    *int64 `json:"sequenceNum"`
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		h.sendErrorFrame(c, "BAD_REQUEST", "Invalid message.delivered payload.", "")
 		return
 	}
-	if err := h.messaging.MarkDelivered(ctx, c.userID, p.ConversationID, p.MessageID); err != nil {
-		h.mapServiceErrorFrame(c, err, "")
+	switch {
+	case p.SequenceNum != nil && p.MessageID == "":
+		if err := h.messaging.MarkDeliveredUpTo(ctx, c.userID, p.ConversationID, *p.SequenceNum); err != nil {
+			h.obs.Event(ctx, slog.LevelWarn, "message.delivered", "rejected", h.mapServiceErrorFrame(c, err, ""), "conn_id", c.connID, "mode", "watermark")
+			return
+		}
+		h.obs.Event(ctx, slog.LevelDebug, "message.delivered", "accepted", "", "conn_id", c.connID, "mode", "watermark")
+	case p.MessageID != "" && p.SequenceNum == nil:
+		if err := h.messaging.MarkDelivered(ctx, c.userID, p.ConversationID, p.MessageID); err != nil {
+			h.obs.Event(ctx, slog.LevelWarn, "message.delivered", "rejected", h.mapServiceErrorFrame(c, err, ""), "conn_id", c.connID, "mode", "single")
+			return
+		}
+		h.obs.Event(ctx, slog.LevelDebug, "message.delivered", "accepted", "", "conn_id", c.connID, "mode", "single")
+	default:
+		h.obs.Event(ctx, slog.LevelWarn, "message.delivered", "rejected", "bad_request", "conn_id", c.connID)
+		h.sendErrorFrame(c, "BAD_REQUEST", "Invalid message.delivered payload.", "")
 		return
 	}
 	h.wakeRelay()
@@ -1066,9 +1427,10 @@ func (h *Hub) handleMessageRead(ctx context.Context, c *Client, raw json.RawMess
 		return
 	}
 	if err := h.messaging.MarkRead(ctx, c.userID, p.ConversationID, p.MessageID); err != nil {
-		h.mapServiceErrorFrame(c, err, "")
+		h.obs.Event(ctx, slog.LevelWarn, "message.read", "rejected", h.mapServiceErrorFrame(c, err, ""), "conn_id", c.connID)
 		return
 	}
+	h.obs.Event(ctx, slog.LevelDebug, "message.read", "accepted", "", "conn_id", c.connID)
 	h.wakeRelay()
 }
 
@@ -1083,7 +1445,7 @@ func (h *Hub) handleTyping(ctx context.Context, c *Client, raw json.RawMessage, 
 
 	peerID, allowed, err := h.authorizeTyping(ctx, c.userID, p.ConversationID)
 	if err != nil {
-		h.log.ErrorContext(ctx, "authorize typing", "error", err.Error())
+		h.obs.Event(ctx, slog.LevelError, "ws.error", "error", "typing_authorize", "error", err.Error())
 		h.sendErrorFrame(c, "INTERNAL_ERROR", "An internal error occurred.", "")
 		return
 	}
@@ -1184,24 +1546,30 @@ func (h *Hub) emitTyping(convID, senderID, peerID, eventType string) {
 	}
 }
 
-func (h *Hub) mapServiceErrorFrame(c *Client, err error, clientMessageID string) {
+// mapServiceErrorFrame sends the matching error frame and returns a fixed reason category.
+func (h *Hub) mapServiceErrorFrame(c *Client, err error, clientMessageID string) string {
 	var ve *messaging.ValidationError
 	switch {
 	case errors.As(err, &ve):
 		h.sendErrorFrame(c, "BAD_REQUEST", ve.Error(), clientMessageID)
+		return "bad_request"
 	case errors.Is(err, messaging.ErrBlocked):
 		h.sendErrorFrame(c, "BLOCKED", "You cannot message this user.", clientMessageID)
+		return "blocked"
 	case errors.Is(err, messaging.ErrForbidden),
 		errors.Is(err, messaging.ErrPendingLimit),
 		errors.Is(err, messaging.ErrPendingRecipient),
 		errors.Is(err, messaging.ErrDeclined),
 		errors.Is(err, messaging.ErrNotFound):
 		h.sendErrorFrame(c, "FORBIDDEN", err.Error(), clientMessageID)
+		return "forbidden"
 	case errors.Is(err, messaging.ErrInvalidCursor),
 		errors.Is(err, messaging.ErrMessageNotFound):
 		h.sendErrorFrame(c, "BAD_REQUEST", err.Error(), clientMessageID)
+		return "bad_request"
 	default:
-		h.log.Error("websocket service error", "error", err.Error())
+		h.obs.Event(context.Background(), slog.LevelError, "ws.error", "error", "service", "conn_id", c.connID, "error", err.Error())
 		h.sendErrorFrame(c, "INTERNAL_ERROR", "An internal error occurred.", clientMessageID)
+		return "internal"
 	}
 }

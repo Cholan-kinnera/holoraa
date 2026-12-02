@@ -41,6 +41,8 @@ export interface MessageCreatedPayload {
 export interface MessageDeliveredPayload {
   conversationId: string;
   messageId: string;
+  sequenceNum?: number;
+  userId?: string;
 }
 
 export interface MessageReadPayload {
@@ -49,6 +51,14 @@ export interface MessageReadPayload {
   messageId: string;
   sequenceNum: number;
   fromSequenceNum?: number;
+  readAt: string;
+}
+
+/** Own-device read sync: the user's private read watermark advanced (never sent to the peer). */
+export interface ConversationReadPayload {
+  conversationId: string;
+  messageId: string;
+  sequenceNum: number;
   readAt: string;
 }
 
@@ -86,6 +96,7 @@ export interface RealtimeEventMap {
   "message.created": MessageCreatedPayload;
   "message.delivered": MessageDeliveredPayload;
   "message.read": MessageReadPayload;
+  "conversation.read": ConversationReadPayload;
   "conversation.updated": ConversationUpdatedPayload;
   "presence.updated": PresenceUpdatedPayload;
   "typing.started": TypingPayload;

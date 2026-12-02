@@ -47,3 +47,14 @@ export function validatePaginationLimit(limit?: number): string | null {
   }
   return null;
 }
+
+/**
+ * Validates a message sequence watermark.
+ * Must be a positive safe integer (>= 1).
+ */
+export function validateSequenceNum(val: unknown, fieldName = "sequenceNum"): string | null {
+  if (typeof val !== "number" || !Number.isSafeInteger(val) || val < 1) {
+    return `Invalid ${fieldName}: must be a positive integer.`;
+  }
+  return null;
+}

@@ -1,0 +1,97 @@
+# Holoraa CI. Runs the same Makefile gates developers run locally.
+#
+# Pins (verified 2026-11-26; update deliberately, never to "latest"):
+#   actions/checkout   v7.0.1  3d3c42e5aac5ba805825da76410c181273ba90b1
+#   actions/setup-go   v7.1.0  d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+#   actions/setup-node v7.1.0  949feb2413d6458794dcd2491c4babbbce0c15c1
+#   Go 1.27.3 (Makefile GO_REQUIRED), sqlc v1.28.0 (Makefile SQLC_REQUIRED),
+#   Node 26.11.1 (the version the local gates were verified with).
+#
+# Drift: `make check` fails if sqlc output differs from backend/internal/store;
+# `make contract-check` fails if web/src/lib/api/schema.ts differs from the
+# OpenAPI contract.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  backend:
+    name: Backend (make check)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.3"
+          cache-dependency-path: backend/go.sum
+      - name: Install sqlc v1.28.0
+        run: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.28.0
+      - name: make check (gofmt, vet, race tests, sqlc drift, build)
+        run: make check GO=go SQLC="$(go env GOPATH)/bin/sqlc"
+
+  backend-db:
+    name: Backend with PostgreSQL (make test-db)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.3"
+          cache-dependency-path: backend/go.sum
+      # scripts/dev-env.sh creates a throwaway .env with freshly generated
+      # secrets for this run; infra/compose starts postgres:17-alpine.
+      - name: make test-db (all Go tests against PostgreSQL 17)
+        run: make test-db GO=go
+
+  web:
+    name: Web (make web-check)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.11.1"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: make web-check (typecheck, lint, tests, build)
+        run: make web-check
+
+  contract:
+    name: Contract (make contract-check)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.11.1"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: make contract-check (lint and generated-client drift)
+        run: make contract-check

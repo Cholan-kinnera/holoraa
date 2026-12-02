@@ -14,6 +14,7 @@ import (
 
 	"github.com/Cholan-kinnera/holoraa/backend/internal/auth"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/profile"
+	"github.com/Cholan-kinnera/holoraa/backend/internal/realtime"
 )
 
 // Security holds the cookie, origin, and trusted-proxy settings the auth routes need.
@@ -228,6 +229,9 @@ func (d Deps) verifyCode(w http.ResponseWriter, r *http.Request) {
 		d.authProblem(w, r, err, "verify code")
 		return
 	}
+	if res.RevokedSessionID != "" && d.Hub != nil {
+		d.Hub.CloseSession(res.RevokedSessionID, realtime.StatusSessionEnded, "session ended")
+	}
 	d.setSessionCookie(w, res.Token)
 
 	me, err := d.Profiles.Me(r.Context(), res.UserID)
@@ -272,6 +276,9 @@ func (d Deps) logout(w http.ResponseWriter, r *http.Request) {
 		d.Log.ErrorContext(r.Context(), "revoke session", "error", err.Error())
 		d.writeProblem(w, r, http.StatusInternalServerError, "An internal error occurred.")
 		return
+	}
+	if d.Hub != nil {
+		d.Hub.CloseSession(sess.ID, realtime.StatusSessionEnded, "session ended")
 	}
 	d.clearSessionCookie(w)
 	w.WriteHeader(http.StatusNoContent)
