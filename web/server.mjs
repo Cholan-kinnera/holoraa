@@ -1,4 +1,5 @@
 import http from "node:http";
+import https from "node:https";
 import next from "next";
 
 const dev = process.env.NODE_ENV !== "production";
@@ -16,9 +17,11 @@ function getBackendTarget() {
     return {
       hostname: u.hostname || "127.0.0.1",
       port: parseInt(u.port || (u.protocol === "https:" ? "443" : "80"), 10),
+      // The backend may be https (a public hosted API) or plain http (local, private network).
+      client: u.protocol === "https:" ? https : http,
     };
   } catch {
-    return { hostname: "127.0.0.1", port: 8080 };
+    return { hostname: "127.0.0.1", port: 8080, client: http };
   }
 }
 
@@ -91,10 +94,10 @@ server.on("upgrade", (req, clientSocket, head) => {
   // Preserve raw Origin, Sec-WebSocket-Protocol, Sec-WebSocket-Key, Sec-WebSocket-Version, etc.
   const proxyHeaders = {
     ...req.headers,
-    host: `${backendTarget.hostname}:${backendTarget.port}`,
+    host: [80, 443].includes(backendTarget.port) ? backendTarget.hostname : `${backendTarget.hostname}:${backendTarget.port}`,
   };
 
-  const proxyReq = http.request({
+  const proxyReq = backendTarget.client.request({
     hostname: backendTarget.hostname,
     port: backendTarget.port,
     path: req.url,
