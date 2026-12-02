@@ -90,6 +90,7 @@ export class LocalTestStack {
   private readonly envVars: NodeJS.ProcessEnv;
   private apiProc: ChildProcess | null = null;
   private webProc: ChildProcess | null = null;
+  private webEnv: Record<string, string> = {};
 
   private constructor(apiPort: number, webPort: number, apiEnv: Record<string, string> = {}) {
     if (!fs.existsSync(API_BIN)) {
@@ -135,6 +136,11 @@ export class LocalTestStack {
     return new LocalTestStack(apiPort, webPort, apiEnv);
   }
 
+  /** Extra environment for the web process only (e.g. pointing it at a fault-injecting API proxy). */
+  setWebEnv(env: Record<string, string>): void {
+    this.webEnv = env;
+  }
+
   migrateUp(): void {
     execFileSync(API_BIN, ["migrate", "up"], {
       cwd: REPO_ROOT,
@@ -175,7 +181,7 @@ export class LocalTestStack {
     }
     const proc = spawn(process.execPath, ["server.mjs"], {
       cwd: WEB_DIR,
-      env: this.envVars,
+      env: { ...this.envVars, ...this.webEnv },
       stdio: "pipe",
     });
     this.webProc = proc;
