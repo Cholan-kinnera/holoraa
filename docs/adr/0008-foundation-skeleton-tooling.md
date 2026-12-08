@@ -79,7 +79,9 @@ Standard library `log/slog` (JSON handler), with key-based redaction. No externa
 - The API sets `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store` on every response, including errors.
 - The API rejects a request target longer than 2048 bytes with 414 Problem Details, and a header section larger than 16 KiB with 431 Problem Details. The server's own ceiling is 64 KiB, so the application's limit answers first.
 - The web app sets `X-Content-Type-Options`, `Referrer-Policy` and `X-Frame-Options: DENY`.
-- HSTS belongs at the TLS terminator and is not set here.
+- HSTS can be enforced at the TLS terminator. The web app also sends `Strict-Transport-Security: max-age=31536000` in production only, as defense in depth (`web/src/lib/security-headers.ts`). It is never sent in development, so a local run cannot pin a hostname to HTTPS.
+- Both layers must use compatible policies: a terminator that sets its own HSTS must not use a shorter `max-age` or add directives the other layer lacks without updating this ADR.
+- The application does not enable `includeSubDomains` or `preload`. Both are hard to undo and are not needed until the project has its own domain. Enabling either needs a new owner decision.
 
 ### Content-Security-Policy (status page)
 

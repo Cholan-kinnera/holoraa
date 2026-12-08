@@ -1,0 +1,22 @@
+/**
+ * Defensive headers for every page. The Content-Security-Policy is set per
+ * request in src/proxy.ts, because it carries a nonce.
+ *
+ * HSTS is production only. Browsers ignore it over plain HTTP, but keeping it
+ * out of development means a local run can never pin a hostname to HTTPS.
+ * No includeSubDomains and no preload: both are hard to undo, and neither is
+ * needed until the project has its own domain.
+ */
+export const HSTS_VALUE = "max-age=31536000";
+
+export function securityHeaders(isProduction: boolean): Array<{ key: string; value: string }> {
+  const headers = [
+    { key: "X-Content-Type-Options", value: "nosniff" },
+    { key: "Referrer-Policy", value: "no-referrer" },
+    { key: "X-Frame-Options", value: "DENY" },
+  ];
+  if (isProduction) {
+    headers.push({ key: "Strict-Transport-Security", value: HSTS_VALUE });
+  }
+  return headers;
+}
