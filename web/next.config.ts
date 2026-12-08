@@ -1,16 +1,6 @@
 import type { NextConfig } from "next";
 
-/**
- * Defensive headers for every page. A Content-Security-Policy is not set yet:
- * Next.js needs inline scripts, so a strict policy needs a nonce setup first
- * (see docs/security/THREAT_MODEL.md, M5 item). Setting a loose policy would
- * give false assurance.
- */
-const securityHeaders = [
-  { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "Referrer-Policy", value: "no-referrer" },
-  { key: "X-Frame-Options", value: "DENY" },
-];
+import { securityHeaders } from "./src/lib/security-headers";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -19,7 +9,7 @@ const nextConfig: NextConfig = {
   // fixed-height chat view. Build and runtime errors are still shown.
   devIndicators: false,
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [{ source: "/:path*", headers: securityHeaders(process.env.NODE_ENV === "production") }];
   },
 };
 
