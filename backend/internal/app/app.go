@@ -82,6 +82,7 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 				CookieSecure:   cfg.CookieSecure,
 				AllowedOrigins: cfg.AllowedOrigins,
 				TrustedProxies: cfg.TrustedProxies,
+				ClientIPSecret: cfg.ClientIPSecret,
 			},
 		}),
 		ReadHeaderTimeout: readHeaderTimeout,

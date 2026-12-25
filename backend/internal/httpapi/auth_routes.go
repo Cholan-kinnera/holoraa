@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"math"
 	"net"
@@ -23,9 +24,41 @@ type Security struct {
 	CookieSecure   bool
 	AllowedOrigins []string
 	TrustedProxies []netip.Prefix
+	// ClientIPSecret, when set, lets the web server pass on the browser's address
+	// in ClientIPHeader, proven by the same secret in ClientIPSecretHeader (D11).
+	ClientIPSecret []byte
 }
 
-// ClientIP returns the client IP address for the request.
+// Headers the web server sets so per-IP limits see each browser, not the web server.
+const (
+	ClientIPHeader       = "X-Holoraa-Client-Ip"
+	ClientIPSecretHeader = "X-Holoraa-Client-Ip-Secret"
+)
+
+// ClientIP returns the key per-IP limits count against: the client's IPv4
+// address, or its IPv6 /64, because one subscriber usually holds a whole /64
+// and could otherwise rotate addresses to dodge the limits.
+func (s Security) ClientIP(r *http.Request) string {
+	return limitKey(s.clientAddr(r))
+}
+
+func limitKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap()
+	if !addr.Is6() {
+		return addr.String()
+	}
+	prefix, err := addr.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return prefix.String()
+}
+
+// clientAddr returns the client IP address for the request.
 //
 // When Security.TrustedProxies is empty (the default), forwarded headers are never
 // read and the connection's direct RemoteAddr host is returned (fail-closed, D11).
@@ -34,7 +67,11 @@ type Security struct {
 // is in a trusted proxy CIDR subnet, the X-Forwarded-For header is evaluated using a
 // right-to-left walk to identify the first untrusted upstream IP. This prevents spoofed
 // client IPs while supporting multi-hop proxy chains (e.g. Next.js, reverse proxy, or CDN).
-func (s Security) ClientIP(r *http.Request) string {
+func (s Security) clientAddr(r *http.Request) string {
+	if ip, ok := s.forwardedClientIP(r); ok {
+		return ip
+	}
+
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
@@ -92,6 +129,23 @@ func (s Security) ClientIP(r *http.Request) string {
 		}
 	}
 	return current.String()
+}
+
+// forwardedClientIP returns the address the web server passed on. It applies only
+// when a secret is configured and the request proves it; otherwise ClientIP falls
+// back to the connection's own address.
+func (s Security) forwardedClientIP(r *http.Request) (string, bool) {
+	if len(s.ClientIPSecret) == 0 {
+		return "", false
+	}
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get(ClientIPSecretHeader)), s.ClientIPSecret) != 1 {
+		return "", false
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get(ClientIPHeader)))
+	if err != nil {
+		return "", false
+	}
+	return addr.WithZone("").Unmap().String(), true
 }
 
 func (s Security) isTrusted(addr netip.Addr) bool {

@@ -34,6 +34,8 @@ services:
         value: resend
       - key: HOLORAA_AUTH_SECRET
         generateValue: true
+      - key: HOLORAA_CLIENT_IP_SECRET # shared with holoraa-web so per-IP limits see each browser (D11)
+        generateValue: true
       - key: HOLORAA_DATABASE_URL # Neon connection string, pooled, sslmode=require
         sync: false
       - key: HOLORAA_RESEND_API_KEY
@@ -60,4 +62,11 @@ services:
       - key: HOLORAA_API_URL # public https URL of holoraa-api, e.g. https://holoraa-api.onrender.com
         sync: false
       - key: HOLORAA_ALLOWED_ORIGINS # same public https origin as the API's setting
+        sync: false
+      - key: HOLORAA_CLIENT_IP_SECRET
+        fromService:
+          type: web
+          name: holoraa-api
+          envVarKey: HOLORAA_CLIENT_IP_SECRET
+      - key: HOLORAA_CLIENT_IP_HEADER # edge header holding the visitor's address; unset until verified (D11)
         sync: false

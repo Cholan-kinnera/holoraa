@@ -488,8 +488,8 @@ func TestClientIPWithIPv6AndPort(t *testing.T) {
 	req.RemoteAddr = "[::1]:8080"
 	req.Header.Set("X-Forwarded-For", "[2001:db8::1]:1234")
 
-	if got := sec.ClientIP(req); got != "2001:db8::1" {
-		t.Fatalf("ClientIP = %q, want 2001:db8::1", got)
+	if got := sec.ClientIP(req); got != "2001:db8::/64" {
+		t.Fatalf("ClientIP = %q, want 2001:db8::/64", got)
 	}
 }
 
@@ -505,5 +505,53 @@ func TestDatabaseFaultDuringSessionCheckKeepsTheCookie(t *testing.T) {
 	}
 	if cleared := strings.Join(rec.Header().Values("Set-Cookie"), "; "); strings.Contains(cleared, "Max-Age=0") {
 		t.Fatalf("the cookie was cleared during a database fault: %q", cleared)
+	}
+}
+
+func TestClientIPUsesForwardedAddressOnlyWithTheSecret(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	cases := []struct {
+		name   string
+		sec    Security
+		secret string
+		ip     string
+		want   string
+	}{
+		{"valid secret", Security{ClientIPSecret: secret}, string(secret), "203.0.113.7", "203.0.113.7"},
+		{"ipv6 forwarded", Security{ClientIPSecret: secret}, string(secret), "2001:db8::1", "2001:db8::/64"},
+		{"wrong secret", Security{ClientIPSecret: secret}, "not-the-secret", "203.0.113.7", "192.0.2.1"},
+		{"missing secret", Security{ClientIPSecret: secret}, "", "203.0.113.7", "192.0.2.1"},
+		{"no secret configured", Security{}, "", "203.0.113.7", "192.0.2.1"},
+		{"malformed address", Security{ClientIPSecret: secret}, string(secret), "203.0.113.7, 10.0.0.1", "192.0.2.1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/v1/auth/otp", nil)
+			req.RemoteAddr = "192.0.2.1:1234"
+			req.Header.Set(ClientIPHeader, tc.ip)
+			if tc.secret != "" {
+				req.Header.Set(ClientIPSecretHeader, tc.secret)
+			}
+			if got := tc.sec.ClientIP(req); got != tc.want {
+				t.Fatalf("ClientIP = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestClientIPGroupsIPv6ByPrefixAndKeepsIPv4(t *testing.T) {
+	cases := map[string]string{
+		"203.0.113.9:1":            "203.0.113.9",
+		"[::ffff:203.0.113.9]:1":   "203.0.113.9",
+		"[2001:db8:1:2:aaaa::1]:1": "2001:db8:1:2::/64",
+		"[2001:db8:1:2:bbbb::9]:1": "2001:db8:1:2::/64",
+		"[2001:db8:1:3::1]:1":      "2001:db8:1:3::/64",
+	}
+	for remote, want := range cases {
+		req := httptest.NewRequest(http.MethodPost, "/v1/auth/otp", nil)
+		req.RemoteAddr = remote
+		if got := (Security{}).ClientIP(req); got != want {
+			t.Errorf("ClientIP(%s) = %q, want %q", remote, got, want)
+		}
 	}
 }
