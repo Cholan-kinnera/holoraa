@@ -2,6 +2,7 @@
 
 import { Fragment, useMemo, useState } from "react";
 
+import { MessageNote, MessageText } from "@/components/app/MessageText";
 import type { MessageDeliveryStatus, UiMessage } from "@/lib/messaging/state";
 import { buildThread } from "@/lib/messaging/thread";
 import { formatClockTime, formatFullTimestamp } from "@/lib/time";
@@ -64,6 +65,7 @@ export function MessageList({
   currentUserId,
   onRetry,
   onDelete,
+  plain = false,
 }: {
   messages: UiMessage[];
   currentUserId: string | null;
@@ -71,6 +73,8 @@ export function MessageList({
   onRetry?: (clientMessageId: string) => void;
   /** Deletes one of my own sent messages for everyone. */
   onDelete?: (messageId: string) => Promise<{ ok: boolean; error?: string }>;
+  /** Show `content` as is, without decryption (the landing page demo). */
+  plain?: boolean;
 }) {
   const items = useMemo(() => buildThread(messages, currentUserId), [messages, currentUserId]);
   // The message whose delete is being confirmed, and the last delete error.
@@ -110,7 +114,7 @@ export function MessageList({
                 <div className="msg-row">
                   <p className={`msg msg--${m.deliveryStatus}`} title={formatFullTimestamp(m.createdAt)}>
                     <span className="sr-only">{item.mine ? "You: " : ""}</span>
-                    {m.content}
+                    {plain ? m.content : <MessageText conversationId={m.conversationId} message={m} />}
                     {m.deliveryStatus === "failed" && <span className="sr-only"> (not sent)</span>}
                   </p>
                   {item.mine && onDelete && !m.isOptimistic && m.sequenceNum > 0 && confirming !== m.id && (
@@ -137,6 +141,7 @@ export function MessageList({
                     </button>
                   )}
                 </div>
+                {!plain && <MessageNote conversationId={m.conversationId} message={m} />}
                 {confirming === m.id && (
                   <div className="msg-confirm" role="group" aria-label="Delete this message for everyone?">
                     <span>{deleteError ?? "Delete for everyone?"}</span>

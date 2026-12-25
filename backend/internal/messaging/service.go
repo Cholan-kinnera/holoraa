@@ -593,10 +593,12 @@ func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessa
 	if !IsValidUUID(clientMessageID) {
 		return Message{}, &ValidationError{Field: "clientMessageId", Reason: "must be a valid UUID"}
 	}
+	// Clients send "e2e1." envelopes (checked at the HTTP and WebSocket
+	// boundaries, see IsEnvelope); the service only bounds the size.
 	content = strings.TrimSpace(content)
 	n := utf8.RuneCountInString(content)
-	if n < 1 || n > 4000 {
-		return Message{}, &ValidationError{Field: "content", Reason: "must be between 1 and 4000 characters"}
+	if n < 1 || n > MaxEnvelopeChars {
+		return Message{}, &ValidationError{Field: "content", Reason: "must be between 1 and 32768 characters"}
 	}
 
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})

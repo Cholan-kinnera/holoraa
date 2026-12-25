@@ -480,6 +480,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Publish this device's encryption keys
+         * @description Registers the calling browser's public keys, or refreshes them. A newer
+         *     signed encryption key (higher encKeyId) replaces the old one. A user keeps
+         *     at most 10 devices; the least recently seen is removed first.
+         */
+        put: operations["publishDevice"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/devices/{deviceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove one of your own devices
+         * @description Removes the device's public keys so nobody encrypts to it. Used on sign out.
+         */
+        delete: operations["deleteDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/conversations/{id}/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public keys of both people in a conversation */
+        get: operations["listConversationDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/realtime/ticket": {
         parameters: {
             query?: never;
@@ -644,6 +703,10 @@ export interface components {
             senderId: string;
             /** Format: uuid */
             clientMessageId: string;
+            /**
+             * @description An end-to-end encrypted envelope ("e2e1." prefix, ADR 0011) that the
+             *     server cannot read. Messages sent before encryption hold plain text.
+             */
             content: string;
             sequenceNum: number;
             /** Format: date-time */
@@ -662,12 +725,33 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        /** @description One browser's public keys (ADR 0011). Keys are base64url without padding. */
+        Device: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            userId: string;
+            /** @description Ed25519 public key, 32 bytes. */
+            identityKey: string;
+            /** @description X25519 public key, 32 bytes. */
+            encKey: string;
+            encKeyId: number;
+            /** @description Ed25519 signature by identityKey over "holoraa/e2e/v1/enc-key" || u32be(encKeyId) || encKey. */
+            encKeySig: string;
+        };
+        PublishDeviceRequest: {
+            identityKey: string;
+            encKey: string;
+            encKeyId: number;
+            encKeySig: string;
+        };
         CreateDirectConversationRequest: {
             targetUsername: string;
         };
         SendMessageRequest: {
             /** Format: uuid */
             clientMessageId: string;
+            /** @description An end-to-end encrypted envelope (ADR 0011). Plain text is refused. */
             content: string;
         };
         MarkReadRequest: {
@@ -1524,6 +1608,90 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    publishDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishDeviceRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored device. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        device: components["schemas"]["Device"];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            415: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The device was removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listConversationDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every device of both members. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        devices: components["schemas"]["Device"][];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
