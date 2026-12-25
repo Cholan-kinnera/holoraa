@@ -263,15 +263,21 @@ export async function decode(conversationId: string, m: MessageRef): Promise<voi
   let out: Decoded;
   try {
     const rec = await device();
-    if (!(await claimMessageId(rec.userId, m.senderId, m.clientMessageId, m.id))) throw new E2EError("invalid");
-    const cached = await getText(rec, m.id);
+    const ctx = { conversationId, senderId: m.senderId, clientMessageId: m.clientMessageId, messageId: m.id };
+    const cached = await getText(rec, ctx);
     if (cached !== null) {
+      // Cached only after it verified; backfill the claim for older caches.
+      await claimMessageId(rec.userId, m.senderId, m.clientMessageId, m.id);
       out = { kind: "text", text: cached, verified: true };
     } else {
       const d = await decryptMessage(m.content, conversationId, m.clientMessageId, rec);
       const verified = await senderKnown(conversationId, rec, m.senderId, d.senderIdentityKey);
+      // Claim only authentic messages, so junk can't block a real one's ID.
+      if (verified && !(await claimMessageId(rec.userId, m.senderId, m.clientMessageId, m.id))) {
+        throw new E2EError("invalid");
+      }
       out = { kind: "text", text: d.text, verified };
-      if (verified) await putText(rec, m.id, d.text);
+      if (verified) await putText(rec, ctx, d.text);
     }
   } catch (err) {
     out = { kind: "unavailable", reason: err instanceof E2EError ? err.code : "no-device" };
@@ -282,11 +288,18 @@ export async function decode(conversationId: string, m: MessageRef): Promise<voi
 }
 
 /** Records the text of a message this device just sent, so it shows at once. */
-export async function remember(messageId: string, text: string): Promise<void> {
+export async function remember(
+  conversationId: string,
+  messageId: string,
+  clientMessageId: string,
+  text: string,
+): Promise<void> {
   results.set(messageId, { kind: "text", text, verified: true });
   emit();
   const rec = await device().catch(() => null);
-  if (rec) await putText(rec, messageId, text).catch(() => {});
+  if (!rec) return;
+  await claimMessageId(rec.userId, rec.userId, clientMessageId, messageId).catch(() => {});
+  await putText(rec, { conversationId, senderId: rec.userId, clientMessageId, messageId }, text).catch(() => {});
 }
 
 /** Drops a deleted message's text from memory and from this browser. */

@@ -678,7 +678,7 @@ export function MessagingProvider({
       try {
         const res = await sendMessageAction(conversationId, clientMessageId, envelope);
         if (res.ok) {
-          await rememberDecrypted(res.message.id, trimmed);
+          await rememberDecrypted(conversationId, res.message.id, clientMessageId, trimmed);
           dispatch({
             type: "OPTIMISTIC_MESSAGE_CONFIRMED",
             conversationId,
@@ -735,7 +735,7 @@ export function MessagingProvider({
       try {
         const res = await sendMessageAction(conversationId, clientMessageId, envelope);
         if (res.ok) {
-          await rememberDecrypted(res.message.id, target.content);
+          await rememberDecrypted(conversationId, res.message.id, clientMessageId, target.content);
           dispatch({
             type: "OPTIMISTIC_MESSAGE_CONFIRMED",
             conversationId,

@@ -68,19 +68,35 @@ export async function wipeUser(userId: string): Promise<void> {
   await run("seen", "readwrite", (s) => s.delete(range));
 }
 
+/** Where a cached text came from; bound into its encryption so it can't be re-labelled. */
+export interface TextContext {
+  conversationId: string;
+  senderId: string;
+  clientMessageId: string;
+  messageId: string;
+}
+
+const textAad = (c: TextContext) =>
+  new TextEncoder().encode(JSON.stringify([c.conversationId, c.senderId, c.clientMessageId, c.messageId]));
+
 /** Decrypted texts are kept encrypted at rest so old messages stay readable after key rotation. */
-export async function putText(rec: DeviceRecord, messageId: string, text: string): Promise<void> {
+export async function putText(rec: DeviceRecord, c: TextContext, text: string): Promise<void> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, rec.cacheKey, new TextEncoder().encode(text));
-  const row: CachedText = { key: `${rec.userId}:${messageId}`, iv, ct };
+  const ct = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: textAad(c) },
+    rec.cacheKey,
+    new TextEncoder().encode(text),
+  );
+  const row: CachedText = { key: `${rec.userId}:${c.messageId}`, iv, ct };
   await run("texts", "readwrite", (s) => s.put(row));
 }
 
-export async function getText(rec: DeviceRecord, messageId: string): Promise<string | null> {
-  const row = await run<CachedText | undefined>("texts", "readonly", (s) => s.get(`${rec.userId}:${messageId}`));
+/** The cached text, or null if missing or stored under a different chat, sender or ID. */
+export async function getText(rec: DeviceRecord, c: TextContext): Promise<string | null> {
+  const row = await run<CachedText | undefined>("texts", "readonly", (s) => s.get(`${rec.userId}:${c.messageId}`));
   if (!row) return null;
   try {
-    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: row.iv }, rec.cacheKey, row.ct);
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: row.iv, additionalData: textAad(c) }, rec.cacheKey, row.ct);
     return new TextDecoder().decode(pt);
   } catch {
     return null;
@@ -98,23 +114,31 @@ export async function getPin(userId: string, peerId: string): Promise<string[] |
 export const setPin = (userId: string, peerId: string, identityKeys: string[]) =>
   run("pins", "readwrite", (s) => s.put({ key: `${userId}:${peerId}`, identityKeys: [...identityKeys].sort() }));
 
-/** The peer a chat was first seen with. A chat never changes its peer, so a different one is a key change. */
-export async function bindPeer(userId: string, conversationId: string, peerId: string): Promise<boolean> {
-  const key = `${userId}:conv:${conversationId}`;
-  const row = await run<{ key: string; peerId: string } | undefined>("seen", "readonly", (s) => s.get(key));
-  if (row) return row.peerId === peerId;
-  await run("seen", "readwrite", (s) => s.put({ key, peerId }));
-  return true;
+/** Stores `value` under `key` unless one is there; true if the stored value is `value`. One transaction, so no race. */
+async function claimOnce(key: string, value: string): Promise<boolean> {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const tx = d.transaction("seen", "readwrite");
+    const store = tx.objectStore("seen");
+    let same = true;
+    const get = store.get(key);
+    get.onsuccess = () => {
+      const row = get.result as { key: string; value: string } | undefined;
+      if (row) same = row.value === value;
+      else store.put({ key, value });
+    };
+    tx.oncomplete = () => resolve(same);
+    tx.onerror = () => reject(tx.error);
+  });
 }
+
+/** The peer a chat was first seen with. A chat never changes its peer, so a different one is a key change. */
+export const bindPeer = (userId: string, conversationId: string, peerId: string) =>
+  claimOnce(`${userId}:conv:${conversationId}`, peerId);
 
 /**
  * Records which message carries a sender's client message ID. False if another
  * message already did: the server replayed it.
  */
-export async function claimMessageId(userId: string, senderId: string, clientMessageId: string, messageId: string): Promise<boolean> {
-  const key = `${userId}:msg:${senderId}:${clientMessageId}`;
-  const row = await run<{ key: string; messageId: string } | undefined>("seen", "readonly", (s) => s.get(key));
-  if (row) return row.messageId === messageId;
-  await run("seen", "readwrite", (s) => s.put({ key, messageId }));
-  return true;
-}
+export const claimMessageId = (userId: string, senderId: string, clientMessageId: string, messageId: string) =>
+  claimOnce(`${userId}:msg:${senderId}:${clientMessageId}`, messageId);
