@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { DeleteAccount } from "@/components/app/DeleteAccount";
 import { ProfileForm } from "@/components/app/ProfileForm";
 import { getSession } from "@/lib/auth/server";
 
@@ -35,6 +36,7 @@ export default async function ProfilePage({
         </p>
       ) : null}
       <ProfileForm user={session.user} isSetup={needsSetup} />
+      {!needsSetup && session.user.username ? <DeleteAccount username={session.user.username} /> : null}
     </section>
   );
 }

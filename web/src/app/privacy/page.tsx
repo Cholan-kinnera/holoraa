@@ -12,8 +12,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 // TODO(owner): this summary follows docs/security/PRIVACY_AND_COMPLIANCE.md, which
-// has not been reviewed by counsel. Add the contact address, retention periods
-// and account deletion once they are decided.
+// has not been reviewed by counsel. Add the contact address once it is decided.
 export default function PrivacyPage() {
   return (
     <div className="lp">
@@ -45,6 +44,19 @@ export default function PrivacyPage() {
             Messages are not end-to-end encrypted. They are stored on our servers so they can reach you on every
             device.
           </li>
+        </ul>
+
+        <h2>Deleting things</h2>
+        <ul>
+          <li>
+            You can delete any message you sent, for both people. It is removed from our database, not hidden.
+          </li>
+          <li>
+            You can delete your account from your profile. That removes your profile, email address, sessions, and every
+            conversation you are part of, for both people.
+          </li>
+          <li>Delivery records that can contain message text are removed within an hour of delivery.</li>
+          <li>Database backups kept by our host may hold deleted data until they expire.</li>
         </ul>
 
         <h2>What we never do</h2>

@@ -74,6 +74,12 @@ export interface ConversationUpdatedPayload {
   } | null;
 }
 
+export interface MessageDeletedPayload {
+  conversationId: string;
+  messageId: string;
+  sequenceNum?: number;
+}
+
 export interface PresenceUpdatedPayload {
   userId: string;
   status: string;
@@ -96,6 +102,7 @@ export interface RealtimeEventMap {
   "message.created": MessageCreatedPayload;
   "message.delivered": MessageDeliveredPayload;
   "message.read": MessageReadPayload;
+  "message.deleted": MessageDeletedPayload;
   "conversation.read": ConversationReadPayload;
   "conversation.updated": ConversationUpdatedPayload;
   "presence.updated": PresenceUpdatedPayload;

@@ -1630,3 +1630,83 @@ func TestCrossDeviceReadSyncSliceE(t *testing.T) {
 		})
 	}
 }
+
+func TestDeleteMessageRemovesTextForEveryone(t *testing.T) {
+	pool := testdb.Pool(t)
+	svc := messaging.NewService(pool)
+	ctx := context.Background()
+
+	ana := createTestUser(t, pool, "ana_delmsg")
+	ben := createTestUser(t, pool, "ben_delmsg")
+	eve := createTestUser(t, pool, "eve_delmsg")
+	followUser(t, pool, ana, ben)
+	followUser(t, pool, ben, ana)
+
+	conv, _, err := svc.GetOrCreateDirectConversation(ctx, ana, "ben_delmsg")
+	if err != nil {
+		t.Fatalf("open chat: %v", err)
+	}
+	if conv.Status != "accepted" {
+		if _, err := svc.AcceptConversation(ctx, ben, conv.ID); err != nil {
+			t.Fatalf("accept: %v", err)
+		}
+	}
+	secret, err := svc.SendMessage(ctx, ana, conv.ID, messaging.NewUUID(), "secret text")
+	if err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	keep, err := svc.SendMessage(ctx, ben, conv.ID, messaging.NewUUID(), "reply")
+	if err != nil {
+		t.Fatalf("send reply: %v", err)
+	}
+
+	// Nobody but the sender can delete: not the peer, not a stranger.
+	for name, caller := range map[string]string{"peer": ben, "stranger": eve} {
+		if err := svc.DeleteMessage(ctx, caller, conv.ID, secret.ID); !errors.Is(err, messaging.ErrNotFound) {
+			t.Fatalf("%s delete: want ErrNotFound, got %v", name, err)
+		}
+	}
+	if err := svc.DeleteMessage(ctx, ana, conv.ID, secret.ID); err != nil {
+		t.Fatalf("sender delete: %v", err)
+	}
+	if err := svc.DeleteMessage(ctx, ana, conv.ID, secret.ID); !errors.Is(err, messaging.ErrNotFound) {
+		t.Fatalf("second delete: want ErrNotFound, got %v", err)
+	}
+
+	// The text is gone from every table, not only hidden.
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM messages WHERE content = 'secret text') +
+		(SELECT count(*) FROM outbox_events WHERE payload::text LIKE '%secret text%')`).Scan(&n); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if n != 0 {
+		t.Fatalf("deleted text still stored in %d rows", n)
+	}
+
+	// Both people are told, and the other message survives.
+	var targets []string
+	if err := pool.QueryRow(ctx, `SELECT target_user_ids::text[] FROM outbox_events
+		WHERE event_type = 'message.deleted' AND payload -> 'payload' ->> 'messageId' = $1`, secret.ID).Scan(&targets); err != nil {
+		t.Fatalf("deleted event: %v", err)
+	}
+	if len(targets) != 2 {
+		t.Fatalf("deleted event should reach both people, got %v", targets)
+	}
+	page, err := svc.ListMessages(ctx, ben, conv.ID, "", "", 50)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(page.Messages) != 1 || page.Messages[0].ID != keep.ID {
+		t.Fatalf("want only the reply left, got %+v", page.Messages)
+	}
+
+	// Deleting an account takes its chats with it, for both people, and the
+	// two-member trigger does not block the cascade.
+	if _, err := pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, ben); err != nil {
+		t.Fatalf("delete account with chats: %v", err)
+	}
+	if _, err := svc.GetConversation(ctx, ana, conv.ID); !errors.Is(err, messaging.ErrNotFound) {
+		t.Fatalf("chat should be gone after the peer deletes their account, got %v", err)
+	}
+}

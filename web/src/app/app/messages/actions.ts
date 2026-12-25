@@ -9,6 +9,7 @@ import {
   acceptMessageRequest,
   blockUser,
   declineMessageRequest,
+  deleteMessage,
   getConversation,
   getMessages,
   getMySettings,
@@ -306,6 +307,29 @@ export async function markMessageDeliveredAction(
   return markMessageDelivered(context.client, {
     origin: context.origin,
     cookieHeader,
+    csrfToken: session.csrfToken,
+    conversationId,
+    messageId,
+  });
+}
+
+/** 9a. Deletes one of the caller's own messages for everyone. */
+export async function deleteMessageAction(conversationId: string, messageId: string): Promise<FlowResult> {
+  const invalid = validateUuid(conversationId, "conversation ID") ?? validateUuid(messageId, "message ID");
+  if (invalid) {
+    return { ok: false, message: invalid };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  const session = await getSession();
+  if (session.state !== "signed-in") {
+    return { ok: false, message: "Your session has ended. Sign in again to continue.", expired: true };
+  }
+  return deleteMessage(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
     csrfToken: session.csrfToken,
     conversationId,
     messageId,

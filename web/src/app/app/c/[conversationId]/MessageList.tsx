@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo } from "react";
+import { Fragment, useMemo, useState } from "react";
 
 import type { MessageDeliveryStatus, UiMessage } from "@/lib/messaging/state";
 import { buildThread } from "@/lib/messaging/thread";
@@ -63,13 +63,33 @@ export function MessageList({
   messages,
   currentUserId,
   onRetry,
+  onDelete,
 }: {
   messages: UiMessage[];
   currentUserId: string | null;
   /** Resends a failed message by its client id. */
   onRetry?: (clientMessageId: string) => void;
+  /** Deletes one of my own sent messages for everyone. */
+  onDelete?: (messageId: string) => Promise<{ ok: boolean; error?: string }>;
 }) {
   const items = useMemo(() => buildThread(messages, currentUserId), [messages, currentUserId]);
+  // The message whose delete is being confirmed, and the last delete error.
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const confirmDelete = async (messageId: string) => {
+    if (!onDelete) return;
+    setDeleting(true);
+    const res = await onDelete(messageId);
+    setDeleting(false);
+    if (res.ok) {
+      setConfirming(null);
+      setDeleteError(null);
+    } else {
+      setDeleteError(res.error ?? "Couldn't delete this message.");
+    }
+  };
 
   return (
     <ol className="thread__list" aria-label="Messages">
@@ -87,11 +107,52 @@ export function MessageList({
           <li key={item.key} className={item.mine ? "msg-group msg-group--mine" : "msg-group"}>
             {item.messages.map((m) => (
               <Fragment key={m.clientMessageId}>
-                <p className={`msg msg--${m.deliveryStatus}`} title={formatFullTimestamp(m.createdAt)}>
-                  <span className="sr-only">{item.mine ? "You: " : ""}</span>
-                  {m.content}
-                  {m.deliveryStatus === "failed" && <span className="sr-only"> (not sent)</span>}
-                </p>
+                <div className="msg-row">
+                  <p className={`msg msg--${m.deliveryStatus}`} title={formatFullTimestamp(m.createdAt)}>
+                    <span className="sr-only">{item.mine ? "You: " : ""}</span>
+                    {m.content}
+                    {m.deliveryStatus === "failed" && <span className="sr-only"> (not sent)</span>}
+                  </p>
+                  {item.mine && onDelete && !m.isOptimistic && m.sequenceNum > 0 && confirming !== m.id && (
+                    <button
+                      type="button"
+                      className="msg-delete"
+                      aria-label="Delete message"
+                      title="Delete for everyone"
+                      onClick={() => {
+                        setConfirming(m.id);
+                        setDeleteError(null);
+                      }}
+                    >
+                      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+                        <path
+                          d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.3"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+                {confirming === m.id && (
+                  <div className="msg-confirm" role="group" aria-label="Delete this message for everyone?">
+                    <span>{deleteError ?? "Delete for everyone?"}</span>
+                    <button
+                      type="button"
+                      className="link-button link-button--danger"
+                      disabled={deleting}
+                      onClick={() => void confirmDelete(m.id)}
+                    >
+                      {deleting ? "Deleting…" : "Delete"}
+                    </button>
+                    <button type="button" className="link-button" disabled={deleting} onClick={() => setConfirming(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                )}
                 {m.deliveryStatus === "failed" && (
                   <p className="msg-failed" role="alert">
                     <span>{m.error || "Not sent."}</span>

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://holoraa.app/schemas/events/message.deleted.v1.json",
+  "title": "MessageDeletedEvent",
+  "description": "Sent to both participants when a sender deletes their message for everyone. The message row is removed from the server; clients drop it from view.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "type", "timestamp", "payload"],
+  "properties": {
+    "v": { "type": "integer", "const": 1 },
+    "id": { "type": "string", "format": "uuid" },
+    "type": { "type": "string", "const": "message.deleted" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["conversationId", "messageId", "sequenceNum"],
+      "properties": {
+        "conversationId": { "type": "string", "format": "uuid" },
+        "messageId": { "type": "string", "format": "uuid" },
+        "sequenceNum": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

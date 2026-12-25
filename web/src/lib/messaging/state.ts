@@ -3,6 +3,7 @@ import type {
   ConversationReadPayload,
   ConversationUpdatedPayload,
   MessageCreatedPayload,
+  MessageDeletedPayload,
   MessageDeliveredPayload,
   MessageReadPayload,
   RealtimeConnectionState,
@@ -315,6 +316,10 @@ export type MessagingAction =
   | {
       type: "REALTIME_MESSAGE_DELIVERED";
       payload: MessageDeliveredPayload;
+    }
+  | {
+      type: "MESSAGE_DELETED";
+      payload: MessageDeletedPayload;
     }
   | {
       type: "REALTIME_MESSAGE_READ";
@@ -760,6 +765,23 @@ export function messagingReducer(
         ...state,
         peerAcks,
         messages: { ...state.messages, [conversationId]: updated },
+      };
+    }
+
+    case "MESSAGE_DELETED": {
+      // Sent by the server to both people, and applied locally right after the
+      // sender's own delete succeeds. The list preview and unread count are
+      // refetched, since the deleted message may have been either.
+      const { conversationId, messageId } = action.payload;
+      const current = state.messages[conversationId];
+      const next = current?.filter((m) => m.id !== messageId);
+      return {
+        ...state,
+        conversationsStale: true,
+        messages:
+          current && next && next.length !== current.length
+            ? { ...state.messages, [conversationId]: next }
+            : state.messages,
       };
     }
 

@@ -52,6 +52,7 @@ export function ConversationView({
     retryMessage,
     acceptRequest,
     declineRequest,
+    deleteMessage,
     markAsRead,
     activeConversation,
     activeMessages,
@@ -232,7 +233,12 @@ export function ConversationView({
                   <span className="thread__top-note">This is the start of your conversation with {peerName}.</span>
                 ) : null}
               </div>
-              <MessageList messages={activeMessages} currentUserId={currentUserId} onRetry={retry} />
+              <MessageList
+                messages={activeMessages}
+                currentUserId={currentUserId}
+                onRetry={retry}
+                onDelete={(messageId) => deleteMessage(conversationId, messageId)}
+              />
             </>
           )}
         </div>

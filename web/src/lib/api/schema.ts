@@ -141,7 +141,15 @@ export interface paths {
         get: operations["getMyProfile"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete own account
+         * @description Permanently deletes the signed-in account: profile, email, sessions,
+         *     follows, blocks, settings, and every conversation and message the
+         *     account is part of (for both people). Every session ends. The caller
+         *     confirms by sending their username, or the phrase "delete my account"
+         *     if no username was ever set.
+         */
+        delete: operations["deleteMyAccount"];
         options?: never;
         head?: never;
         /**
@@ -424,6 +432,29 @@ export interface paths {
          */
         post: operations["markConversationDelivered"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/conversations/{id}/messages/{messageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete own message for everyone
+         * @description Permanently removes one of the caller's own messages from the server,
+         *     for both people. Both participants receive a message.deleted event.
+         *     A message that is not the caller's, or is not in this conversation,
+         *     returns 404.
+         */
+        delete: operations["deleteMessage"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1061,6 +1092,35 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    deleteMyAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    confirmUsername: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The account was deleted and the session cookie cleared. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            415: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     updateMyProfile: {
         parameters: {
             query?: never;
@@ -1578,6 +1638,32 @@ export interface operations {
         };
         responses: {
             /** @description Delivery watermark updated. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                messageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The message was deleted. */
             204: {
                 headers: {
                     [name: string]: unknown;

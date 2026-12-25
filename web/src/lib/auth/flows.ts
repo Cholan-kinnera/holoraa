@@ -167,6 +167,36 @@ export async function signOut(
   });
 }
 
+/**
+ * Permanently deletes the signed-in account. The server checks that
+ * `confirmUsername` is the account's username before deleting anything.
+ */
+export async function deleteAccount(
+  client: ApiClient,
+  input: { origin: string; cookieHeader: string | null; confirmUsername: string },
+): Promise<FlowResult<{ cookies: AppliedCookie[] }>> {
+  return attempt(async (): Promise<FlowResult<{ cookies: AppliedCookie[] }>> => {
+    const session = await loadSession(client, input.cookieHeader);
+    if (session.state !== "signed-in") {
+      return { ok: false, message: MESSAGES.profile.expired, expired: true };
+    }
+    const { response } = await client.DELETE("/v1/me", {
+      headers: requestHeaders(input.origin, input.cookieHeader, session.csrfToken),
+      body: { confirmUsername: input.confirmUsername },
+    });
+    if (response.status === 204) {
+      return { ok: true, cookies: setCookiesOf(response) };
+    }
+    if (response.status === 400) {
+      return { ok: false, message: "That doesn't match your username." };
+    }
+    if (response.status === 401) {
+      return { ok: false, message: MESSAGES.profile.expired, expired: true };
+    }
+    return { ok: false, message: messageFor(response.status, MESSAGES.profile) };
+  });
+}
+
 export async function saveProfile(
   client: ApiClient,
   input: { origin: string; cookieHeader: string | null; values: ProfileValues },

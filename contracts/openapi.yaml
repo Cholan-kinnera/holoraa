@@ -226,6 +226,43 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteMyAccount
+      summary: Delete own account
+      description: |
+        Permanently deletes the signed-in account: profile, email, sessions,
+        follows, blocks, settings, and every conversation and message the
+        account is part of (for both people). Every session ends. The caller
+        confirms by sending their username, or the phrase "delete my account"
+        if no username was ever set.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmUsername]
+              properties:
+                confirmUsername:
+                  type: string
+                  maxLength: 64
+      responses:
+        "204":
+          description: The account was deleted and the session cookie cleared.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/me/settings:
     get:
       operationId: getMySettings
@@ -778,6 +815,44 @@ paths:
       responses:
         "204":
           description: Delivery watermark updated.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/conversations/{id}/messages/{messageId}:
+    delete:
+      operationId: deleteMessage
+      summary: Delete own message for everyone
+      description: |
+        Permanently removes one of the caller's own messages from the server,
+        for both people. Both participants receive a message.deleted event.
+        A message that is not the caller's, or is not in this conversation,
+        returns 404.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: The message was deleted.
         "400":
           $ref: "#/components/responses/Problem"
         "401":

@@ -338,6 +338,50 @@ func (d Deps) logout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type deleteMeBody struct {
+	ConfirmUsername string `json:"confirmUsername"`
+}
+
+// deleteMe permanently deletes the caller's account, then ends every session
+// and live socket the account had.
+func (d Deps) deleteMe(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	var body deleteMeBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		d.writeDecodeProblem(w, r, err)
+		return
+	}
+	if len(body.ConfirmUsername) > 64 {
+		d.writeProblem(w, r, http.StatusBadRequest, "Type your username to confirm.")
+		return
+	}
+	sessionIDs, err := d.Auth.DeleteAccount(r.Context(), sess.UserID, body.ConfirmUsername)
+	switch {
+	case errors.Is(err, auth.ErrConfirmMismatch):
+		d.writeProblem(w, r, http.StatusBadRequest, "Type your username to confirm.")
+		return
+	case errors.Is(err, auth.ErrUnauthenticated):
+		d.clearSessionCookie(w)
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	case err != nil:
+		d.Log.ErrorContext(r.Context(), "delete account", "error", err.Error())
+		d.writeProblem(w, r, http.StatusInternalServerError, "An internal error occurred.")
+		return
+	}
+	if d.Hub != nil {
+		for _, id := range sessionIDs {
+			d.Hub.CloseSession(id, realtime.StatusSessionEnded, "account deleted")
+		}
+	}
+	d.clearSessionCookie(w)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // authProblem maps a service error to one generic response. Unknown errors are
 // logged without their text reaching the client.
 func (d Deps) authProblem(w http.ResponseWriter, r *http.Request, err error, op string) {
