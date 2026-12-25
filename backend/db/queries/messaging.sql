@@ -100,12 +100,13 @@ SELECT
     COALESCE(lm.id::text, '')::text AS last_message_id,
     COALESCE(lm.sender_id::text, '')::text AS last_message_sender_id,
     COALESCE(lm.content, '')::text AS last_message_content,
+    COALESCE(lm.client_message_id::text, '')::text AS last_message_client_id,
     lm.created_at AS last_message_created_at
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = @user_id::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = @user_id::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, content, created_at
+    SELECT id, sender_id, client_message_id, content, created_at
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC
@@ -140,12 +141,13 @@ SELECT
     COALESCE(lm.id::text, '')::text AS last_message_id,
     COALESCE(lm.sender_id::text, '')::text AS last_message_sender_id,
     COALESCE(lm.content, '')::text AS last_message_content,
+    COALESCE(lm.client_message_id::text, '')::text AS last_message_client_id,
     lm.created_at AS last_message_created_at
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = @user_id::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = @user_id::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, content, created_at
+    SELECT id, sender_id, client_message_id, content, created_at
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC

@@ -1331,12 +1331,15 @@ components:
     MessageSnippet:
       type: object
       additionalProperties: false
-      required: [id, senderId, content, createdAt]
+      required: [id, senderId, clientMessageId, content, createdAt]
       properties:
         id:
           type: string
           format: uuid
         senderId:
+          type: string
+          format: uuid
+        clientMessageId:
           type: string
           format: uuid
         content:

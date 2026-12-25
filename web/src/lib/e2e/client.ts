@@ -55,6 +55,13 @@ export class NoPeerDevicesError extends Error {
   }
 }
 
+/** The peer has a device this browser hasn't accepted yet. Sending waits for the user to check. */
+export class KeyChangedError extends Error {
+  constructor() {
+    super("peer keys changed");
+  }
+}
+
 export type Decoded =
   | { kind: "text"; text: string; verified: boolean }
   | { kind: "legacy"; text: string }
@@ -71,6 +78,8 @@ const results = new Map<string, Decoded>();
 const pending = new Set<string>();
 const devicesByConv = new Map<string, { at: number; devices: PublicDevice[] }>();
 const listeners = new Set<() => void>();
+// clientMessageId per sender, to spot a server replaying one message under a new ID.
+const seenIds = new Map<string, string>();
 
 const emit = () => listeners.forEach((l) => l());
 export function subscribe(listener: () => void): () => void {
@@ -148,14 +157,36 @@ export async function conversationDevices(conversationId: string, fresh = false)
   return devices;
 }
 
-/** Encrypts `text` for every device of both people. Throws NoPeerDevicesError if the peer has none. */
-export async function encryptForConversation(conversationId: string, text: string): Promise<string> {
+const peerKeysOf = (devices: PublicDevice[], peerId: string) =>
+  devices.filter((d) => d.userId === peerId).map((d) => d.identityKey);
+
+const allPinned = (keys: string[], pin: string[]) => keys.every((k) => pin.some((p) => sameKey(p, k)));
+
+/**
+ * Encrypts `text` for my devices and the peer's, and nobody else's. The first
+ * time, the peer's keys are pinned; after that a key change stops the send
+ * until the user checks the safety number (KeyChangedError).
+ */
+export async function encryptForConversation(
+  conversationId: string,
+  peerId: string,
+  clientMessageId: string,
+  text: string,
+): Promise<string> {
   const rec = await device();
-  let devices = await conversationDevices(conversationId);
-  if (!devices.some((d) => d.userId !== rec.userId)) {
-    devices = await conversationDevices(conversationId, true);
+  const load = async (fresh: boolean) =>
+    (await conversationDevices(conversationId, fresh)).filter((d) => d.userId === rec.userId || d.userId === peerId);
+  let devices = await load(false);
+  if (peerKeysOf(devices, peerId).length === 0) devices = await load(true);
+  const theirs = peerKeysOf(devices, peerId);
+  if (theirs.length === 0) throw new NoPeerDevicesError();
+  const pin = await getPin(rec.userId, peerId);
+  if (pin === null) {
+    await setPin(rec.userId, peerId, theirs);
+  } else if (!allPinned(theirs, pin)) {
+    keyChange.forEach((l) => l(conversationId));
+    throw new KeyChangedError();
   }
-  if (!devices.some((d) => d.userId !== rec.userId)) throw new NoPeerDevicesError();
   const recipients = devices.some((d) => d.id === rec.deviceId)
     ? devices
     : [
@@ -169,14 +200,21 @@ export async function encryptForConversation(conversationId: string, text: strin
           encKeySig: toB64u(rec.encKeys[0]!.sig),
         },
       ];
-  return encryptMessage({ text, conversationId, me: rec, recipients });
+  return encryptMessage({ text, conversationId, messageId: clientMessageId, me: rec, recipients });
+}
+
+const keyChange = new Set<(conversationId: string) => void>();
+/** Called when a send stopped because the peer's keys changed. */
+export function onKeyChange(listener: (conversationId: string) => void): () => void {
+  keyChange.add(listener);
+  return () => keyChange.delete(listener);
 }
 
 export interface MessageRef {
   id: string;
   senderId: string;
   content: string;
-  clientMessageId?: string;
+  clientMessageId: string;
   isOptimistic?: boolean;
 }
 
@@ -200,13 +238,17 @@ export function peek(m: MessageRef): Decoded | null {
   return null;
 }
 
+/**
+ * Whether the sending device belongs to the sender. Once a peer's keys are
+ * pinned, only the pin counts; the server's list is trusted on first use only.
+ */
 async function senderKnown(conversationId: string, rec: DeviceRecord, senderId: string, identityKey: string) {
-  const listed = (await conversationDevices(conversationId).catch(() => [])).some(
+  const pinned = senderId === rec.userId ? null : await getPin(rec.userId, senderId);
+  if (pinned !== null) return pinned.some((k) => sameKey(k, identityKey));
+  // ponytail: own devices are trusted from the server list; see ADR 0011 for approving new own devices.
+  return (await conversationDevices(conversationId).catch(() => [])).some(
     (d) => d.userId === senderId && sameKey(d.identityKey, identityKey),
   );
-  if (listed) return true;
-  const pinned = senderId === rec.userId ? null : await getPin(rec.userId, senderId);
-  return Boolean(pinned?.some((k) => sameKey(k, identityKey)));
 }
 
 /** Decrypts in the background and notifies subscribers. Safe to call repeatedly. */
@@ -217,11 +259,15 @@ export async function decode(conversationId: string, m: MessageRef): Promise<voi
   let out: Decoded;
   try {
     const rec = await device();
+    const idKey = `${m.senderId}:${m.clientMessageId}`;
+    const prior = seenIds.get(idKey);
+    if (prior !== undefined && prior !== m.id) throw new E2EError("invalid");
+    seenIds.set(idKey, m.id);
     const cached = await getText(rec, m.id);
     if (cached !== null) {
       out = { kind: "text", text: cached, verified: true };
     } else {
-      const d = await decryptMessage(m.content, conversationId, rec);
+      const d = await decryptMessage(m.content, conversationId, m.clientMessageId, rec);
       const verified = await senderKnown(conversationId, rec, m.senderId, d.senderIdentityKey);
       out = { kind: "text", text: d.text, verified };
       if (verified) await putText(rec, m.id, d.text);
@@ -251,6 +297,8 @@ export async function forget(messageId: string): Promise<void> {
 
 export interface PeerKeys {
   safetyNumber: string;
+  /** The peer's identity keys behind this number; accept exactly these. */
+  theirKeys: string[];
   /** True when the peer has a device this browser has not seen before. */
   changed: boolean;
   peerDeviceCount: number;
@@ -260,23 +308,18 @@ export interface PeerKeys {
 export async function peerKeys(conversationId: string, peerId: string): Promise<PeerKeys> {
   const rec = await device();
   const devices = await conversationDevices(conversationId, true);
-  const mine = devices.filter((d) => d.userId === rec.userId).map((d) => d.identityKey);
-  const theirs = devices.filter((d) => d.userId === peerId).map((d) => d.identityKey);
+  const mine = peerKeysOf(devices, rec.userId);
+  const theirs = peerKeysOf(devices, peerId);
   const pinned = await getPin(rec.userId, peerId);
   if (pinned === null && theirs.length > 0) await setPin(rec.userId, peerId, theirs);
-  const changed = pinned !== null && theirs.some((k) => !pinned.some((p) => sameKey(p, k)));
-  return { safetyNumber: await safetyNumber(mine, theirs), changed, peerDeviceCount: theirs.length };
+  const changed = pinned !== null && !allPinned(theirs, pinned);
+  return { safetyNumber: await safetyNumber(mine, theirs), theirKeys: theirs, changed, peerDeviceCount: theirs.length };
 }
 
-/** Accepts the peer's current devices after a change notice. */
-export async function acceptPeerKeys(conversationId: string, peerId: string): Promise<void> {
+/** Accepts the peer keys the user just compared, and only those. */
+export async function acceptPeerKeys(peerId: string, theirKeys: string[]): Promise<void> {
   const rec = await device();
-  const devices = await conversationDevices(conversationId, true);
-  await setPin(
-    rec.userId,
-    peerId,
-    devices.filter((d) => d.userId === peerId).map((d) => d.identityKey),
-  );
+  await setPin(rec.userId, peerId, theirKeys);
 }
 
 /**
@@ -293,5 +336,6 @@ export async function wipeDevice(userId: string, unregister: boolean): Promise<v
   }
   results.clear();
   devicesByConv.clear();
+  seenIds.clear();
   emit();
 }

@@ -262,7 +262,7 @@ describe("messagingReducer: message status (P0.2 slice A)", () => {
   });
 
   it("leaves a newer sidebar preview alone when an older send confirms", () => {
-    const newer = { id: "newer", senderId: BOB, content: "later", createdAt: "2026-11-25T11:00:00Z" };
+    const newer = { id: "newer", senderId: BOB, clientMessageId: "c1000000-0000-4000-8000-000000000009", content: "later", createdAt: "2026-11-25T11:00:00Z" };
     const optimistic: UiMessage = {
       ...toUiMessage(serverMessage({ id: `opt-${CLIENT}`, sequenceNum: 0 }), ME, "sending"),
       isOptimistic: true,

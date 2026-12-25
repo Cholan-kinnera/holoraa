@@ -73,10 +73,12 @@ type PeerProfile struct {
 
 // MessageSnippet contains summary details of a conversation's latest message.
 type MessageSnippet struct {
-	ID        string    `json:"id"`
-	SenderID  string    `json:"senderId"`
-	Content   string    `json:"content"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID       string `json:"id"`
+	SenderID string `json:"senderId"`
+	// ClientMessageID is bound into the encrypted envelope (ADR 0011).
+	ClientMessageID string    `json:"clientMessageId"`
+	Content         string    `json:"content"`
+	CreatedAt       time.Time `json:"createdAt"`
 }
 
 // Conversation represents a 1:1 direct conversation between two users.
@@ -406,7 +408,7 @@ func (s *Service) ListConversations(ctx context.Context, callerID string) ([]Con
 		var snippet *MessageSnippet
 		if r.LastMessageID != "" {
 			snippet = &MessageSnippet{
-				ID: r.LastMessageID, SenderID: r.LastMessageSenderID,
+				ID: r.LastMessageID, SenderID: r.LastMessageSenderID, ClientMessageID: r.LastMessageClientID,
 				Content: r.LastMessageContent, CreatedAt: tsToTime(r.LastMessageCreatedAt),
 			}
 		}
@@ -1417,7 +1419,7 @@ func (s *Service) insertConvUpdatedEvent(
 	var snippet *MessageSnippet
 	if full.LastMessageID != "" {
 		snippet = &MessageSnippet{
-			ID: full.LastMessageID, SenderID: full.LastMessageSenderID,
+			ID: full.LastMessageID, SenderID: full.LastMessageSenderID, ClientMessageID: full.LastMessageClientID,
 			Content: full.LastMessageContent, CreatedAt: tsToTime(full.LastMessageCreatedAt),
 		}
 	}
@@ -1445,7 +1447,7 @@ func convFromRow(r dbstore.GetConversationForUserRow) Conversation {
 	var snippet *MessageSnippet
 	if r.LastMessageID != "" {
 		snippet = &MessageSnippet{
-			ID: r.LastMessageID, SenderID: r.LastMessageSenderID,
+			ID: r.LastMessageID, SenderID: r.LastMessageSenderID, ClientMessageID: r.LastMessageClientID,
 			Content: r.LastMessageContent, CreatedAt: tsToTime(r.LastMessageCreatedAt),
 		}
 	}

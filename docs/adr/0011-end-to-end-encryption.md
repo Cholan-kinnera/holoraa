@@ -37,8 +37,10 @@ Owner choices (2026-12-25):
 
 1. The sender pads the UTF-8 text to a multiple of 256 bytes, which hides the exact
    length, and encrypts it once with a random 256-bit key under AES-256-GCM. The
-   additional data binds the conversation ID and the sender's device.
-2. For every device of both people (the sender's other devices included), the
+   additional data binds the conversation ID, the message's client ID and the
+   sender's device, so the server cannot replay a message under another ID.
+2. For every device of both people (the sender's other devices included, and no
+   device of anyone else, whatever the server lists), the
    content key is sealed with **HPKE mode_auth**: DHKEM(X25519, HKDF-SHA256),
    HKDF-SHA256, AES-128-GCM. Auth mode binds the sender's device key, so the
    server cannot forge a message from someone else.
@@ -52,9 +54,15 @@ The HPKE implementation is checked against the RFC 9180 test vector A.1.3.
 
 Each device's identity key is signed into its key bundle. The **safety number**
 for a chat is a SHA-256 digest of both people's sorted identity keys, shown as 60
-digits. Two people compare it in person or over another channel. The browser pins
-the device keys it has seen for each person, and a chat shows a notice when they
-change.
+digits. Two people compare it in person or over another channel.
+
+The browser pins the other person's identity keys the first time it sees them
+(trust on first use). After that:
+
+- Sending stops if the other person has a key outside the pin. The chat opens the
+  safety number, and sending resumes once the user accepts exactly the keys
+  behind the number they saw.
+- A received message is marked verified only if its sending key is in the pin.
 
 ## What this does not protect
 
@@ -68,6 +76,14 @@ change.
   ratchet). A device key stolen today can decrypt messages from the last 30 days
   that were captured from the server.
 - **History on new devices.** By choice 1, there is none.
+- **A device added to your own account by the server.** Your own devices come
+  from the server's list, so a malicious server could add one and receive copies
+  of what you send. `TODO(owner)`: approve new own devices from an existing one,
+  and list your devices with a remove button.
+- **Forged "Sent before encryption" messages.** The server refuses plain text
+  now, but a malicious server could still show plain text labelled as an old
+  message. The label is the only defence. `TODO(owner)`: refuse plain text dated
+  after the rollout once old messages have aged out.
 - **Quantum computers.** X25519 is not post-quantum. Ciphertext recorded today
   could be decrypted by a future large quantum computer ("harvest now, decrypt
   later"). Upgrade path: a hybrid X25519 + ML-KEM key encapsulation once browsers

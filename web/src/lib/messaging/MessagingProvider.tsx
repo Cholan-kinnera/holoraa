@@ -12,6 +12,7 @@ import React, {
 } from "react";
 
 import {
+  KeyChangedError,
   NoPeerDevicesError,
   encryptForConversation,
   forget as forgetDecrypted,
@@ -622,14 +623,18 @@ export function MessagingProvider({
   const encryptOrFail = useCallback(
     async (conversationId: string, clientMessageId: string, text: string): Promise<string | null> => {
       try {
-        return await encryptForConversation(conversationId, text);
+        const peer = stateRef.current.conversations.find((c) => c.id === conversationId)?.peer;
+        if (!peer) throw new Error("unknown conversation");
+        return await encryptForConversation(conversationId, peer.id, clientMessageId, text);
       } catch (err) {
         const peer = stateRef.current.conversations.find((c) => c.id === conversationId)?.peer;
         const name = peer?.displayName?.trim() || (peer ? `@${peer.username}` : "This person");
         const error =
           err instanceof NoPeerDevicesError
             ? `${name} hasn't opened Holoraa since encryption arrived, so they can't receive messages yet.`
-            : "Couldn't encrypt this message. Check your connection and try again.";
+            : err instanceof KeyChangedError
+              ? `${name}'s devices changed. Check the safety number under the lock, then retry.`
+              : "Couldn't encrypt this message. Check your connection and try again.";
         dispatch({ type: "OPTIMISTIC_MESSAGE_FAILED", conversationId, clientMessageId, error });
         return null;
       }

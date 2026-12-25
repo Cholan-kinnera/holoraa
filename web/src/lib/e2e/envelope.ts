@@ -99,8 +99,10 @@ function unpad(padded: Uint8Array): Uint8Array {
   return padded.slice(4, 4 + n);
 }
 
-const contentAad = (conversationId: string, senderDeviceId: string, ek: Uint8Array) =>
-  concat(utf8(MSG_AAD + conversationId + "/" + senderDeviceId + "/"), ek);
+// Binds the ciphertext to its chat, sender device and client message ID, so the
+// server can't replay it as another message (the ID is unique per sender and chat).
+const contentAad = (conversationId: string, messageId: string, senderDeviceId: string, ek: Uint8Array) =>
+  concat(utf8(MSG_AAD + conversationId + "/" + messageId + "/" + senderDeviceId + "/"), ek);
 
 /**
  * Encrypts `text` for every recipient device. Pass only devices that passed
@@ -109,6 +111,8 @@ const contentAad = (conversationId: string, senderDeviceId: string, ek: Uint8Arr
 export async function encryptMessage(input: {
   text: string;
   conversationId: string;
+  /** The message's clientMessageId. */
+  messageId: string;
   me: LocalDevice;
   recipients: PublicDevice[];
 }): Promise<string> {
@@ -118,7 +122,7 @@ export async function encryptMessage(input: {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ck = await subtle.importKey("raw", contentKey, { name: "AES-GCM" }, false, ["encrypt"]);
   const ct = await subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: contentAad(input.conversationId, input.me.deviceId, mine.pub) },
+    { name: "AES-GCM", iv, additionalData: contentAad(input.conversationId, input.messageId, input.me.deviceId, mine.pub) },
     ck,
     pad(utf8(input.text)),
   );
@@ -170,7 +174,12 @@ export interface Decrypted {
 }
 
 /** Decrypts an envelope addressed to this device. Throws E2EError otherwise. */
-export async function decryptMessage(envelope: string, conversationId: string, me: LocalDevice): Promise<Decrypted> {
+export async function decryptMessage(
+  envelope: string,
+  conversationId: string,
+  messageId: string,
+  me: LocalDevice,
+): Promise<Decrypted> {
   const { header, ct } = parse(envelope);
   const entry = header.k.find((k) => k[0] === me.deviceId);
   if (!entry) throw new E2EError("not-for-device");
@@ -190,7 +199,7 @@ export async function decryptMessage(envelope: string, conversationId: string, m
     });
     const ck = await subtle.importKey("raw", contentKey as Uint8Array<ArrayBuffer>, { name: "AES-GCM" }, false, ["decrypt"]);
     const padded = await subtle.decrypt(
-      { name: "AES-GCM", iv: fromB64u(header.iv), additionalData: contentAad(conversationId, header.d, ek) },
+      { name: "AES-GCM", iv: fromB64u(header.iv), additionalData: contentAad(conversationId, messageId, header.d, ek) },
       ck,
       ct,
     );

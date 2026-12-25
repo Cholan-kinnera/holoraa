@@ -721,6 +721,8 @@ export interface components {
             id: string;
             /** Format: uuid */
             senderId: string;
+            /** Format: uuid */
+            clientMessageId: string;
             content: string;
             /** Format: date-time */
             createdAt: string;

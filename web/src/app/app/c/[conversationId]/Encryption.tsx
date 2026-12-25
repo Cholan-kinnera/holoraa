@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 
-import { acceptPeerKeys, peerKeys, type PeerKeys } from "@/lib/e2e/client";
+import { acceptPeerKeys, onKeyChange, peerKeys, type PeerKeys } from "@/lib/e2e/client";
 
 /**
  * The lock in the chat header. Opens the safety number for this chat, and
@@ -21,6 +21,13 @@ export function Encryption({
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   const panelId = useId();
+  const [recheck, setRecheck] = useState(0);
+
+  // A send stopped because the keys changed: look again and open the panel.
+  useEffect(
+    () => onKeyChange((id) => id === conversationId && setRecheck((n) => n + 1)),
+    [conversationId],
+  );
 
   useEffect(() => {
     let live = true;
@@ -34,10 +41,10 @@ export function Encryption({
     return () => {
       live = false;
     };
-  }, [conversationId, peerId]);
+  }, [conversationId, peerId, recheck]);
 
   const acknowledge = async () => {
-    await acceptPeerKeys(conversationId, peerId).catch(() => {});
+    if (keys) await acceptPeerKeys(peerId, keys.theirKeys).catch(() => {});
     setKeys((k) => (k ? { ...k, changed: false } : k));
     setOpen(false);
   };
