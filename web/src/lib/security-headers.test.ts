@@ -19,7 +19,25 @@ describe("securityHeaders", () => {
 
   it("always sets the other defensive headers", () => {
     for (const production of [true, false]) {
-      expect(names(production)).toEqual(expect.arrayContaining(["X-Content-Type-Options", "Referrer-Policy", "X-Frame-Options"]));
+      expect(names(production)).toEqual(
+        expect.arrayContaining([
+          "X-Content-Type-Options",
+          "Referrer-Policy",
+          "X-Frame-Options",
+          "Permissions-Policy",
+          "Cross-Origin-Opener-Policy",
+          "Cross-Origin-Resource-Policy",
+        ]),
+      );
     }
+  });
+
+  it("denies device and tracking features, and isolates the origin", () => {
+    const byName = Object.fromEntries(securityHeaders(true).map((h) => [h.key, h.value]));
+    for (const feature of ["camera=()", "microphone=()", "geolocation=()", "browsing-topics=()"]) {
+      expect(byName["Permissions-Policy"]).toContain(feature);
+    }
+    expect(byName["Cross-Origin-Opener-Policy"]).toBe("same-origin");
+    expect(byName["Cross-Origin-Resource-Policy"]).toBe("same-origin");
   });
 });
