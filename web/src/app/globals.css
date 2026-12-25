@@ -4697,6 +4697,18 @@ html:has(.thread) body {
   }
 }
 
+.lp-hero {
+  position: relative;
+}
+
+.lp-hero__end {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 100vh;
+  pointer-events: none;
+}
+
 /* Phone */
 .ph-stage {
   position: relative;

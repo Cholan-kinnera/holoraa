@@ -148,7 +148,7 @@ export function PhoneDemo() {
   }, []);
 
   return (
-    <div className="ph-stage" ref={stageRef} id="demo">
+    <div className="ph-stage" ref={stageRef}>
       <div className="ph-scene">
         <div className="ph-frame" aria-hidden="true" />
         <div className="ph-header">

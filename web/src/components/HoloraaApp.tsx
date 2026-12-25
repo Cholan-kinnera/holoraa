@@ -70,6 +70,8 @@ export function HoloraaApp() {
             </div>
             <PhoneDemo />
           </div>
+          {/* #demo lands where the phone has finished assembling: the last viewport of the hero. */}
+          <span id="demo" className="lp-hero__end" aria-hidden="true" />
         </section>
 
         <section className="strip" aria-labelledby="strip-title">
