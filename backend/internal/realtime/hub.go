@@ -1554,7 +1554,8 @@ func (h *Hub) mapServiceErrorFrame(c *Client, err error, clientMessageID string)
 		h.sendErrorFrame(c, "BAD_REQUEST", ve.Error(), clientMessageID)
 		return "bad_request"
 	case errors.Is(err, messaging.ErrBlocked):
-		h.sendErrorFrame(c, "BLOCKED", "You cannot message this user.", clientMessageID)
+		// Same code and text as any other refusal: a blocked sender must not learn they were blocked.
+		h.sendErrorFrame(c, "FORBIDDEN", "This action is not available.", clientMessageID)
 		return "blocked"
 	case errors.Is(err, messaging.ErrForbidden),
 		errors.Is(err, messaging.ErrPendingLimit),

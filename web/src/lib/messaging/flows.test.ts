@@ -187,7 +187,7 @@ describe("getOrCreateDirectConversation flow", () => {
     expect(res).toEqual({ ok: true, conversation: SAMPLE_CONVERSATION, created: true });
   });
 
-  it("surfaces 403 problem detail", async () => {
+  it("shows one fixed message on 403 so a block is never revealed", async () => {
     const client = fakeClient({
       "POST /v1/conversations/direct": {
         status: 403,
@@ -200,7 +200,7 @@ describe("getOrCreateDirectConversation flow", () => {
       csrfToken: "token-123",
       targetUsername: "bob",
     });
-    expect(res).toEqual({ ok: false, message: "You cannot message this user." });
+    expect(res).toEqual({ ok: false, message: "You can't message this person right now." });
   });
 
   it("handles 404 user not found", async () => {

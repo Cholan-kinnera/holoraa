@@ -122,7 +122,8 @@ export async function getOrCreateDirectConversation(
       return { ok: false, message: MESSAGES.sessionExpired, expired: true };
     }
     if (response.status === 403) {
-      return { ok: false, message: extractErrorDetail(error, MESSAGES.refused) };
+      // Fixed text on purpose: whether it is a block or a declined request is never revealed.
+      return { ok: false, message: "You can't message this person right now." };
     }
     if (response.status === 404) {
       return { ok: false, message: extractErrorDetail(error, "User not found.") };
