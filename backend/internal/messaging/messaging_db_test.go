@@ -263,6 +263,59 @@ func TestBlockingLifecycle(t *testing.T) {
 	}
 }
 
+func TestBlockDeclinesTheirPendingRequestAndStopsAccept(t *testing.T) {
+	pool := testdb.Pool(t)
+	svc := messaging.NewService(pool)
+	ctx := context.Background()
+
+	ana := createTestUser(t, pool, "ana_blockreq")
+	ben := createTestUser(t, pool, "ben_blockreq")
+	cara := createTestUser(t, pool, "cara_blockreq")
+
+	// Ben sends Ana a request; Ana blocks Ben: the request is declined, so it
+	// leaves her list and cannot be accepted.
+	conv, _, err := svc.GetOrCreateDirectConversation(ctx, ben, "ana_blockreq")
+	if err != nil {
+		t.Fatalf("ben opens chat: %v", err)
+	}
+	if conv.Status != "pending" {
+		t.Fatalf("expected a pending request, got %q", conv.Status)
+	}
+	if err := svc.BlockUser(ctx, ana, "ben_blockreq"); err != nil {
+		t.Fatalf("ana blocks ben: %v", err)
+	}
+	got, err := svc.GetConversation(ctx, ana, conv.ID)
+	if err != nil {
+		t.Fatalf("get conv: %v", err)
+	}
+	if got.Status != "declined" {
+		t.Fatalf("expected the blocked request to be declined, got %q", got.Status)
+	}
+	if _, err := svc.AcceptConversation(ctx, ana, conv.ID); err == nil {
+		t.Fatal("accepting a blocked person's request must fail")
+	}
+
+	// Ana sends Cara a request, then Cara is blocked by Ana: Ana's own outgoing
+	// request is left alone, but Cara can no longer accept it.
+	out, _, err := svc.GetOrCreateDirectConversation(ctx, ana, "cara_blockreq")
+	if err != nil {
+		t.Fatalf("ana opens chat: %v", err)
+	}
+	if err := svc.BlockUser(ctx, ana, "cara_blockreq"); err != nil {
+		t.Fatalf("ana blocks cara: %v", err)
+	}
+	got, err = svc.GetConversation(ctx, cara, out.ID)
+	if err != nil {
+		t.Fatalf("get conv: %v", err)
+	}
+	if got.Status != "pending" {
+		t.Fatalf("the blocker's own request should stay pending, got %q", got.Status)
+	}
+	if _, err := svc.AcceptConversation(ctx, cara, out.ID); !errors.Is(err, messaging.ErrBlocked) {
+		t.Fatalf("expected ErrBlocked on accept, got %v", err)
+	}
+}
+
 func TestMessageOrderingAndIdempotency(t *testing.T) {
 	pool := testdb.Pool(t)
 	svc := messaging.NewService(pool)

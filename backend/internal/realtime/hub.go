@@ -1547,6 +1547,11 @@ func (h *Hub) emitTyping(convID, senderID, peerID, eventType string) {
 }
 
 // mapServiceErrorFrame sends the matching error frame and returns a fixed reason category.
+// RefusedMessage is the one text every refused messaging action gets, so the
+// reason (blocked, declined, pending, not a member) cannot be told apart.
+// The reason is kept only in the server-side return value used for logs.
+const RefusedMessage = "This action is not available."
+
 func (h *Hub) mapServiceErrorFrame(c *Client, err error, clientMessageID string) string {
 	var ve *messaging.ValidationError
 	switch {
@@ -1554,14 +1559,15 @@ func (h *Hub) mapServiceErrorFrame(c *Client, err error, clientMessageID string)
 		h.sendErrorFrame(c, "BAD_REQUEST", ve.Error(), clientMessageID)
 		return "bad_request"
 	case errors.Is(err, messaging.ErrBlocked):
-		h.sendErrorFrame(c, "BLOCKED", "You cannot message this user.", clientMessageID)
+		// Same code and text as any other refusal: a blocked sender must not learn they were blocked.
+		h.sendErrorFrame(c, "FORBIDDEN", RefusedMessage, clientMessageID)
 		return "blocked"
 	case errors.Is(err, messaging.ErrForbidden),
 		errors.Is(err, messaging.ErrPendingLimit),
 		errors.Is(err, messaging.ErrPendingRecipient),
 		errors.Is(err, messaging.ErrDeclined),
 		errors.Is(err, messaging.ErrNotFound):
-		h.sendErrorFrame(c, "FORBIDDEN", err.Error(), clientMessageID)
+		h.sendErrorFrame(c, "FORBIDDEN", RefusedMessage, clientMessageID)
 		return "forbidden"
 	case errors.Is(err, messaging.ErrInvalidCursor),
 		errors.Is(err, messaging.ErrMessageNotFound):

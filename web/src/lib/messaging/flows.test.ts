@@ -187,7 +187,7 @@ describe("getOrCreateDirectConversation flow", () => {
     expect(res).toEqual({ ok: true, conversation: SAMPLE_CONVERSATION, created: true });
   });
 
-  it("surfaces 403 problem detail", async () => {
+  it("shows one fixed message on 403 so a block is never revealed", async () => {
     const client = fakeClient({
       "POST /v1/conversations/direct": {
         status: 403,
@@ -200,7 +200,7 @@ describe("getOrCreateDirectConversation flow", () => {
       csrfToken: "token-123",
       targetUsername: "bob",
     });
-    expect(res).toEqual({ ok: false, message: "You cannot message this user." });
+    expect(res).toEqual({ ok: false, message: "You can't message this person right now." });
   });
 
   it("handles 404 user not found", async () => {
@@ -341,6 +341,24 @@ describe("getMessages flow", () => {
       after: "999e4567-e89b-12d3-a456-426614174000",
       limit: 100,
     });
+  });
+});
+
+describe("acceptMessageRequest refusal", () => {
+  it("shows one fixed message on 403 whatever the server says", async () => {
+    const client = fakeClient({
+      "POST /v1/conversations/123e4567-e89b-12d3-a456-426614174000/accept": {
+        status: 403,
+        body: { detail: "user is blocked" },
+      },
+    });
+    const res = await acceptMessageRequest(client, {
+      origin: "http://localhost:3000",
+      cookieHeader: "sess=abc",
+      csrfToken: "csrf-xyz",
+      conversationId: "123e4567-e89b-12d3-a456-426614174000",
+    });
+    expect(res).toEqual({ ok: false, message: "This request can't be accepted." });
   });
 });
 

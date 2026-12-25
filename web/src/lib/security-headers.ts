@@ -9,11 +9,20 @@
  */
 export const HSTS_VALUE = "max-age=31536000";
 
+export const PERMISSIONS_POLICY =
+  "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), browsing-topics=()";
+
 export function securityHeaders(isProduction: boolean): Array<{ key: string; value: string }> {
   const headers = [
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "Referrer-Policy", value: "no-referrer" },
     { key: "X-Frame-Options", value: "DENY" },
+    // Holoraa uses none of these features; deny them to the page and to anything it might embed.
+    { key: "Permissions-Policy", value: PERMISSIONS_POLICY },
+    // Own browsing-context group: other sites' windows cannot script or probe ours.
+    { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+    // Our responses may only be loaded by our own pages.
+    { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
   ];
   if (isProduction) {
     headers.push({ key: "Strict-Transport-Security", value: HSTS_VALUE });

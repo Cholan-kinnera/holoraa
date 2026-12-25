@@ -458,6 +458,22 @@ func (s *Service) AcceptConversation(ctx context.Context, callerID, convID strin
 	defer tx.Rollback(ctx)
 	qtx := s.queries.WithTx(tx)
 
+	// Take the pair lock before the row lock, in the same order as BlockUser,
+	// so a block and an accept on the same pair serialize without deadlocking.
+	peek, err := qtx.GetConversationByID(ctx, convID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Conversation{}, ErrNotFound
+	}
+	if err != nil {
+		return Conversation{}, fmt.Errorf("get conv: %w", err)
+	}
+	if peek.UserAID != callerID && peek.UserBID != callerID {
+		return Conversation{}, ErrForbidden
+	}
+	if err := qtx.AcquirePairAdvisoryLock(ctx, dbstore.AcquirePairAdvisoryLockParams{UserA: peek.UserAID, UserB: peek.UserBID}); err != nil {
+		return Conversation{}, fmt.Errorf("pair lock: %w", err)
+	}
+
 	conv, err := qtx.GetConversationForUpdate(ctx, convID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Conversation{}, ErrNotFound
@@ -480,6 +496,13 @@ func (s *Service) AcceptConversation(ctx context.Context, callerID, convID strin
 	}
 	if conv.Status != "pending" || callerID == conv.InitiatedBy {
 		return Conversation{}, ErrForbidden
+	}
+	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: conv.UserAID, UserB: conv.UserBID})
+	if err != nil {
+		return Conversation{}, fmt.Errorf("block check: %w", err)
+	}
+	if blocked {
+		return Conversation{}, ErrBlocked
 	}
 
 	updated, err := qtx.UpdateConversationStatus(ctx, dbstore.UpdateConversationStatusParams{ID: convID, Status: "accepted"})
@@ -1153,6 +1176,26 @@ func (s *Service) BlockUser(ctx context.Context, blockerID, targetUsername strin
 	}
 	if err := qtx.CreateBlock(ctx, dbstore.CreateBlockParams{BlockerID: blockerID, BlockedID: target.ID}); err != nil {
 		return fmt.Errorf("insert block: %w", err)
+	}
+	// A pending request from the person being blocked is declined in the same
+	// transaction: it leaves the blocker's list and can no longer be accepted.
+	conv, err := qtx.GetDirectConversationByUsers(ctx, dbstore.GetDirectConversationByUsersParams{UserA: blockerID, UserB: target.ID})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return fmt.Errorf("get conv: %w", err)
+	case conv.Status == "pending" && conv.InitiatedBy == target.ID:
+		updated, err := qtx.UpdateConversationStatus(ctx, dbstore.UpdateConversationStatusParams{ID: conv.ID, Status: "declined"})
+		if err != nil {
+			return fmt.Errorf("decline request: %w", err)
+		}
+		full, err := qtx.GetConversationForUser(ctx, dbstore.GetConversationForUserParams{UserID: blockerID, ConversationID: conv.ID})
+		if err != nil {
+			return fmt.Errorf("get conv: %w", err)
+		}
+		if err := s.insertConvUpdatedEvent(ctx, qtx, conv.ID, "declined", updated, full, conv.UserAID, conv.UserBID); err != nil {
+			return err
+		}
 	}
 	releaseTransition := s.beginBlockTransition(blockerID, target.ID)
 	transitionReleased := false
