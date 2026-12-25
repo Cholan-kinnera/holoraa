@@ -35,7 +35,30 @@ const (
 	ClientIPSecretHeader = "X-Holoraa-Client-Ip-Secret"
 )
 
-// ClientIP returns the client IP address for the request.
+// ClientIP returns the key per-IP limits count against: the client's IPv4
+// address, or its IPv6 /64, because one subscriber usually holds a whole /64
+// and could otherwise rotate addresses to dodge the limits.
+func (s Security) ClientIP(r *http.Request) string {
+	return limitKey(s.clientAddr(r))
+}
+
+func limitKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap()
+	if !addr.Is6() {
+		return addr.String()
+	}
+	prefix, err := addr.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return prefix.String()
+}
+
+// clientAddr returns the client IP address for the request.
 //
 // When Security.TrustedProxies is empty (the default), forwarded headers are never
 // read and the connection's direct RemoteAddr host is returned (fail-closed, D11).
@@ -44,7 +67,7 @@ const (
 // is in a trusted proxy CIDR subnet, the X-Forwarded-For header is evaluated using a
 // right-to-left walk to identify the first untrusted upstream IP. This prevents spoofed
 // client IPs while supporting multi-hop proxy chains (e.g. Next.js, reverse proxy, or CDN).
-func (s Security) ClientIP(r *http.Request) string {
+func (s Security) clientAddr(r *http.Request) string {
 	if ip, ok := s.forwardedClientIP(r); ok {
 		return ip
 	}
