@@ -5,7 +5,7 @@
 import type { LocalEncKey } from "./envelope";
 
 const DB_NAME = "holoraa-e2e";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export interface DeviceRecord {
   userId: string;
@@ -35,9 +35,9 @@ function db(): Promise<IDBDatabase> {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const d = req.result;
-      d.createObjectStore("devices", { keyPath: "userId" });
-      d.createObjectStore("texts", { keyPath: "key" });
-      d.createObjectStore("pins", { keyPath: "key" });
+      for (const [name, keyPath] of [["devices", "userId"], ["texts", "key"], ["pins", "key"], ["seen", "key"]] as const) {
+        if (!d.objectStoreNames.contains(name)) d.createObjectStore(name, { keyPath });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -65,6 +65,7 @@ export async function wipeUser(userId: string): Promise<void> {
   const range = IDBKeyRange.bound(`${userId}:`, `${userId}:\uffff`);
   await run("texts", "readwrite", (s) => s.delete(range));
   await run("pins", "readwrite", (s) => s.delete(range));
+  await run("seen", "readwrite", (s) => s.delete(range));
 }
 
 /** Decrypted texts are kept encrypted at rest so old messages stay readable after key rotation. */
@@ -96,3 +97,24 @@ export async function getPin(userId: string, peerId: string): Promise<string[] |
 
 export const setPin = (userId: string, peerId: string, identityKeys: string[]) =>
   run("pins", "readwrite", (s) => s.put({ key: `${userId}:${peerId}`, identityKeys: [...identityKeys].sort() }));
+
+/** The peer a chat was first seen with. A chat never changes its peer, so a different one is a key change. */
+export async function bindPeer(userId: string, conversationId: string, peerId: string): Promise<boolean> {
+  const key = `${userId}:conv:${conversationId}`;
+  const row = await run<{ key: string; peerId: string } | undefined>("seen", "readonly", (s) => s.get(key));
+  if (row) return row.peerId === peerId;
+  await run("seen", "readwrite", (s) => s.put({ key, peerId }));
+  return true;
+}
+
+/**
+ * Records which message carries a sender's client message ID. False if another
+ * message already did: the server replayed it.
+ */
+export async function claimMessageId(userId: string, senderId: string, clientMessageId: string, messageId: string): Promise<boolean> {
+  const key = `${userId}:msg:${senderId}:${clientMessageId}`;
+  const row = await run<{ key: string; messageId: string } | undefined>("seen", "readonly", (s) => s.get(key));
+  if (row) return row.messageId === messageId;
+  await run("seen", "readwrite", (s) => s.put({ key, messageId }));
+  return true;
+}

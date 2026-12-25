@@ -22,6 +22,8 @@ import {
   type PublicDevice,
 } from "./envelope";
 import {
+  bindPeer,
+  claimMessageId,
   deleteText,
   getPin,
   getText,
@@ -78,8 +80,6 @@ const results = new Map<string, Decoded>();
 const pending = new Set<string>();
 const devicesByConv = new Map<string, { at: number; devices: PublicDevice[] }>();
 const listeners = new Set<() => void>();
-// clientMessageId per sender, to spot a server replaying one message under a new ID.
-const seenIds = new Map<string, string>();
 
 const emit = () => listeners.forEach((l) => l());
 export function subscribe(listener: () => void): () => void {
@@ -174,6 +174,10 @@ export async function encryptForConversation(
   text: string,
 ): Promise<string> {
   const rec = await device();
+  if (!(await bindPeer(rec.userId, conversationId, peerId))) {
+    keyChange.forEach((l) => l(conversationId));
+    throw new KeyChangedError();
+  }
   const load = async (fresh: boolean) =>
     (await conversationDevices(conversationId, fresh)).filter((d) => d.userId === rec.userId || d.userId === peerId);
   let devices = await load(false);
@@ -259,10 +263,7 @@ export async function decode(conversationId: string, m: MessageRef): Promise<voi
   let out: Decoded;
   try {
     const rec = await device();
-    const idKey = `${m.senderId}:${m.clientMessageId}`;
-    const prior = seenIds.get(idKey);
-    if (prior !== undefined && prior !== m.id) throw new E2EError("invalid");
-    seenIds.set(idKey, m.id);
+    if (!(await claimMessageId(rec.userId, m.senderId, m.clientMessageId, m.id))) throw new E2EError("invalid");
     const cached = await getText(rec, m.id);
     if (cached !== null) {
       out = { kind: "text", text: cached, verified: true };
@@ -308,11 +309,12 @@ export interface PeerKeys {
 export async function peerKeys(conversationId: string, peerId: string): Promise<PeerKeys> {
   const rec = await device();
   const devices = await conversationDevices(conversationId, true);
+  const samePeer = await bindPeer(rec.userId, conversationId, peerId);
   const mine = peerKeysOf(devices, rec.userId);
   const theirs = peerKeysOf(devices, peerId);
   const pinned = await getPin(rec.userId, peerId);
   if (pinned === null && theirs.length > 0) await setPin(rec.userId, peerId, theirs);
-  const changed = pinned !== null && !allPinned(theirs, pinned);
+  const changed = !samePeer || (pinned !== null && !allPinned(theirs, pinned));
   return { safetyNumber: await safetyNumber(mine, theirs), theirKeys: theirs, changed, peerDeviceCount: theirs.length };
 }
 
@@ -336,6 +338,5 @@ export async function wipeDevice(userId: string, unregister: boolean): Promise<v
   }
   results.clear();
   devicesByConv.clear();
-  seenIds.clear();
   emit();
 }
