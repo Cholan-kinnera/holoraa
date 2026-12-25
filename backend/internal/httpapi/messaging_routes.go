@@ -364,16 +364,14 @@ func (d Deps) messagingProblem(w http.ResponseWriter, r *http.Request, err error
 		d.writeProblem(w, r, http.StatusBadRequest, "You cannot start a conversation with yourself.")
 	case errors.Is(err, messaging.ErrSelfBlock):
 		d.writeProblem(w, r, http.StatusBadRequest, "You cannot block yourself.")
-	case errors.Is(err, messaging.ErrBlocked):
+	// Every refusal shares one status and detail, so a client cannot tell a
+	// block apart from a declined or pending request.
+	case errors.Is(err, messaging.ErrBlocked),
+		errors.Is(err, messaging.ErrForbidden),
+		errors.Is(err, messaging.ErrPendingLimit),
+		errors.Is(err, messaging.ErrPendingRecipient),
+		errors.Is(err, messaging.ErrDeclined):
 		d.writeProblem(w, r, http.StatusForbidden, "This action is not available.")
-	case errors.Is(err, messaging.ErrForbidden):
-		d.writeProblem(w, r, http.StatusForbidden, "You do not have access to this resource.")
-	case errors.Is(err, messaging.ErrPendingLimit):
-		d.writeProblem(w, r, http.StatusForbidden, "Only one initial message is allowed until the request is accepted.")
-	case errors.Is(err, messaging.ErrPendingRecipient):
-		d.writeProblem(w, r, http.StatusForbidden, "Accept the message request before replying.")
-	case errors.Is(err, messaging.ErrDeclined):
-		d.writeProblem(w, r, http.StatusForbidden, "This conversation has been declined.")
 	case errors.Is(err, messaging.ErrInvalidCursor):
 		d.writeProblem(w, r, http.StatusBadRequest, "The cursor message is invalid or does not belong to this conversation.")
 	case errors.Is(err, messaging.ErrInvalidCursorCombo):

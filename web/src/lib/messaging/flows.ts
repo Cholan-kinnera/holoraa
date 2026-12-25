@@ -191,7 +191,8 @@ export async function acceptMessageRequest(
       return { ok: false, message: MESSAGES.sessionExpired, expired: true };
     }
     if (response.status === 403) {
-      return { ok: false, message: extractErrorDetail(error, MESSAGES.refused) };
+      // Fixed text: the reason (for example a block) is never shown.
+      return { ok: false, message: "This request can't be accepted." };
     }
     if (response.status === 404) {
       return { ok: false, message: extractErrorDetail(error, "Conversation not found.") };

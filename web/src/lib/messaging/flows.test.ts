@@ -344,6 +344,24 @@ describe("getMessages flow", () => {
   });
 });
 
+describe("acceptMessageRequest refusal", () => {
+  it("shows one fixed message on 403 whatever the server says", async () => {
+    const client = fakeClient({
+      "POST /v1/conversations/123e4567-e89b-12d3-a456-426614174000/accept": {
+        status: 403,
+        body: { detail: "user is blocked" },
+      },
+    });
+    const res = await acceptMessageRequest(client, {
+      origin: "http://localhost:3000",
+      cookieHeader: "sess=abc",
+      csrfToken: "csrf-xyz",
+      conversationId: "123e4567-e89b-12d3-a456-426614174000",
+    });
+    expect(res).toEqual({ ok: false, message: "This request can't be accepted." });
+  });
+});
+
 describe("sendMessage flow", () => {
   it("creates message on 201", async () => {
     const client = fakeClient({
