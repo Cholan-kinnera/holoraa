@@ -21,14 +21,19 @@ describe("landing page markup", () => {
     expect(html).toContain('<a class="skip-link" href="#main">Skip to content</a>');
   });
 
-  it("labels the product preview as illustrative, not a released interface", () => {
-    expect(html).toContain("Illustrative preview of a conversation view.");
-    expect(html).toContain("It is not a screenshot of a released interface.");
+  it("labels the hero conversation as an example", () => {
+    expect(html).toContain("An example conversation.");
   });
 
-  it("presents Holories as a concept with no finalized score", () => {
-    expect(html).toContain("Holories is a concept under design.");
-    expect(html).toContain("Its scoring model is not finalized");
+  it("marks every unbuilt feature as planned and states what is not encrypted end to end", () => {
+    expect(html).toContain("None of these are available yet.");
+    expect(html.match(/>Planned</g)?.length).toBe(5);
+    expect(html).toContain("Messages are not end-to-end encrypted.");
+  });
+
+  it("loads nothing from third-party hosts", () => {
+    expect(html).not.toMatch(/(src|href)="https?:\/\//);
+    expect(html).not.toMatch(/unsplash|holoraa\.app/i);
   });
 
   it("does not invent social proof: no testimonials, logos, or user counts", () => {
