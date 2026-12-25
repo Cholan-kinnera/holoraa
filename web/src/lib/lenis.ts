@@ -29,6 +29,7 @@ export function useLenis(enabled: boolean = true) {
       smoothWheel: true,
       wheelMultiplier: 0.95,
       touchMultiplier: 1.5,
+      anchors: true, // Lenis owns scrolling, so it must also handle in-page #links
       autoRaf: false, // Ensure Lenis is driven strictly by GSAP ticker, avoiding dual RAF loops
     });
 
