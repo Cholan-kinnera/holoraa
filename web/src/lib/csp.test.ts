@@ -32,6 +32,11 @@ describe("buildContentSecurityPolicy", () => {
     expect(directive(policy, "style-src")).toEqual(["'self'", `'nonce-${nonce}'`]);
   });
 
+  it("loads images only from this site", () => {
+    const policy = buildContentSecurityPolicy(nonce, { isDev: false });
+    expect(directive(policy, "img-src")).toEqual(["'self'", "data:"]);
+  });
+
   it("never allows unsafe-inline, and allows unsafe-eval only in development", () => {
     const prod = buildContentSecurityPolicy(nonce, { isDev: false });
     const dev = buildContentSecurityPolicy(nonce, { isDev: true });

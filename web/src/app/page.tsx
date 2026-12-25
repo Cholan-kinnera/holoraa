@@ -4,8 +4,8 @@ import { HoloraaApp } from "@/components/HoloraaApp";
 import { MotionRoot } from "@/components/ui/MotionRoot";
 
 export const metadata: Metadata = {
-  title: "Holoraa — One quiet place for the people who matter",
-  description: "One minimal social space to chat, hang out, and share. Private by default, with no ads and no feed built to hold your attention.",
+  title: "Holoraa: private messaging for the people who matter",
+  description: "Private one-to-one messaging with no ads, no feed and no tracking. New people reach you only as a request you accept.",
 };
 
 // Dynamic so every request gets its own CSP nonce. A prerendered page would have

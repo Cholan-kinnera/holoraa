@@ -27,30 +27,23 @@ afterEach(() => {
 });
 
 describe('HoloraaApp Component', () => {
-  it('renders landing page by default with brand mark and hero headline', () => {
-    expect(container.textContent).toContain('holoraa');
-    expect(container.textContent).toContain('One quiet place for the');
-    expect(container.textContent).toContain('Launch Web App');
+  it('renders the hero headline and the sign-up call to action', () => {
+    expect(container.querySelector('h1')?.textContent).toBe('Talk with the people who matter. Leave the rest outside.');
+    const ctas = Array.from(container.querySelectorAll('a')).filter((el) => el.textContent === 'Get started');
+    expect(ctas.length).toBeGreaterThan(0);
+    for (const cta of ctas) {
+      expect(cta.getAttribute('href')).toBe('/sign-in');
+    }
   });
 
-  it('links to /app from hero launch button without entering mock workspace', () => {
-    const launchButton = Array.from(container.querySelectorAll('a')).find((el) =>
-      el.textContent?.includes('Launch Web App')
-    );
-    expect(launchButton).toBeDefined();
-    expect(launchButton?.getAttribute('href')).toBe('/app');
-
-    // Verify mock workspace elements are never in the DOM
+  it('never renders the old mock workspace or fake people', () => {
     expect(container.querySelector('[title*="Search People & Thoughts"]')).toBeNull();
     expect(container.textContent).not.toContain('People in your orbit');
+    expect(container.textContent).not.toMatch(/Aanya|Rohan|Kabir|knocked/);
   });
 
-  it('contains external showcase navigation links and sections', () => {
-    expect(container.querySelector('#section-chat')).toBeDefined();
-    expect(container.querySelector('#section-spot')).toBeDefined();
-    expect(container.querySelector('#section-spaces')).toBeDefined();
-    expect(container.querySelector('#section-room')).toBeDefined();
-    expect(container.querySelector('#principles')).toBeDefined();
-    expect(container.querySelector('#holories')).toBeDefined();
+  it('has the sections the navigation links to', () => {
+    expect(container.querySelector('#today')).not.toBeNull();
+    expect(container.querySelector('#principles')).not.toBeNull();
   });
 });

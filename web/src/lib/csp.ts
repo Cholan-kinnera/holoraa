@@ -41,7 +41,7 @@ export function buildContentSecurityPolicy(nonce: string, { isDev }: PolicyOptio
     ["default-src", ["'self'"]],
     ["script-src", scriptSrc],
     ["style-src", ["'self'", `'nonce-${nonce}'`]],
-    ["img-src", ["'self'", "data:", "https://images.unsplash.com"]],
+    ["img-src", ["'self'", "data:"]],
     ["font-src", ["'self'"]],
 
     ["connect-src", ["'self'"]],
