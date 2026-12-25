@@ -770,6 +770,16 @@ func (s *Service) DeleteMessage(ctx context.Context, callerID, convID, messageID
 	if callerID != conv.UserAID && callerID != conv.UserBID {
 		return ErrNotFound
 	}
+	// Same lock order as SendMessage and AcceptConversation, so an accept
+	// cannot build a preview of this message after it is redacted below.
+	if err := qtx.AcquirePairAdvisoryLock(ctx, dbstore.AcquirePairAdvisoryLockParams{
+		UserA: conv.UserAID, UserB: conv.UserBID,
+	}); err != nil {
+		return fmt.Errorf("pair lock: %w", err)
+	}
+	if _, err := qtx.GetConversationForUpdate(ctx, convID); err != nil {
+		return fmt.Errorf("lock conv: %w", err)
+	}
 	deleted, err := qtx.DeleteOwnMessage(ctx, dbstore.DeleteOwnMessageParams{
 		MessageID: messageID, ConversationID: convID, SenderID: callerID,
 	})
@@ -779,13 +789,14 @@ func (s *Service) DeleteMessage(ctx context.Context, callerID, convID, messageID
 	if err != nil {
 		return fmt.Errorf("delete message: %w", err)
 	}
+	// deleted.ID is the database's lower-case form, which is what event JSON holds.
 	if err := qtx.DeleteOutboxEventsForMessage(ctx, dbstore.DeleteOutboxEventsForMessageParams{
-		ConversationID: convID, MessageID: messageID,
+		ConversationID: convID, MessageID: deleted.ID,
 	}); err != nil {
 		return fmt.Errorf("drop message events: %w", err)
 	}
 	if err := qtx.RedactOutboxSnippetsForMessage(ctx, dbstore.RedactOutboxSnippetsForMessageParams{
-		ConversationID: convID, MessageID: messageID,
+		ConversationID: convID, MessageID: deleted.ID,
 	}); err != nil {
 		return fmt.Errorf("redact message previews: %w", err)
 	}
@@ -793,7 +804,7 @@ func (s *Service) DeleteMessage(ctx context.Context, callerID, convID, messageID
 		V: 1, ID: NewUUID(), Type: "message.deleted",
 		Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
 		Payload: messageDeletedPayload{
-			MessageID: deleted.ID, ConversationID: convID, SequenceNum: deleted.SequenceNum,
+			MessageID: deleted.ID, ConversationID: conv.ID, SequenceNum: deleted.SequenceNum,
 		},
 	}
 	envBytes, err := json.Marshal(env)

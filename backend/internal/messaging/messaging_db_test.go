@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1672,7 +1673,8 @@ func TestDeleteMessageRemovesTextForEveryone(t *testing.T) {
 			t.Fatalf("%s delete: want ErrNotFound, got %v", name, err)
 		}
 	}
-	if err := svc.DeleteMessage(ctx, ana, conv.ID, secret.ID); err != nil {
+	// Upper case on purpose: cleanup must match the stored lower-case form.
+	if err := svc.DeleteMessage(ctx, ana, strings.ToUpper(conv.ID), strings.ToUpper(secret.ID)); err != nil {
 		t.Fatalf("sender delete: %v", err)
 	}
 	if err := svc.DeleteMessage(ctx, ana, conv.ID, secret.ID); !errors.Is(err, messaging.ErrNotFound) {
