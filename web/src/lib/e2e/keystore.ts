@@ -115,7 +115,7 @@ export const setPin = (userId: string, peerId: string, identityKeys: string[]) =
   run("pins", "readwrite", (s) => s.put({ key: `${userId}:${peerId}`, identityKeys: [...identityKeys].sort() }));
 
 /** Stores `value` under `key` unless one is there; true if the stored value is `value`. One transaction, so no race. */
-async function claimOnce(key: string, value: string): Promise<boolean> {
+async function claimOnce(key: string, value: string, write = true): Promise<boolean> {
   const d = await db();
   return new Promise((resolve, reject) => {
     const tx = d.transaction("seen", "readwrite");
@@ -125,7 +125,7 @@ async function claimOnce(key: string, value: string): Promise<boolean> {
     get.onsuccess = () => {
       const row = get.result as { key: string; value: string } | undefined;
       if (row) same = row.value === value;
-      else store.put({ key, value });
+      else if (write) store.put({ key, value });
     };
     tx.oncomplete = () => resolve(same);
     tx.onerror = () => reject(tx.error);
@@ -140,5 +140,11 @@ export const bindPeer = (userId: string, conversationId: string, peerId: string)
  * Records which message carries a sender's client message ID. False if another
  * message already did: the server replayed it.
  */
-export const claimMessageId = (userId: string, senderId: string, clientMessageId: string, messageId: string) =>
-  claimOnce(`${userId}:msg:${senderId}:${clientMessageId}`, messageId);
+export const claimMessageId = (
+  userId: string,
+  senderId: string,
+  clientMessageId: string,
+  messageId: string,
+  /** False: only check an existing claim, add none (for unverified messages). */
+  write = true,
+) => claimOnce(`${userId}:msg:${senderId}:${clientMessageId}`, messageId, write);

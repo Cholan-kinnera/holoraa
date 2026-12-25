@@ -266,14 +266,15 @@ export async function decode(conversationId: string, m: MessageRef): Promise<voi
     const ctx = { conversationId, senderId: m.senderId, clientMessageId: m.clientMessageId, messageId: m.id };
     const cached = await getText(rec, ctx);
     if (cached !== null) {
-      // Cached only after it verified; backfill the claim for older caches.
-      await claimMessageId(rec.userId, m.senderId, m.clientMessageId, m.id);
+      // Cached only after it verified; the claim must still match.
+      if (!(await claimMessageId(rec.userId, m.senderId, m.clientMessageId, m.id))) throw new E2EError("invalid");
       out = { kind: "text", text: cached, verified: true };
     } else {
       const d = await decryptMessage(m.content, conversationId, m.clientMessageId, rec);
       const verified = await senderKnown(conversationId, rec, m.senderId, d.senderIdentityKey);
-      // Claim only authentic messages, so junk can't block a real one's ID.
-      if (verified && !(await claimMessageId(rec.userId, m.senderId, m.clientMessageId, m.id))) {
+      // Every message must match an existing claim; only authentic ones add a
+      // claim, so junk can't block a real message's ID.
+      if (!(await claimMessageId(rec.userId, m.senderId, m.clientMessageId, m.id, verified))) {
         throw new E2EError("invalid");
       }
       out = { kind: "text", text: d.text, verified };
@@ -294,11 +295,12 @@ export async function remember(
   clientMessageId: string,
   text: string,
 ): Promise<void> {
-  results.set(messageId, { kind: "text", text, verified: true });
-  emit();
   const rec = await device().catch(() => null);
   if (!rec) return;
-  await claimMessageId(rec.userId, rec.userId, clientMessageId, messageId).catch(() => {});
+  // If this ID was already claimed by another message, let normal decryption decide.
+  if (!(await claimMessageId(rec.userId, rec.userId, clientMessageId, messageId).catch(() => false))) return;
+  results.set(messageId, { kind: "text", text, verified: true });
+  emit();
   await putText(rec, { conversationId, senderId: rec.userId, clientMessageId, messageId }, text).catch(() => {});
 }
 
