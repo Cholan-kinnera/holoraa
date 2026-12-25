@@ -817,6 +817,11 @@ export function MessagingProvider({
   );
 }
 
+/** Messaging state when rendered inside a MessagingProvider, otherwise null. */
+export function useOptionalMessaging(): MessagingContextValue | null {
+  return useContext(MessagingContext);
+}
+
 /** Hook to access messaging state and actions. */
 export function useMessaging(): MessagingContextValue {
   const context = useContext(MessagingContext);

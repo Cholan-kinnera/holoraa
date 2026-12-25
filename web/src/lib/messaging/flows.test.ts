@@ -363,7 +363,7 @@ describe("sendMessage flow", () => {
     expect(res).toEqual({ ok: true, message: SAMPLE_MESSAGE });
   });
 
-  it("handles 403 send block / request limit", async () => {
+  it("shows a fixed 'Not delivered.' on 403 so a block is never revealed", async () => {
     const client = fakeClient({
       "POST /v1/conversations/123e4567-e89b-12d3-a456-426614174000/messages": {
         status: 403,
@@ -378,7 +378,7 @@ describe("sendMessage flow", () => {
       clientMessageId: "323e4567-e89b-12d3-a456-426614174000",
       content: "Hello again",
     });
-    expect(res).toEqual({ ok: false, message: "Cannot send more messages while request is pending." });
+    expect(res).toEqual({ ok: false, message: "Not delivered." });
   });
 
   it("handles 429 rate limit", async () => {

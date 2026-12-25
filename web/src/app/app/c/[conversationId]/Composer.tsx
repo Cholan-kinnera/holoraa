@@ -100,7 +100,7 @@ export function Composer({
         onChange={handleChange}
         onKeyDown={handleKeyDown}
         disabled={disabled}
-        placeholder={disabled ? "Messaging is unavailable" : `Message ${peerName}`}
+        placeholder={disabled ? `Can't message ${peerName} yet` : `Message ${peerName}`}
         enterKeyHint="send"
         aria-describedby={note ? noteId : undefined}
         aria-invalid={error ? true : undefined}
