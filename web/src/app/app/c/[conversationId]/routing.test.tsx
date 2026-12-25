@@ -140,7 +140,8 @@ describe("Conversation Route Server-Side Authorization", () => {
     });
 
     expect(jsx).not.toBeNull();
-    expect(jsx.props.conversationId).toBe(validConversationId);
+    // The view is wrapped in <ViewTransition> for the skeleton-to-content handoff.
+    expect(jsx.props.children.props.conversationId).toBe(validConversationId);
   });
 
   it("/app redirects ?c= query parameter to canonical route /app/c/[conversationId]", async () => {

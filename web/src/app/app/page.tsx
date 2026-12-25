@@ -1,3 +1,4 @@
+import { ViewTransition } from "react";
 import { redirect } from "next/navigation";
 
 import { getSession } from "@/lib/auth/server";
@@ -38,38 +39,23 @@ export default async function ConversationPage({
   }
 
   return (
-    <section className="chat" aria-labelledby="chat-title">
-      <header className="chat__header">
-        <h1 id="chat-title" className="chat__title">
-          No conversation selected
-        </h1>
-      </header>
-      <div className="chat__body">
-        <p className="eyebrow">Direct Messaging</p>
-        <h2 className="chat__heading">Select a conversation or start a new chat.</h2>
-        <p className="muted">
-          Your active 1:1 conversations appear in the sidebar. Choose a conversation to start messaging.
-        </p>
-      </div>
-      <div className="composer">
-        <label className="sr-only" htmlFor="composer-input">
-          Message
-        </label>
-        <textarea
-          id="composer-input"
-          className="textarea composer__input"
-          rows={1}
-          disabled
-          placeholder="Select a conversation to message"
-          aria-describedby="composer-note"
-        />
-        <button className="btn btn--primary" type="button" disabled>
-          Send
-        </button>
-        <p id="composer-note" className="composer__note">
-          Select a conversation from the sidebar to send messages.
-        </p>
-      </div>
-    </section>
+    <ViewTransition enter="vt-in" default="none">
+      <section className="chat" aria-labelledby="chat-title">
+        <header className="chat__header">
+          <h1 id="chat-title" className="chat__title">
+            No conversation selected
+          </h1>
+        </header>
+        <div className="chat__body">
+          <h2 className="chat__heading">
+            Pick a chat, or find someone to message.
+          </h2>
+          <p className="muted">
+            Your conversations are in the sidebar. Search by name or username to
+            start a new one.
+          </p>
+        </div>
+      </section>
+    </ViewTransition>
   );
 }
