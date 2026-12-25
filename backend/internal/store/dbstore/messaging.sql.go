@@ -1629,6 +1629,24 @@ func (q *Queries) PurgeFinishedOutboxEvents(ctx context.Context, olderThanSecs f
 	return result.RowsAffected(), nil
 }
 
+const redactOutboxSnippetsForMessage = `-- name: RedactOutboxSnippetsForMessage :exec
+UPDATE outbox_events
+SET payload = payload #- '{payload,lastMessage}'
+WHERE conversation_id = $1::uuid
+  AND payload -> 'payload' -> 'lastMessage' ->> 'id' = $2::text
+`
+
+type RedactOutboxSnippetsForMessageParams struct {
+	ConversationID string `json:"conversation_id"`
+	MessageID      string `json:"message_id"`
+}
+
+// conversation.updated events carry a lastMessage preview; drop it, keep the status change.
+func (q *Queries) RedactOutboxSnippetsForMessage(ctx context.Context, arg RedactOutboxSnippetsForMessageParams) error {
+	_, err := q.db.Exec(ctx, redactOutboxSnippetsForMessage, arg.ConversationID, arg.MessageID)
+	return err
+}
+
 const scheduleOutboxRetry = `-- name: ScheduleOutboxRetry :execrows
 UPDATE outbox_events
 SET status = 'processing',

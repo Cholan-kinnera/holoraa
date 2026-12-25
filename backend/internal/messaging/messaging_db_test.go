@@ -1639,21 +1639,27 @@ func TestDeleteMessageRemovesTextForEveryone(t *testing.T) {
 	ana := createTestUser(t, pool, "ana_delmsg")
 	ben := createTestUser(t, pool, "ben_delmsg")
 	eve := createTestUser(t, pool, "eve_delmsg")
-	followUser(t, pool, ana, ben)
-	followUser(t, pool, ben, ana)
 
+	// A request whose only message is then accepted: the accept event carries
+	// that message as its preview.
 	conv, _, err := svc.GetOrCreateDirectConversation(ctx, ana, "ben_delmsg")
 	if err != nil {
 		t.Fatalf("open chat: %v", err)
 	}
-	if conv.Status != "accepted" {
-		if _, err := svc.AcceptConversation(ctx, ben, conv.ID); err != nil {
-			t.Fatalf("accept: %v", err)
-		}
-	}
 	secret, err := svc.SendMessage(ctx, ana, conv.ID, messaging.NewUUID(), "secret text")
 	if err != nil {
 		t.Fatalf("send: %v", err)
+	}
+	if _, err := svc.AcceptConversation(ctx, ben, conv.ID); err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	var previews int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM outbox_events
+		WHERE event_type = 'conversation.updated' AND payload::text LIKE '%secret text%'`).Scan(&previews); err != nil {
+		t.Fatal(err)
+	}
+	if previews == 0 {
+		t.Fatal("test setup: expected the accept event to carry the message preview")
 	}
 	keep, err := svc.SendMessage(ctx, ben, conv.ID, messaging.NewUUID(), "reply")
 	if err != nil {
@@ -1682,6 +1688,16 @@ func TestDeleteMessageRemovesTextForEveryone(t *testing.T) {
 	}
 	if n != 0 {
 		t.Fatalf("deleted text still stored in %d rows", n)
+	}
+
+	// The accept event survives, without the preview.
+	var updates int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM outbox_events
+		WHERE event_type = 'conversation.updated' AND conversation_id = $1`, conv.ID).Scan(&updates); err != nil {
+		t.Fatal(err)
+	}
+	if updates == 0 {
+		t.Fatal("redaction must keep the status change event")
 	}
 
 	// Both people are told, and the other message survives.

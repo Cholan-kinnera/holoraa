@@ -497,6 +497,12 @@ func (s *Service) DeleteAccount(ctx context.Context, userID, confirmUsername str
 		return nil, ErrConfirmMismatch
 	}
 
+	// Pending sign-in codes keep the address in plain text; remove them too.
+	if _, err := tx.Exec(ctx, `DELETE FROM email_otp_challenges
+		WHERE email IN (SELECT email FROM email_identities WHERE user_id = $1)`, userID); err != nil {
+		return nil, fmt.Errorf("delete challenges: %w", err)
+	}
+
 	rows, err := tx.Query(ctx, `SELECT id::text FROM sessions WHERE user_id = $1`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list sessions: %w", err)

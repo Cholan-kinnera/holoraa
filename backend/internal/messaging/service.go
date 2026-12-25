@@ -784,6 +784,11 @@ func (s *Service) DeleteMessage(ctx context.Context, callerID, convID, messageID
 	}); err != nil {
 		return fmt.Errorf("drop message events: %w", err)
 	}
+	if err := qtx.RedactOutboxSnippetsForMessage(ctx, dbstore.RedactOutboxSnippetsForMessageParams{
+		ConversationID: convID, MessageID: messageID,
+	}); err != nil {
+		return fmt.Errorf("redact message previews: %w", err)
+	}
 	env := eventEnvelope{
 		V: 1, ID: NewUUID(), Type: "message.deleted",
 		Timestamp: time.Now().UTC().Format(time.RFC3339Nano),

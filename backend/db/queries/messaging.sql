@@ -274,6 +274,13 @@ DELETE FROM outbox_events
 WHERE conversation_id = @conversation_id::uuid
   AND payload -> 'payload' ->> 'messageId' = @message_id::text;
 
+-- name: RedactOutboxSnippetsForMessage :exec
+-- conversation.updated events carry a lastMessage preview; drop it, keep the status change.
+UPDATE outbox_events
+SET payload = payload #- '{payload,lastMessage}'
+WHERE conversation_id = @conversation_id::uuid
+  AND payload -> 'payload' -> 'lastMessage' ->> 'id' = @message_id::text;
+
 -- name: PurgeFinishedOutboxEvents :execrows
 -- Delivered events are not kept: they can hold message text.
 DELETE FROM outbox_events

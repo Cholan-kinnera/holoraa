@@ -517,7 +517,8 @@ func TestDeleteAccountNeedsTheUsernameAndRemovesEverything(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM users WHERE id = $1) +
 		(SELECT count(*) FROM email_identities WHERE user_id = $1) +
-		(SELECT count(*) FROM sessions WHERE user_id = $1)`, res.UserID).Scan(&left); err != nil {
+		(SELECT count(*) FROM sessions WHERE user_id = $1) +
+		(SELECT count(*) FROM email_otp_challenges WHERE email = 'leaver@example.test')`, res.UserID).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
 	if left != 0 {
