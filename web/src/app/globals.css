@@ -23,7 +23,7 @@
   /* Text */
   --paper: #ffffff;
   --paper-muted: #86868b;
-  --paper-faint: #52525b;
+  --paper-faint: #80808a; /* 4.8:1 on raised surfaces, AA for small text */
 
   /* Accent: Dusk, taken from the logo */
   --accent: #7c8cff;

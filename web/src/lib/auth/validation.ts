@@ -42,23 +42,3 @@ export function validateBio(raw: string): string | null {
   }
   return null;
 }
-
-/** An empty value is allowed and means "no avatar". Otherwise only https URLs without credentials. */
-export function validateAvatarUrl(raw: string): string | null {
-  const value = raw.trim();
-  if (value === "") {
-    return null;
-  }
-  if (value.length > 2048) {
-    return "The avatar link is too long.";
-  }
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.username !== "" || url.password !== "") {
-      return "Use an https link without a username or password.";
-    }
-  } catch {
-    return "Enter a valid https link.";
-  }
-  return null;
-}

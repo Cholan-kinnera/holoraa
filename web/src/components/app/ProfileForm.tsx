@@ -48,19 +48,6 @@ export function ProfileForm({ user, isSetup = false }: { user: User; isSetup?: b
         <span className="field__hint">Up to 160 characters. Leave empty to clear it.</span>
       </label>
 
-      <label className="field">
-        <span className="field__label">Avatar link</span>
-        <input
-          className="input"
-          name="avatarUrl"
-          type="url"
-          inputMode="url"
-          placeholder="https://"
-          defaultValue={user.avatarUrl ?? ""}
-          maxLength={2048}
-        />
-        <span className="field__hint">An https link. Uploading images is not available yet.</span>
-      </label>
 
       {state.message !== null ? (
         <p

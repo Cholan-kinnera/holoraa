@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 
 	"github.com/Cholan-kinnera/holoraa/backend/internal/store"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/testdb"
@@ -95,9 +97,7 @@ func TestMigration00006BackfillIsGapSafe(t *testing.T) {
 	db := stdlib.OpenDBFromPool(pool)
 
 	// Roll back only 00006 so the data is seeded at the previous schema version.
-	if _, err := store.RunMigrations(ctx, db, store.OpDown); err != nil {
-		t.Fatalf("down 00006: %v", err)
-	}
+	downThrough00006(t, db)
 	var cols int
 	if err := pool.QueryRow(ctx,
 		`SELECT count(*) FROM information_schema.columns
@@ -186,11 +186,35 @@ func TestMigration00006BackfillIsGapSafe(t *testing.T) {
 	check("first up")
 
 	// Down and up again with the populated data: the same watermarks must come back.
-	if _, err := store.RunMigrations(ctx, db, store.OpDown); err != nil {
-		t.Fatalf("down 00006 with data: %v", err)
-	}
+	downThrough00006(t, db)
 	if _, err := store.RunMigrations(ctx, db, store.OpUp); err != nil {
 		t.Fatalf("up 00006 again with data: %v", err)
 	}
 	check("second up")
+}
+
+// downThrough00006 rolls back one migration at a time until 00006 is no longer
+// applied, so later migrations do not break this test.
+func downThrough00006(t *testing.T, db *sql.DB) {
+	t.Helper()
+	ctx := context.Background()
+	for range 20 {
+		statuses, err := store.RunMigrations(ctx, db, store.OpStatus)
+		if err != nil {
+			t.Fatalf("status: %v", err)
+		}
+		applied := false
+		for _, st := range statuses {
+			if st.Source.Version == 6 && st.State == goose.StateApplied {
+				applied = true
+			}
+		}
+		if !applied {
+			return
+		}
+		if _, err := store.RunMigrations(ctx, db, store.OpDown); err != nil {
+			t.Fatalf("down: %v", err)
+		}
+	}
+	t.Fatal("00006 still applied after 20 down steps")
 }

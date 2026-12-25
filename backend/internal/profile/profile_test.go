@@ -76,9 +76,6 @@ func TestValidateBio(t *testing.T) {
 }
 
 func TestValidateAvatarURL(t *testing.T) {
-	if got, err := ValidateAvatarURL(" https://cdn.example.test/a.png "); err != nil || got != "https://cdn.example.test/a.png" {
-		t.Fatalf("got %q, %v", got, err)
-	}
 	if got, err := ValidateAvatarURL(""); err != nil || got != "" {
 		t.Fatalf("empty avatar URL should be accepted: %q, %v", got, err)
 	}
@@ -86,7 +83,9 @@ func TestValidateAvatarURL(t *testing.T) {
 		t.Fatalf("whitespace avatar URL should normalize to empty: %q, %v", got, err)
 	}
 
+	// Every link is refused until uploads exist, including public https ones.
 	bad := []string{
+		"https://cdn.example.test/a.png",
 		"http://cdn.example.test/a.png",
 		"javascript:alert(1)",
 		"ftp://cdn.example.test/a.png",

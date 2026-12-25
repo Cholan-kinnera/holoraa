@@ -9,8 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"net/url"
 	"regexp"
 	"strings"
 	"unicode"
@@ -29,7 +27,6 @@ const (
 	usernameMax        = 32
 	displayNameMax     = 50
 	bioMax             = 160
-	avatarURLMax       = 2048
 	usernameConstraint = "users_username_key"
 )
 
@@ -158,64 +155,15 @@ func ValidateBio(raw string) (string, error) {
 	return s, nil
 }
 
-// isLocalOrInternalHost reports whether the host represents a loopback, local network,
-// or non-routable address that should be rejected for external avatar images.
-func isLocalOrInternalHost(hostStr string) bool {
-	hostname := hostStr
-	if h, _, err := net.SplitHostPort(hostStr); err == nil {
-		hostname = h
-	}
-	hostname = strings.ToLower(strings.TrimSpace(hostname))
-	if hostname == "" {
-		return true
-	}
-
-	if hostname == "localhost" || hostname == "broadcasthost" ||
-		hostname == "ip6-localhost" || hostname == "ip6-loopback" {
-		return true
-	}
-	for _, suffix := range []string{".localhost", ".local", ".internal", ".lan", ".home.arpa"} {
-		if strings.HasSuffix(hostname, suffix) {
-			return true
-		}
-	}
-
-	if ip := net.ParseIP(hostname); ip != nil {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
-			return true
-		}
-		if ip4 := ip.To4(); ip4 != nil {
-			if ip4.IsLoopback() || ip4.IsPrivate() || ip4.IsLinkLocalUnicast() || ip4.IsLinkLocalMulticast() || ip4.IsUnspecified() {
-				return true
-			}
-		}
-	}
-
-	if !strings.Contains(hostname, ".") {
-		return true
-	}
-
-	return false
-}
-
-// ValidateAvatarURL accepts an empty string or an https URL with a public hostname, at most 2048 characters.
+// ValidateAvatarURL accepts only an empty value, which clears the avatar.
+// Links to images on other sites are refused: our CSP would block them, and
+// loading them would tell that site who is looking at the profile.
+// ponytail: initials only; accept our own upload paths once uploads exist.
 func ValidateAvatarURL(raw string) (string, error) {
-	s := strings.TrimSpace(raw)
-	if s == "" {
+	if strings.TrimSpace(raw) == "" {
 		return "", nil
 	}
-	bad := &ValidationError{Field: "avatarUrl", Reason: "must be an https URL of at most 2048 characters"}
-	if len(s) > avatarURLMax {
-		return "", bad
-	}
-	u, err := url.Parse(s)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" {
-		return "", bad
-	}
-	if isLocalOrInternalHost(u.Host) {
-		return "", &ValidationError{Field: "avatarUrl", Reason: "must not use a local or internal host"}
-	}
-	return s, nil
+	return "", &ValidationError{Field: "avatarUrl", Reason: "profile photos are not available yet"}
 }
 
 func hasControl(s string) bool {

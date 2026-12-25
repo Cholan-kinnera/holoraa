@@ -1,5 +1,6 @@
 "use client";
 
+import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -11,6 +12,7 @@ import { useMessaging } from "@/lib/messaging/useMessaging";
 import { formatFullTimestamp, formatRelativeTime } from "@/lib/time";
 
 const TICK_MS = 60_000;
+const ROW_SPRING = { type: "spring", stiffness: 520, damping: 42 } as const;
 
 /**
  * Sidebar list of the signed-in user's conversations, newest first.
@@ -113,9 +115,11 @@ function ConversationRow({
   const unread = c.unreadCount;
   const preview = previewText(c, currentUserId);
   const time = c.lastMessage?.createdAt ?? c.updatedAt;
+  const reduceMotion = useReducedMotion();
 
   return (
-    <li>
+    // A chat that gets a new message glides to the top instead of jumping.
+    <motion.li layout={reduceMotion ? false : "position"} transition={ROW_SPRING}>
       <Link
         href={`/app/c/${c.id}`}
         className={`conv-row${active ? " conv-row--active" : ""}${unread > 0 ? " conv-row--unread" : ""}`}
@@ -149,7 +153,7 @@ function ConversationRow({
           </span>
         </span>
       </Link>
-    </li>
+    </motion.li>
   );
 }
 
