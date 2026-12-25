@@ -1,8 +1,11 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { followUserAction, getPublicProfileAction, unfollowUserAction } from "@/app/app/actions";
+import { blockUserAction, getOrCreateDirectConversationAction, unblockUserAction } from "@/app/app/messages/actions";
 import type { PublicProfile, UserSummary } from "@/lib/auth/flows";
+import { useOptionalMessaging } from "@/lib/messaging/MessagingProvider";
 import { Avatar } from "../ui/Avatar";
 import { FollowButton } from "../ui/FollowButton";
 import { X } from "../ui/Icons";
@@ -43,6 +46,10 @@ function UserProfileModalContent({
     return false;
   });
   const [isPending, setIsPending] = useState(false);
+  const router = useRouter();
+  const messaging = useOptionalMessaging();
+  const [opening, setOpening] = useState(false);
+  const [blockStep, setBlockStep] = useState<"idle" | "confirm" | "blocked">("idle");
 
   // Fetch full profile if opened with a username without full initial user
   const targetUsername = username ?? initialUser?.username;
@@ -132,6 +139,46 @@ function UserProfileModalContent({
     }
   }
 
+  /** Opens the direct conversation, creating it (as a message request) if needed. */
+  async function handleMessage() {
+    if (!targetUsername || opening) return;
+    setOpening(true);
+    setErrorMessage(null);
+    try {
+      const res = await getOrCreateDirectConversationAction(targetUsername);
+      if (!res.ok) {
+        setErrorMessage(res.message);
+        return;
+      }
+      await messaging?.refreshConversations();
+      onClose();
+      router.push(`/app/c/${res.conversation.id}`);
+    } catch {
+      setErrorMessage("Could not open the chat. Try again.");
+    } finally {
+      setOpening(false);
+    }
+  }
+
+  async function handleBlock(block: boolean) {
+    if (!targetUsername || isPending) return;
+    setIsPending(true);
+    setErrorMessage(null);
+    try {
+      const res = block ? await blockUserAction(targetUsername) : await unblockUserAction(targetUsername);
+      if (!res.ok) {
+        setErrorMessage(res.message);
+        return;
+      }
+      setBlockStep(block ? "blocked" : "idle");
+      await messaging?.refreshConversations();
+    } catch {
+      setErrorMessage("Action failed. Try again.");
+    } finally {
+      setIsPending(false);
+    }
+  }
+
   const name = profile?.displayName ?? profile?.username ?? targetUsername ?? "User";
   const handle = profile?.username ?? targetUsername ?? "";
   const bio = profile?.bio ?? null;
@@ -187,15 +234,48 @@ function UserProfileModalContent({
               </p>
             )}
 
-            {/* Actions: Follow / Unfollow */}
-            {!isCurrentUser && (
-              <div className="pt-2 flex justify-end">
+            {/* Actions: Message, Follow, Block */}
+            {!isCurrentUser && blockStep !== "blocked" && (
+              <div className="profile-actions">
+                <button type="button" className="btn btn--primary" onClick={handleMessage} disabled={opening || isLoading}>
+                  {opening ? "Opening…" : "Message"}
+                </button>
                 <FollowButton
                   isFollowing={isFollowing}
                   onToggle={handleFollowToggle}
                   disabled={isPending || isLoading}
                   size="md"
                 />
+                {blockStep === "idle" && (
+                  <button type="button" className="btn btn--ghost profile-actions__block" onClick={() => setBlockStep("confirm")}>
+                    Block
+                  </button>
+                )}
+              </div>
+            )}
+
+            {!isCurrentUser && blockStep === "confirm" && (
+              <div className="profile-confirm" role="alertdialog" aria-labelledby="block-confirm-text">
+                <p id="block-confirm-text">
+                  Block @{handle}? They won&apos;t be able to message you, and you won&apos;t see their requests.
+                </p>
+                <div className="profile-actions">
+                  <button type="button" className="btn btn--ghost" onClick={() => setBlockStep("idle")} disabled={isPending}>
+                    Cancel
+                  </button>
+                  <button type="button" className="btn btn--danger" onClick={() => handleBlock(true)} disabled={isPending}>
+                    {isPending ? "Blocking…" : "Block"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {!isCurrentUser && blockStep === "blocked" && (
+              <div className="profile-confirm" role="status">
+                <p>@{handle} is blocked.</p>
+                <button type="button" className="btn btn--ghost" onClick={() => handleBlock(false)} disabled={isPending}>
+                  Unblock
+                </button>
               </div>
             )}
           </>

@@ -1,3 +1,4 @@
+import { ViewTransition } from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { cache } from "react";
@@ -65,11 +66,13 @@ export default async function ConversationDetailPage({
   const initialHasMore = msgRes.ok ? msgRes.hasMore : false;
 
   return (
-    <ConversationView
-      conversationId={conversationId}
-      initialConversation={convRes.conversation}
-      initialMessages={initialMessages}
-      initialHasMore={initialHasMore}
-    />
+    <ViewTransition enter="vt-in" default="none">
+      <ConversationView
+        conversationId={conversationId}
+        initialConversation={convRes.conversation}
+        initialMessages={initialMessages}
+        initialHasMore={initialHasMore}
+      />
+    </ViewTransition>
   );
 }

@@ -148,7 +148,7 @@ function SearchOverlayContent({
               setSelectedIndex(0);
             }}
             placeholder="Search people by username or name..."
-            className="flex-1 bg-transparent text-sm text-white placeholder-ink-muted focus:outline-none"
+            className="input-bare flex-1 text-sm text-white placeholder-ink-muted"
             aria-label="Search people by username or name"
           />
           {query.trim() && (

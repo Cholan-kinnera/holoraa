@@ -317,7 +317,8 @@ export async function sendMessage(
       return { ok: false, message: MESSAGES.sessionExpired, expired: true };
     }
     if (response.status === 403) {
-      return { ok: false, message: extractErrorDetail(error, "You cannot send messages to this conversation.") };
+      // Fixed text on purpose: a blocked sender must not learn they were blocked.
+      return { ok: false, message: "Not delivered." };
     }
     if (response.status === 404) {
       return { ok: false, message: extractErrorDetail(error, "Conversation not found.") };

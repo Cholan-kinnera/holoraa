@@ -5,9 +5,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as actions from "@/app/app/actions";
+import * as messageActions from "@/app/app/messages/actions";
 import { UserProfileModal } from "./UserProfileModal";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
+const button = (root: HTMLElement, label: string) =>
+  [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) as HTMLButtonElement;
 
 describe("UserProfileModal Component", () => {
   let container: HTMLDivElement;
@@ -32,6 +39,7 @@ describe("UserProfileModal Component", () => {
     act(() => root.unmount());
     container.remove();
     vi.restoreAllMocks();
+    push.mockClear();
   });
 
   it("renders accessible dialog semantics and no inline styles", () => {
@@ -152,5 +160,61 @@ describe("UserProfileModal Component", () => {
     // Rolled back to Follow
     expect(button.textContent).toContain("Follow");
     expect(container.textContent).toContain("Too many follow requests");
+  });
+
+  it("Message opens the direct conversation and closes the modal", async () => {
+    const open = vi.spyOn(messageActions, "getOrCreateDirectConversationAction").mockResolvedValue({
+      ok: true,
+      created: true,
+      conversation: { id: "33333333-3333-4333-8333-333333333333" } as never,
+    });
+    const onClose = vi.fn();
+    act(() => root.render(<UserProfileModal user={mockUser} isOpen={true} onClose={onClose} />));
+
+    await act(async () => button(container, "Message").click());
+
+    expect(open).toHaveBeenCalledWith("aanya");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/app/c/33333333-3333-4333-8333-333333333333");
+  });
+
+  it("Message shows the API error and stays open", async () => {
+    vi.spyOn(messageActions, "getOrCreateDirectConversationAction").mockResolvedValue({
+      ok: false,
+      message: "You can't message this person.",
+    });
+    const onClose = vi.fn();
+    act(() => root.render(<UserProfileModal user={mockUser} isOpen={true} onClose={onClose} />));
+
+    await act(async () => button(container, "Message").click());
+
+    expect(container.textContent).toContain("You can't message this person.");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("Block asks for confirmation first, then blocks", async () => {
+    const block = vi.spyOn(messageActions, "blockUserAction").mockResolvedValue({ ok: true });
+    act(() => root.render(<UserProfileModal user={mockUser} isOpen={true} onClose={vi.fn()} />));
+
+    act(() => button(container, "Block").click());
+    expect(block).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Block @aanya?");
+
+    act(() => button(container, "Cancel").click());
+    expect(container.textContent).not.toContain("Block @aanya?");
+
+    act(() => button(container, "Block").click());
+    await act(async () => button(container.querySelector(".profile-confirm")!, "Block").click());
+
+    expect(block).toHaveBeenCalledWith("aanya");
+    expect(container.textContent).toContain("@aanya is blocked.");
+    expect(button(container, "Message")).toBeUndefined();
+  });
+
+  it("hides Message and Block on your own profile", () => {
+    act(() => root.render(<UserProfileModal user={mockUser} isOpen={true} onClose={vi.fn()} isCurrentUser />));
+    expect(button(container, "Message")).toBeUndefined();
+    expect(button(container, "Block")).toBeUndefined();
   });
 });
