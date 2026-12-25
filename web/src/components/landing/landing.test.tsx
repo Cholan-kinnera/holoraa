@@ -21,19 +21,32 @@ describe("landing page markup", () => {
     expect(html).toContain('<a class="skip-link" href="#main">Skip to content</a>');
   });
 
-  it("labels the hero conversation as an example", () => {
-    expect(html).toContain("An example conversation.");
+  it("labels the demo and the example people honestly", () => {
+    expect(html).toContain("Demo. Try sending Meera a message. Nothing you type leaves your browser.");
+    expect(html).toContain("Example chats. Stock photos, invented names.");
   });
 
-  it("marks every unbuilt feature as planned and states what is not encrypted end to end", () => {
+  it("marks every unbuilt feature as planned and says messages are not end-to-end encrypted", () => {
     expect(html).toContain("None of these are available yet.");
     expect(html.match(/>Planned</g)?.length).toBe(5);
-    expect(html).toContain("Messages are not end-to-end encrypted.");
+    expect(html).toContain("not end to end");
   });
 
-  it("loads nothing from third-party hosts", () => {
+  it("loads nothing from third-party hosts and serves every image itself", () => {
     expect(html).not.toMatch(/(src|href)="https?:\/\//);
     expect(html).not.toMatch(/unsplash|holoraa\.app/i);
+    const images = [...html.matchAll(/<img[^>]*src="([^"]+)"/g)].map((m) => m[1]);
+    expect(images.length).toBeGreaterThan(0);
+    for (const src of images) {
+      expect(src).toMatch(/^\/(people|brand)\//);
+    }
+  });
+
+  it("only links to routes that exist", () => {
+    const known = new Set(["/", "/#demo", "/#next", "/status", "/sign-in", "/privacy"]);
+    for (const [, href] of html.matchAll(/<a [^>]*href="([^"#][^"]*)"/g)) {
+      expect(known, `unknown link ${href}`).toContain(href);
+    }
   });
 
   it("does not invent social proof: no testimonials, logos, or user counts", () => {
@@ -52,9 +65,9 @@ describe("landing page markup", () => {
     }
   });
 
-  it("links to the status page and the principles, and no link is empty", () => {
+  it("links to the status and privacy pages, and no link is empty", () => {
     expect(html).toContain('href="/status"');
-    expect(html).toContain('href="#principles"');
+    expect(html).toContain('href="/privacy"');
     expect(html).not.toMatch(/href=""|href="#"/);
   });
 });

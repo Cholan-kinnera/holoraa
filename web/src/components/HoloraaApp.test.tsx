@@ -28,7 +28,7 @@ afterEach(() => {
 
 describe('HoloraaApp Component', () => {
   it('renders the hero headline and the sign-up call to action', () => {
-    expect(container.querySelector('h1')?.textContent).toBe('Talk with the people who matter. Leave the rest outside.');
+    expect(container.querySelector('h1')?.textContent).toBe('Your people, one quiet place.');
     const ctas = Array.from(container.querySelectorAll('a')).filter((el) => el.textContent === 'Get started');
     expect(ctas.length).toBeGreaterThan(0);
     for (const cta of ctas) {
@@ -36,14 +36,15 @@ describe('HoloraaApp Component', () => {
     }
   });
 
-  it('never renders the old mock workspace or fake people', () => {
+  it('never renders the old mock workspace and labels the example people', () => {
     expect(container.querySelector('[title*="Search People & Thoughts"]')).toBeNull();
     expect(container.textContent).not.toContain('People in your orbit');
-    expect(container.textContent).not.toMatch(/Aanya|Rohan|Kabir|knocked/);
+    expect(container.textContent).not.toMatch(/knocked|followers|Late Night Lounge/);
+    expect(container.textContent).toContain('Example chats. Stock photos, invented names.');
   });
 
   it('has the sections the navigation links to', () => {
-    expect(container.querySelector('#today')).not.toBeNull();
-    expect(container.querySelector('#principles')).not.toBeNull();
+    expect(container.querySelector('#demo')).not.toBeNull();
+    expect(container.querySelector('#next')).not.toBeNull();
   });
 });
