@@ -507,3 +507,34 @@ func TestDatabaseFaultDuringSessionCheckKeepsTheCookie(t *testing.T) {
 		t.Fatalf("the cookie was cleared during a database fault: %q", cleared)
 	}
 }
+
+func TestClientIPUsesForwardedAddressOnlyWithTheSecret(t *testing.T) {
+	secret := []byte("0123456789abcdef0123456789abcdef")
+	cases := []struct {
+		name   string
+		sec    Security
+		secret string
+		ip     string
+		want   string
+	}{
+		{"valid secret", Security{ClientIPSecret: secret}, string(secret), "203.0.113.7", "203.0.113.7"},
+		{"ipv6 forwarded", Security{ClientIPSecret: secret}, string(secret), "2001:db8::1", "2001:db8::1"},
+		{"wrong secret", Security{ClientIPSecret: secret}, "not-the-secret", "203.0.113.7", "192.0.2.1"},
+		{"missing secret", Security{ClientIPSecret: secret}, "", "203.0.113.7", "192.0.2.1"},
+		{"no secret configured", Security{}, "", "203.0.113.7", "192.0.2.1"},
+		{"malformed address", Security{ClientIPSecret: secret}, string(secret), "203.0.113.7, 10.0.0.1", "192.0.2.1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/v1/auth/otp", nil)
+			req.RemoteAddr = "192.0.2.1:1234"
+			req.Header.Set(ClientIPHeader, tc.ip)
+			if tc.secret != "" {
+				req.Header.Set(ClientIPSecretHeader, tc.secret)
+			}
+			if got := tc.sec.ClientIP(req); got != tc.want {
+				t.Fatalf("ClientIP = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

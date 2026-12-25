@@ -298,3 +298,27 @@ func TestTrustedProxiesRejectsInvalidEntries(t *testing.T) {
 		assertSetting(t, err, EnvTrustedProxies)
 	}
 }
+
+func TestClientIPSecretOptionalAndBounded(t *testing.T) {
+	cfg, err := Load(fakeEnv(map[string]string{EnvDatabaseURL: validDSNForAuth}))
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+	if len(cfg.ClientIPSecret) != 0 {
+		t.Fatal("ClientIPSecret is set by default, want empty")
+	}
+
+	good := strings.Repeat("s", 32)
+	cfg, err = Load(fakeEnv(map[string]string{EnvDatabaseURL: validDSNForAuth, EnvClientIPSecret: good}))
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+	if string(cfg.ClientIPSecret) != good {
+		t.Fatal("ClientIPSecret was not loaded")
+	}
+
+	for _, bad := range []string{"short", strings.Repeat("s", 257)} {
+		_, err = Load(fakeEnv(map[string]string{EnvDatabaseURL: validDSNForAuth, EnvClientIPSecret: bad}))
+		assertSetting(t, err, EnvClientIPSecret)
+	}
+}

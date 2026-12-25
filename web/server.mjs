@@ -1,5 +1,6 @@
 import http from "node:http";
 import https from "node:https";
+import { isIP } from "node:net";
 import next from "next";
 
 const dev = process.env.NODE_ENV !== "production";
@@ -96,6 +97,17 @@ server.on("upgrade", (req, clientSocket, head) => {
     ...req.headers,
     host: [80, 443].includes(backendTarget.port) ? backendTarget.hostname : `${backendTarget.hostname}:${backendTarget.port}`,
   };
+  // Never pass on a browser's own client-IP headers; set them only from the
+  // configured edge header (same rule as src/lib/auth/client-ip.ts, D11).
+  delete proxyHeaders["x-holoraa-client-ip"];
+  delete proxyHeaders["x-holoraa-client-ip-secret"];
+  const ipHeader = process.env.HOLORAA_CLIENT_IP_HEADER?.trim().toLowerCase();
+  const ipSecret = process.env.HOLORAA_CLIENT_IP_SECRET?.trim();
+  const forwardedIp = ipHeader ? String(req.headers[ipHeader] ?? "").trim() : "";
+  if (ipSecret && isIP(forwardedIp) !== 0) {
+    proxyHeaders["x-holoraa-client-ip"] = forwardedIp;
+    proxyHeaders["x-holoraa-client-ip-secret"] = ipSecret;
+  }
 
   const proxyReq = backendTarget.client.request({
     hostname: backendTarget.hostname,

@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers";
 
 import { createApiClient, readApiBaseUrl, type ApiClient } from "@/lib/api/client";
 
+import { clientIpHeaders } from "./client-ip";
 import { isSessionCookieName, sessionCookieHeader, type AppliedCookie } from "./cookies";
 import { loadSession, MESSAGES, type SessionState } from "./flows";
 
@@ -39,7 +40,7 @@ export async function readOnlyContext(): Promise<ReadOnlyContext> {
   if (baseUrl === null) {
     return { ok: false, message: "Sign-in is not configured on this server." };
   }
-  return { ok: true, client: createApiClient(baseUrl) };
+  return { ok: true, client: createApiClient(baseUrl, clientIpHeaders(await headers())) };
 }
 
 /**
@@ -57,7 +58,7 @@ export async function requestContext(): Promise<RequestContext> {
   if (!origin || !isValidOrigin(origin)) {
     return { ok: false, message: MESSAGES.generic };
   }
-  return { ok: true, client: createApiClient(baseUrl), origin };
+  return { ok: true, client: createApiClient(baseUrl, clientIpHeaders(h)), origin };
 }
 
 /** The session cookie header the browser sent with this request, or null. */
@@ -74,7 +75,7 @@ export const getSession = cache(async (): Promise<SessionState> => {
   if (baseUrl === null) {
     return { state: "unavailable" };
   }
-  return loadSession(createApiClient(baseUrl), await currentCookieHeader());
+  return loadSession(createApiClient(baseUrl, clientIpHeaders(await headers())), await currentCookieHeader());
 });
 
 /** Expires every session cookie the browser sent. Used when sign-out cannot be confirmed by the API. */

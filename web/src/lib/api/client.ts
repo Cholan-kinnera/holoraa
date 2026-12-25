@@ -30,6 +30,7 @@ export function readApiBaseUrl(env: Readonly<Record<string, string | undefined>>
   }
 }
 
-export function createApiClient(baseUrl: string): ApiClient {
-  return createClient<paths>({ baseUrl });
+/** `headers` are sent on every call, e.g. the browser's forwarded address. */
+export function createApiClient(baseUrl: string, headers: Record<string, string> = {}): ApiClient {
+  return createClient<paths>({ baseUrl, headers });
 }

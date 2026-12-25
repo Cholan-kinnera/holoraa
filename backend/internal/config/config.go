@@ -25,6 +25,7 @@ const (
 	EnvAuthSecret     = "HOLORAA_AUTH_SECRET"
 	EnvAllowedOrigins = "HOLORAA_ALLOWED_ORIGINS"
 	EnvTrustedProxies = "HOLORAA_TRUSTED_PROXIES"
+	EnvClientIPSecret = "HOLORAA_CLIENT_IP_SECRET"
 	EnvCookieSecure   = "HOLORAA_COOKIE_SECURE"
 	EnvMailProvider   = "HOLORAA_MAIL_PROVIDER"
 	EnvMailOutboxDir  = "HOLORAA_MAIL_OUTBOX_DIR"
@@ -63,6 +64,7 @@ const (
 	maxDatabaseURLLen    = 2048
 	maxOriginsLen        = 1024
 	maxTrustedProxiesLen = 2048
+	maxClientIPSecretLen = 256
 	maxMailFromLen       = 320
 	maxResendKeyLen      = 256
 	maxOutboxDirLen      = 512
@@ -90,6 +92,9 @@ type Config struct {
 	AuthSecret     []byte
 	AllowedOrigins []string
 	TrustedProxies []netip.Prefix
+	// ClientIPSecret is shared with the web server, which uses it to pass on the
+	// browser's address. Empty means forwarded addresses are never trusted.
+	ClientIPSecret []byte
 	CookieSecure   bool
 	// CookieName follows the production rule: the __Host- prefix applies when
 	// the cookie is Secure, and plain HTTP development uses the unprefixed name.
@@ -155,6 +160,12 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, &Error{Setting: EnvTrustedProxies, Reason: err.Error()}
 	}
 	cfg.TrustedProxies = trustedProxies
+
+	clientIPSecret := strings.TrimSpace(getenv(EnvClientIPSecret))
+	if clientIPSecret != "" && (len(clientIPSecret) < minAuthSecretLen || len(clientIPSecret) > maxClientIPSecretLen) {
+		return Config{}, &Error{Setting: EnvClientIPSecret, Reason: fmt.Sprintf("must be %d to %d characters when set", minAuthSecretLen, maxClientIPSecretLen)}
+	}
+	cfg.ClientIPSecret = []byte(clientIPSecret)
 
 	secure, err := parseBool(valueOr(getenv(EnvCookieSecure), "true"))
 	if err != nil {
