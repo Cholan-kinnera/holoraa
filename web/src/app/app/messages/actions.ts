@@ -1,5 +1,6 @@
 "use server";
 
+import { CHAT_THEMES, CHAT_WALLPAPERS, type ChatTheme, type ChatWallpaper } from "@/lib/messaging/look";
 import { revalidatePath } from "next/cache";
 
 import { readApiBaseUrl } from "@/lib/api/client";
@@ -16,6 +17,7 @@ import {
   getReactions,
   setReaction,
   setTempChat,
+  setChatLook,
   setConversationPreferences,
   type ServerReaction,
   getConversation,
@@ -832,5 +834,28 @@ export async function createCallIceAction(callId: string): Promise<FlowResult<Ca
     cookieHeader: await currentCookieHeader(),
     csrfToken: session.csrfToken,
     callId,
+  });
+}
+
+export async function setChatLookAction(conversationId: string, theme: ChatTheme, wallpaper: ChatWallpaper): Promise<FlowResult> {
+  const invalid = validateUuid(conversationId, "conversation ID");
+  if (invalid || !CHAT_THEMES.some((t) => t.id === theme) || !CHAT_WALLPAPERS.some((w) => w.id === wallpaper)) {
+    return { ok: false, message: invalid ?? "Choose one of the looks." };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  const session = await getSession();
+  if (session.state !== "signed-in") {
+    return { ok: false, message: "Your session has ended. Sign in again to continue.", expired: true };
+  }
+  return setChatLook(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    csrfToken: session.csrfToken,
+    conversationId,
+    theme,
+    wallpaper,
   });
 }

@@ -287,6 +287,9 @@ export function MessagingProvider({
     const unsubTemp = subscribe("temp.updated", (payload) => {
       dispatch({ type: "TEMP_UPDATED", ...payload });
     });
+    const unsubLook = subscribe("look.updated", (payload) => {
+      dispatch({ type: "LOOK_UPDATED", ...payload });
+    });
     const onShown = () => {
       const active = stateRef.current.activeConversationId;
       if (!document.hidden && active) void markAsRead(active);
@@ -306,6 +309,7 @@ export function MessagingProvider({
       unsubUpdated();
       unsubDeleted();
       unsubTemp();
+      unsubLook();
       document.removeEventListener("visibilitychange", onShown);
     };
   }, [subscribe, markAsRead, user.id]);

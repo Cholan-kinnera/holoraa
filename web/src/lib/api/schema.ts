@@ -299,6 +299,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/conversations/{id}/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a chat's theme and wallpaper
+         * @description Shared by both people. Accepted, unblocked chats only.
+         */
+        put: operations["setChatLook"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/conversations/{id}/temp": {
         parameters: {
             query?: never;
@@ -1120,8 +1140,14 @@ export interface components {
             /** @description The request path that produced the problem. Never includes the query string. */
             instance?: string;
         };
+        /** @enum {string} */
+        ChatTheme: "default" | "ocean" | "forest" | "sunset" | "rose";
+        /** @enum {string} */
+        ChatWallpaper: "default" | "plain" | "aurora" | "dusk" | "grid";
         Conversation: {
             tempOn?: boolean;
+            theme?: components["schemas"]["ChatTheme"];
+            wallpaper?: components["schemas"]["ChatWallpaper"];
             /** Format: uuid */
             id: string;
             /** @enum {string} */
@@ -1771,6 +1797,38 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             415: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setChatLook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    theme: components["schemas"]["ChatTheme"];
+                    wallpaper: components["schemas"]["ChatWallpaper"];
+                };
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

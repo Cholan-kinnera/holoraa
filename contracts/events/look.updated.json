@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://holoraa.app/schemas/events/look.updated.v1.json",
+  "title": "LookUpdatedEvent",
+  "description": "Sent to both participants when a chat's theme or wallpaper changes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "timestamp",
+    "payload"
+  ],
+  "properties": {
+    "v": {
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "type": "string",
+      "const": "look.updated"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conversationId",
+        "theme",
+        "wallpaper"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "theme": {
+          "type": "string",
+          "enum": [
+            "default",
+            "ocean",
+            "forest",
+            "sunset",
+            "rose"
+          ]
+        },
+        "wallpaper": {
+          "type": "string",
+          "enum": [
+            "default",
+            "plain",
+            "aurora",
+            "dusk",
+            "grid"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import type { ChatTheme, ChatWallpaper } from "./look";
 import type { ApiClient } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import { parseRetryAfterHeader } from "./retry-after";
@@ -791,6 +792,29 @@ export async function setTempChat(
       params: { path: { id: input.conversationId } },
       headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
       body: { enabled: input.enabled },
+    });
+    if (response.status === 204) return { ok: true };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
+  });
+}
+
+export async function setChatLook(
+  client: ApiClient,
+  input: {
+    origin: string;
+    cookieHeader: string | null;
+    csrfToken: string;
+    conversationId: string;
+    theme: ChatTheme;
+    wallpaper: ChatWallpaper;
+  },
+): Promise<FlowResult> {
+  return attempt(async (): Promise<FlowResult> => {
+    const { error, response } = await client.PUT("/v1/conversations/{id}/look", {
+      params: { path: { id: input.conversationId } },
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+      body: { theme: input.theme, wallpaper: input.wallpaper },
     });
     if (response.status === 204) return { ok: true };
     if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };

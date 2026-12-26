@@ -42,12 +42,12 @@ LIMIT 500;
 
 -- Conversations
 -- name: GetConversationByID :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper
 FROM conversations
 WHERE id = $1;
 
 -- name: GetConversationForUpdate :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper
 FROM conversations
 WHERE id = $1
 -- Not FOR UPDATE: MarkRead holds a member row and then inserts an outbox event,
@@ -55,7 +55,7 @@ WHERE id = $1
 FOR NO KEY UPDATE;
 
 -- name: GetDirectConversationByUsers :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper
 FROM conversations
 WHERE user_a_id = LEAST(@user_a::uuid, @user_b::uuid)
   AND user_b_id = GREATEST(@user_a::uuid, @user_b::uuid);
@@ -67,14 +67,14 @@ INSERT INTO conversations (
 VALUES (
     $1, 'direct', $2, LEAST(@user_a::uuid, @user_b::uuid), GREATEST(@user_a::uuid, @user_b::uuid), @initiated_by::uuid
 )
-RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on;
+RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper;
 
 -- name: UpdateConversationStatus :one
 UPDATE conversations
 SET status = $2, updated_at = now(),
     accepted_at = CASE WHEN $2 = 'accepted' THEN now() ELSE accepted_at END
 WHERE id = $1
-RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on;
+RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper;
 
 -- name: IncrementConversationSequence :one
 UPDATE conversations
@@ -93,6 +93,8 @@ SELECT
     c.created_at,
     c.updated_at,
     c.temp_on,
+    c.theme,
+    c.wallpaper,
     cm.last_read_sequence,
     cm.receipt_sequence,
     cm.pinned,
@@ -143,6 +145,8 @@ SELECT
     c.created_at,
     c.updated_at,
     c.temp_on,
+    c.theme,
+    c.wallpaper,
     cm.last_read_sequence,
     cm.receipt_sequence,
     cm.pinned,
@@ -590,6 +594,9 @@ WHERE id = ANY(@session_ids::uuid[])
 
 -- name: SetConversationTemp :exec
 UPDATE conversations SET temp_on = @temp_on::boolean WHERE id = @conversation_id::uuid;
+
+-- name: SetConversationLook :exec
+UPDATE conversations SET theme = @theme::text, wallpaper = @wallpaper::text WHERE id = @conversation_id::uuid;
 
 -- name: DeleteTemporaryMessages :many
 -- Hard delete, like DeleteOwnMessage. A temporary message goes once the other

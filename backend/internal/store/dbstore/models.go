@@ -51,6 +51,8 @@ type Conversation struct {
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 	AcceptedAt          pgtype.Timestamptz `json:"accepted_at"`
 	TempOn              bool               `json:"temp_on"`
+	Theme               string             `json:"theme"`
+	Wallpaper           string             `json:"wallpaper"`
 }
 
 type ConversationMember struct {

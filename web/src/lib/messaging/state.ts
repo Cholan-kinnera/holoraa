@@ -1,3 +1,4 @@
+import type { ChatTheme, ChatWallpaper } from "./look";
 import type { Conversation, Message } from "./flows";
 import type {
   ConversationReadPayload,
@@ -349,6 +350,7 @@ export type MessagingAction =
     }
   | { type: "PREFERENCES_UPDATED"; conversationId: string; pinned?: boolean; muted?: boolean }
   | { type: "TEMP_UPDATED"; conversationId: string; enabled: boolean }
+  | { type: "LOOK_UPDATED"; conversationId: string; theme: ChatTheme; wallpaper: ChatWallpaper }
   /** After a reconnect: temporary messages may have been deleted unseen. */
   | { type: "FORGET_TEMP_CHATS"; conversationIds: string[] }
   | {
@@ -852,6 +854,14 @@ function reduce(
           state.conversations.map((c) =>
             c.id === action.conversationId ? { ...c, pinned: action.pinned ?? c.pinned, muted: action.muted ?? c.muted } : c,
           ),
+        ),
+      };
+
+    case "LOOK_UPDATED":
+      return {
+        ...state,
+        conversations: state.conversations.map((c) =>
+          c.id === action.conversationId ? { ...c, theme: action.theme, wallpaper: action.wallpaper } : c,
         ),
       };
 

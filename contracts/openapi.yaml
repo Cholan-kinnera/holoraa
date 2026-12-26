@@ -494,6 +494,44 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/conversations/{id}/look:
+    put:
+      operationId: setChatLook
+      summary: Set a chat's theme and wallpaper
+      description: Shared by both people. Accepted, unblocked chats only.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [theme, wallpaper]
+              properties:
+                theme: { $ref: "#/components/schemas/ChatTheme" }
+                wallpaper: { $ref: "#/components/schemas/ChatWallpaper" }
+      responses:
+        "204":
+          description: Saved.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
   /v1/conversations/{id}/temp:
     put:
       operationId: setTempChat
@@ -2075,6 +2113,12 @@ components:
         instance:
           type: string
           description: The request path that produced the problem. Never includes the query string.
+    ChatTheme:
+      type: string
+      enum: [default, ocean, forest, sunset, rose]
+    ChatWallpaper:
+      type: string
+      enum: [default, plain, aurora, dusk, grid]
     Conversation:
       type: object
       additionalProperties: false
@@ -2082,6 +2126,10 @@ components:
       properties:
         tempOn:
           type: boolean
+        theme:
+          $ref: "#/components/schemas/ChatTheme"
+        wallpaper:
+          $ref: "#/components/schemas/ChatWallpaper"
         id:
           type: string
           format: uuid

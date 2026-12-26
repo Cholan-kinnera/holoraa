@@ -3,6 +3,8 @@
  * and contracts in contracts/events/*.json.
  */
 
+import type { ChatTheme, ChatWallpaper } from "./look";
+
 export const REALTIME_SUBPROTOCOL_BASE = "holoraa" as const;
 export const REALTIME_TICKET_SUBPROTOCOL_PREFIX = "holoraa-ticket." as const;
 
@@ -149,6 +151,7 @@ export interface RealtimeEventMap {
   "reaction.updated": ReactionUpdatedPayload;
   "presence.snapshot": { presence: PresenceUpdatedPayload[] };
   "temp.updated": { conversationId: string; enabled: boolean };
+  "look.updated": { conversationId: string; theme: ChatTheme; wallpaper: ChatWallpaper };
   "call.signal": CallSignalPayload;
 }
 

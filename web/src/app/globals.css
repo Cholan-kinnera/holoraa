@@ -7259,3 +7259,110 @@ button.msg-quote {
     aspect-ratio: 3 / 4;
   }
 }
+
+/* Chat looks (M18). Theme colours stay dark enough for white text in both app themes. */
+[data-chat-theme="default"] {
+  --bubble-mine: linear-gradient(135deg, #4f5bd5, #7a4fd6);
+}
+[data-chat-theme="ocean"] {
+  --bubble-mine: linear-gradient(135deg, #0b6aa8, #0f766e);
+}
+[data-chat-theme="forest"] {
+  --bubble-mine: linear-gradient(135deg, #1f7a46, #4d6b1f);
+}
+[data-chat-theme="sunset"] {
+  --bubble-mine: linear-gradient(135deg, #b4481f, #a82d55);
+}
+[data-chat-theme="rose"] {
+  --bubble-mine: linear-gradient(135deg, #b02a6b, #7c3aa8);
+}
+
+.thread[data-chat-wallpaper="plain"] .thread__viewport,
+.chat-look__swatch[data-chat-wallpaper="plain"] {
+  background-image: none;
+}
+.thread[data-chat-wallpaper="aurora"] .thread__viewport,
+.chat-look__swatch[data-chat-wallpaper="aurora"] {
+  background-image: radial-gradient(80% 50% at 0% 0%, rgb(45 212 191 / 0.2), transparent 70%),
+    radial-gradient(80% 60% at 100% 100%, rgb(139 92 246 / 0.22), transparent 70%);
+  background-size: auto;
+}
+.thread[data-chat-wallpaper="dusk"] .thread__viewport,
+.chat-look__swatch[data-chat-wallpaper="dusk"] {
+  background-image: linear-gradient(180deg, rgb(99 102 241 / 0.16), transparent 45%, rgb(244 114 82 / 0.16));
+  background-size: auto;
+}
+.thread[data-chat-wallpaper="grid"] .thread__viewport,
+.chat-look__swatch[data-chat-wallpaper="grid"] {
+  background-image: linear-gradient(rgb(148 152 190 / 0.12) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(148 152 190 / 0.12) 1px, transparent 1px);
+  background-size: 1.5rem 1.5rem;
+}
+
+.chat-look {
+  width: min(26rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: var(--space-5);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-oled-surface);
+  color: inherit;
+}
+.chat-look::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+.chat-look h2,
+.chat-look p {
+  margin: 0 0 var(--space-3);
+}
+.chat-look fieldset {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  border: 0;
+}
+.chat-look legend {
+  padding: 0 0 var(--space-2);
+  font-weight: 600;
+}
+.chat-look__choice {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+/* The radio stays for keyboards and screen readers; the swatch shows the choice. */
+.chat-look__choice input {
+  position: absolute;
+  opacity: 0;
+}
+.chat-look__swatch {
+  width: 3rem;
+  height: 3rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background-image: radial-gradient(rgb(167 171 195 / 0.5) 1px, transparent 1px);
+  background-size: 0.5rem 0.5rem;
+}
+.chat-look__swatch--theme {
+  background: var(--bubble-mine);
+  border-radius: 50%;
+}
+.chat-look__choice input:checked + .chat-look__swatch {
+  outline: 2px solid var(--fg, currentColor);
+  outline-offset: 2px;
+}
+.chat-look__choice input:focus-visible + .chat-look__swatch {
+  outline: 2px solid #7c8cff;
+  outline-offset: 2px;
+}
+.chat-look form {
+  text-align: right;
+}
+.chat-look__error {
+  color: #e5484d;
+}
