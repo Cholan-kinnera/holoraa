@@ -6,7 +6,9 @@ import { revalidatePath } from "next/cache";
 import {
   deleteAccount,
   followUser,
+  getNotes,
   getNotifications,
+  setNote,
   markNotificationsSeen,
   getPublicProfile,
   saveProfile,
@@ -15,6 +17,7 @@ import {
   unfollowUser,
   uploadAvatar,
   type FlowResult,
+  type Note,
   type Notification,
   type UserSummary,
 } from "@/lib/auth/flows";
@@ -198,6 +201,25 @@ export async function markNotificationsSeenAction(through: string): Promise<Flow
     cookieHeader: await currentCookieHeader(),
     through,
   });
+}
+
+export async function getNotesAction(): Promise<FlowResult<{ notes: Note[] }>> {
+  const context = await readOnlyContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  return getNotes(context.client, await currentCookieHeader());
+}
+
+export async function setNoteAction(body: string | null): Promise<FlowResult> {
+  if (body !== null && (typeof body !== "string" || body.length > 240)) {
+    return { ok: false, message: "A note is 1 to 60 characters on one line." };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  return setNote(context.client, { origin: context.origin, cookieHeader: await currentCookieHeader(), body });
 }
 
 /** Authenticated user discovery search action. */

@@ -44,6 +44,10 @@ export default function PrivacyPage() {
             Reactions are end-to-end encrypted like messages. We can see who reacted to which message and when, not
             what they chose.
           </li>
+          <li>
+            Your note, if you write one, for 24 hours. The people you chat with can see it; it is not end-to-end
+            encrypted.
+          </li>
           <li>One session cookie that keeps you signed in. It cannot be read by scripts on the page.</li>
         </ul>
 

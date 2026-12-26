@@ -11,6 +11,7 @@ import type { Conversation } from "@/lib/messaging/flows";
 
 import { AppNav } from "./AppNav";
 import { ConversationList } from "./ConversationList";
+import { NotesProvider } from "./Notes";
 import { OpenProfileContext, OpenSearchContext } from "./OpenProfile";
 import { PeopleRow } from "./PeopleRow";
 import { ProfileMenu } from "./ProfileMenu";
@@ -56,6 +57,7 @@ export function AppShell({
     <MessagingProvider user={user} initialConversations={initialConversations}>
       <OpenProfileContext.Provider value={openProfile}>
       <OpenSearchContext.Provider value={openSearch}>
+      <NotesProvider>
       <ShellFrame
         nav={<AppNav account={<ProfileMenu user={user} signOut={() => signOutHere(user.id)} />} />}
         sidebar={
@@ -90,6 +92,7 @@ export function AppShell({
       >
         {children}
       </ShellFrame>
+      </NotesProvider>
       </OpenSearchContext.Provider>
       </OpenProfileContext.Provider>
 

@@ -113,6 +113,12 @@ type MessageReaction struct {
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
+type Note struct {
+	UserID    string             `json:"user_id"`
+	Body      string             `json:"body"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type OutboxEvent struct {
 	ID             int64              `json:"id"`
 	EventType      string             `json:"event_type"`
