@@ -10,11 +10,20 @@ export interface IceConfig {
   relayOnly: boolean;
 }
 
+/** What a side is showing on top of the audio. */
+export type VideoKind = "off" | "camera" | "screen";
+export type Facing = "user" | "environment";
+
+/** Caps what the relay carries, in bits per second. */
+const MAX_BITRATE = { camera: 800_000, screen: 1_500_000 };
+
 export interface CallDeps {
   me: string;
   /** False when the socket is not connected. */
   send: (signal: CallSignal) => boolean;
   media: () => Promise<MediaStream>;
+  camera: (facing: Facing) => Promise<MediaStreamTrack>;
+  screen: () => Promise<MediaStreamTrack>;
   peer: (config: RTCConfiguration) => RTCPeerConnection;
   ice: (callId: string) => Promise<IceConfig>;
   seal: (context: CallContext, role: SdpRole, sdp: string) => Promise<string>;
@@ -23,6 +32,8 @@ export interface CallDeps {
   uuid: () => string;
   onChange: (view: CallView | null) => void;
   onRemote: (stream: MediaStream | null) => void;
+  onRemoteVideo: (track: MediaStreamTrack | null) => void;
+  onLocalVideo: (track: MediaStreamTrack | null) => void;
 }
 
 export type CallPhase = "calling" | "ringing" | "incoming" | "connecting" | "active" | "ended";
@@ -33,6 +44,12 @@ export interface CallView {
   peerId: string;
   phase: CallPhase;
   muted: boolean;
+  sending: VideoKind;
+  /** What the other side says it is showing. */
+  receiving: VideoKind;
+  facing: Facing;
+  /** A problem that doesn't end the call. */
+  notice?: string;
   /** When audio connected (ms). */
   since?: number;
   /** Why it ended, in plain words. */
@@ -64,6 +81,13 @@ interface Session {
   stream?: MediaStream;
   /** The offer as signed, which the answer is tied to. */
   offer?: string;
+  /** The video slot every call has, empty until a camera or screen is put in it. */
+  video?: RTCRtpSender;
+  videoTrack?: MediaStreamTrack;
+  /** Counts camera and share taps, so only the latest one takes effect. */
+  videoRequest: number;
+  /** Tells the other side what the slot holds. Encrypted like the media. */
+  channel?: RTCDataChannel;
   pc?: RTCPeerConnection;
   callee: boolean;
   /** The other side knows about this call from this tab, so it must be told when it ends. */
@@ -93,9 +117,9 @@ export class CallController {
     return this.deps.send({ conversationId, callId, kind, ...extra });
   }
 
-  private begin(view: Omit<CallView, "muted">): Session {
+  private begin(view: Pick<CallView, "callId" | "conversationId" | "peerId" | "phase">): Session {
     if (this.session) this.release(this.session);
-    const s: Session = { view: { ...view, muted: false }, callee: view.phase === "incoming", joined: false, heard: false };
+    const s: Session = { videoRequest: 0, view: { ...view, muted: false, sending: "off", receiving: "off", facing: "user" }, callee: view.phase === "incoming", joined: false, heard: false };
     this.session = s;
     this.deps.onChange(s.view);
     return s;
@@ -106,12 +130,19 @@ export class CallController {
     clearTimeout(s.drop);
     s.stream?.getTracks().forEach((t) => t.stop());
     s.stream = undefined;
+    s.videoTrack?.stop();
+    s.videoTrack = undefined;
+    s.video = undefined;
+    if (s.channel) s.channel.onmessage = s.channel.onopen = null;
+    s.channel = undefined;
     if (s.pc) {
       s.pc.onconnectionstatechange = null;
       s.pc.ontrack = null;
       s.pc.close();
       s.pc = undefined;
       this.deps.onRemote(null);
+      this.deps.onRemoteVideo(null);
+      this.deps.onLocalVideo(null);
     }
   }
 
@@ -230,6 +261,60 @@ export class CallController {
     this.update(s, { muted });
   }
 
+  /** Turns the camera or screen share on or off. Only once the call is connected. */
+  async show(kind: VideoKind, facing?: Facing): Promise<void> {
+    const s = this.session;
+    if (!s?.video || s.view.phase !== "active") return;
+    const sender = s.video;
+    const side = facing ?? s.view.facing;
+    const request = ++s.videoRequest;
+    let track: MediaStreamTrack | undefined;
+    if (kind !== "off") {
+      const latest = () => this.live(s) && s.videoRequest === request;
+      try {
+        // Flipping: phones give one camera at a time, so let the old one go first.
+        if (kind === "camera" && s.view.sending === "camera") s.videoTrack?.stop();
+        track = await (kind === "camera" ? this.deps.camera(side) : this.deps.screen());
+      } catch {
+        // Closing the screen picker is a choice, not a problem.
+        if (!latest() || kind === "screen") return;
+        await this.show("off");
+        return this.update(s, { notice: "Camera unavailable" });
+      }
+      // A later tap or the end of the call wins over a slow prompt.
+      if (!latest()) return track.stop();
+    }
+    // Held and shown before anything else is awaited: hanging up can always stop
+    // it, and the screen never says "off" while something is being sent.
+    if (s.videoTrack !== track) s.videoTrack?.stop();
+    s.videoTrack = track;
+    // The browser's own "Stop sharing" bar.
+    if (track) track.onended = () => void (s.videoTrack === track && this.show("off"));
+    this.update(s, { sending: kind, facing: side, notice: undefined });
+    this.deps.onLocalVideo(track ?? null);
+    const current = () => this.live(s) && s.videoTrack === track;
+    try {
+      if (track && kind !== "off") {
+        // Capped before it is attached: without the cap nothing is sent.
+        const params = sender.getParameters();
+        if (!params.encodings.length) throw new Error("no way to cap this video");
+        for (const encoding of params.encodings) encoding.maxBitrate = MAX_BITRATE[kind];
+        await sender.setParameters(params);
+        if (!current()) return;
+      }
+      await sender.replaceTrack(track ?? null);
+    } catch {
+      if (!track || !current()) return;
+      await this.show("off");
+      return this.update(s, { notice: "Video isn’t available in this browser" });
+    }
+    if (current()) this.announce(s);
+  }
+
+  private announce(s: Session) {
+    if (s.channel?.readyState === "open") s.channel.send(s.view.sending);
+  }
+
   receive(p: CallSignalPayload): void {
     const mine = p.fromUserId === this.deps.me;
     const s = this.session;
@@ -280,10 +365,22 @@ export class CallController {
   private async connect(s: Session): Promise<RTCPeerConnection | null> {
     const { iceServers, relayOnly } = await this.deps.ice(s.view.callId);
     if (!this.live(s) || !s.stream) return null;
-    const pc = this.deps.peer({ iceServers, iceTransportPolicy: relayOnly ? "relay" : "all" });
+    const pc = this.deps.peer({ iceServers, iceTransportPolicy: relayOnly ? "relay" : "all", bundlePolicy: "max-bundle" });
     s.pc = pc;
     for (const track of s.stream.getTracks()) pc.addTrack(track, s.stream);
-    pc.ontrack = (e) => this.deps.onRemote(e.streams[0] ?? null);
+    // The caller makes the video slot; the callee finds it in the offer.
+    if (!s.callee) s.video = pc.addTransceiver("video", { direction: "sendrecv", streams: [s.stream] }).sender;
+    const channel = pc.createDataChannel("state", { negotiated: true, id: 0 });
+    s.channel = channel;
+    channel.onopen = () => this.announce(s);
+    channel.onmessage = (e) => {
+      const kind: unknown = e.data;
+      if (this.live(s) && (kind === "off" || kind === "camera" || kind === "screen")) this.update(s, { receiving: kind });
+    };
+    pc.ontrack = (e) => {
+      if (e.track.kind === "video") this.deps.onRemoteVideo(e.track);
+      else this.deps.onRemote(e.streams[0] ?? null);
+    };
     pc.onconnectionstatechange = () => {
       if (!this.live(s)) return;
       const state = pc.connectionState;
@@ -344,6 +441,11 @@ export class CallController {
       const pc = await this.connect(s);
       if (!pc) return;
       await pc.setRemoteDescription({ type: "offer", sdp });
+      const slot = pc.getTransceivers().find((t) => t.receiver.track.kind === "video");
+      if (slot) {
+        slot.direction = "sendrecv";
+        s.video = slot.sender;
+      }
       await this.describe(s, pc, "answer");
     } catch {
       this.finish(s, "failed");

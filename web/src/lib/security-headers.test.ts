@@ -32,9 +32,9 @@ describe("securityHeaders", () => {
     }
   });
 
-  it("denies device and tracking features (bar our own microphone), and isolates the origin", () => {
+  it("denies device and tracking features (bar what our own calls use), and isolates the origin", () => {
     const byName = Object.fromEntries(securityHeaders(true).map((h) => [h.key, h.value]));
-    for (const feature of ["camera=()", "microphone=(self)", "geolocation=()", "browsing-topics=()"]) {
+    for (const feature of ["camera=(self)", "microphone=(self)", "display-capture=(self)", "geolocation=()", "browsing-topics=()"]) {
       expect(byName["Permissions-Policy"]).toContain(feature);
     }
     expect(byName["Cross-Origin-Opener-Policy"]).toBe("same-origin");

@@ -72,15 +72,17 @@ export default function PrivacyPage() {
           <li>One session cookie that keeps you signed in. It cannot be read by scripts on the page.</li>
         </ul>
 
-        <h2>Voice calls</h2>
+        <h2>Calls</h2>
         <ul>
           <li>
             Who called whom, when and for how long is kept for 60 days. After an account or chat is deleted, what is
             left no longer names it.
           </li>
           <li>
-            Call audio is encrypted between the two devices. It goes through a Cloudflare relay, which cannot listen to
-            it, so your IP address is hidden from the other person.
+            Call audio, video and screen sharing are encrypted between the two devices. It goes through a Cloudflare relay, which cannot listen to
+            or watch
+            them, so your IP address is hidden from the other person. Your camera and screen are used only after you
+            turn them on.
           </li>
           <li>The other person can record a call with other tools.</li>
         </ul>

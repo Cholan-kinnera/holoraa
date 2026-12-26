@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { createCallIceAction, getCallConfigAction } from "@/app/app/messages/actions";
 import { Avatar } from "@/components/ui/Avatar";
 import { CallController, type CallView } from "@/lib/calls/call";
+import { CallVideo } from "./CallVideo";
 import { openDescription, sealDescription } from "@/lib/calls/signature";
 import { device, trustsPeerKey } from "@/lib/e2e/client";
 import { generateUuid } from "@/lib/messaging/useRealtimeSocket";
@@ -82,6 +83,8 @@ export function CallProvider({ userId, children }: { userId: string; children: R
   const [view, setView] = useState<CallView | null>(null);
   const [remote, setRemote] = useState<MediaStream | null>(null);
   const [blocked, setBlocked] = useState(false);
+  const [remoteVideo, setRemoteVideo] = useState<MediaStreamTrack | null>(null);
+  const [localVideo, setLocalVideo] = useState<MediaStreamTrack | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const [calls, setCalls] = useState<CallController | null>(null);
 
@@ -90,6 +93,12 @@ export function CallProvider({ userId, children }: { userId: string; children: R
       me: userId,
       send: sendCall,
       media: () => navigator.mediaDevices.getUserMedia({ audio: true }),
+      camera: async (facingMode) => {
+        const video = { facingMode, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { max: 24 } };
+        return (await navigator.mediaDevices.getUserMedia({ video })).getVideoTracks()[0]!;
+      },
+      screen: async () =>
+        (await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { max: 15 } } })).getVideoTracks()[0]!,
       peer: (config) => new RTCPeerConnection(config),
       ice: async (callId) => {
         const res = await createCallIceAction(callId);
@@ -102,6 +111,8 @@ export function CallProvider({ userId, children }: { userId: string; children: R
       uuid: generateUuid,
       onChange: setView,
       onRemote: setRemote,
+      onRemoteVideo: setRemoteVideo,
+      onLocalVideo: setLocalVideo,
     });
     const off = subscribe("call.signal", (payload) => controller.receive(payload));
     const leave = () => controller.dispose();
@@ -141,6 +152,10 @@ export function CallProvider({ userId, children }: { userId: string; children: R
 
   const peer = view ? conversations.find((c) => c.id === view.conversationId)?.peer : undefined;
   const name = peer?.displayName || peer?.username || "Someone";
+  const hasVideo = view?.phase === "active" && (view.sending !== "off" || view.receiving !== "off");
+  // Phones can watch a screen but not share one; they can flip the camera.
+  const touch = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
+  const canShare = !touch && typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
 
   return (
     <CallsContext.Provider
@@ -167,7 +182,25 @@ export function CallProvider({ userId, children }: { userId: string; children: R
         />
       )}
       {view && view.phase !== "incoming" && (
-        <section className="call-bar" aria-label="Voice call">
+        <section className={hasVideo ? "call-bar call-bar--video" : "call-bar"} aria-label="Call">
+          {hasVideo && (
+            <CallVideo
+              name={name}
+              remote={view.receiving === "off" ? null : remoteVideo}
+              local={localVideo}
+              mirror={view.sending === "camera" && view.facing === "user"}
+            />
+          )}
+          {view.sending === "screen" && view.phase === "active" && (
+            <p className="call__sharing" role="status">
+              You are sharing your screen
+            </p>
+          )}
+          {view.notice && view.phase === "active" && (
+            <p className="call__sharing" role="status">
+              {view.notice}
+            </p>
+          )}
           <Avatar src={peer?.avatarUrl} alt={name} size="lg" />
           <span className="call-bar__who">
             <span className="person__name">{name}</span>
@@ -193,6 +226,37 @@ export function CallProvider({ userId, children }: { userId: string; children: R
               <button type="button" className="btn btn--ghost btn--sm" aria-pressed={view.muted} onClick={() => calls?.toggleMute()}>
                 {view.muted ? "Unmute" : "Mute"}
               </button>
+              {view.phase === "active" && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    aria-pressed={view.sending === "camera"}
+                    onClick={() => void calls?.show(view.sending === "camera" ? "off" : "camera")}
+                  >
+                    {view.sending === "camera" ? "Camera off" : "Camera"}
+                  </button>
+                  {touch && view.sending === "camera" && (
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      onClick={() => void calls?.show("camera", view.facing === "user" ? "environment" : "user")}
+                    >
+                      Flip
+                    </button>
+                  )}
+                  {canShare && (
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      aria-pressed={view.sending === "screen"}
+                      onClick={() => void calls?.show(view.sending === "screen" ? "off" : "screen")}
+                    >
+                      {view.sending === "screen" ? "Stop sharing" : "Share screen"}
+                    </button>
+                  )}
+                </>
+              )}
               <button type="button" className="btn btn--sm call__end" autoFocus onClick={() => calls?.hangUp()}>
                 End
               </button>

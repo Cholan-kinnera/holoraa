@@ -22,3 +22,7 @@ M17a adds voice calls between two people with an accepted chat. A direct peer co
 - A restart or deploy ends live calls. The API stays a single instance.
 - After a crash, an open call counts at most 60 minutes, and credentials expire on their own.
 - Residual risk: a participant could push extra data through the relay with their credential until it is revoked or expires. The minute cap does not measure bytes.
+
+## Video and screen sharing (M17b)
+
+Every call negotiates one empty video slot, so turning a camera or screen share on replaces its track with no new signalling or server change. A data channel on the same encrypted connection says which of the two it holds. The sender caps video at 0.8 Mbit/s (camera) and 1.5 Mbit/s (screen): at the 10,000-minute cap that is at most about 225 GB a month relayed, inside the free 1,000 GB. The cap is applied by the sender's browser; a modified client could ignore it.
