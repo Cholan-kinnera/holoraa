@@ -155,17 +155,6 @@ func ValidateBio(raw string) (string, error) {
 	return s, nil
 }
 
-// ValidateAvatarURL accepts only an empty value, which clears the avatar.
-// Links to images on other sites are refused: our CSP would block them, and
-// loading them would tell that site who is looking at the profile.
-// ponytail: initials only; accept our own upload paths once uploads exist.
-func ValidateAvatarURL(raw string) (string, error) {
-	if strings.TrimSpace(raw) == "" {
-		return "", nil
-	}
-	return "", &ValidationError{Field: "avatarUrl", Reason: "profile photos are not available yet"}
-}
-
 func hasControl(s string) bool {
 	for _, r := range s {
 		if unicode.IsControl(r) {
@@ -359,6 +348,12 @@ func (r *Repo) Update(ctx context.Context, userID string, p Patch) (Me, error) {
 			return Me{}, ErrUsernameTaken
 		}
 		return Me{}, fmt.Errorf("update profile: %w", err)
+	}
+	// Choosing a character or clearing the picture deletes any upload.
+	if upd.avatarURL.set {
+		if err := dbstore.New(tx).DeleteAvatar(ctx, userID); err != nil {
+			return Me{}, fmt.Errorf("delete avatar: %w", err)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Me{}, fmt.Errorf("commit profile: %w", err)

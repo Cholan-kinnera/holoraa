@@ -4,26 +4,26 @@
  * AA (4.5:1) on the surface it sits on.
  */
 :root {
-  /* Foundation - OLED True Pitch Black */
-  --ink-950: #000000;
-  --ink-900: #060608;
-  --ink-850: #0a0a0d;
-  --ink-800: #121216;
-  --ink-750: #16161b;
-  --ink-700: #1a1a20;
+  /* Foundation: deep navy (docs/product/BRAND.md) */
+  --ink-950: #0b0d17;
+  --ink-900: #10121f;
+  --ink-850: #151829;
+  --ink-800: #1c2036;
+  --ink-750: #222640;
+  --ink-700: #2a2f4d;
 
   /* Surfaces */
-  --bg-oled-black: #000000;
-  --bg-oled-sidebar: #060608;
-  --bg-oled-surface: #0a0a0d;
-  --bg-oled-elevated: #121216;
-  --bg-oled-bubble: #16161b;
-  --bg-oled-hover: #1a1a20;
+  --bg-oled-black: #0b0d17;
+  --bg-oled-sidebar: #151829;
+  --bg-oled-surface: #151829;
+  --bg-oled-elevated: #1c2036;
+  --bg-oled-bubble: #222640;
+  --bg-oled-hover: #262b47;
 
   /* Text */
   --paper: #ffffff;
-  --paper-muted: #86868b;
-  --paper-faint: #80808a; /* 4.8:1 on raised surfaces, AA for small text */
+  --paper-muted: #a7abc3;
+  --paper-faint: #9a9eb8; /* 4.8:1 on raised surfaces, AA for small text */
 
   /* Accent: Dusk, taken from the logo */
   --accent: #7c8cff;
@@ -31,14 +31,15 @@
   --accent-deep: #4f5bd5;
   --accent-coral: #7c8cff;
   --accent-green: #30d158;
-  --bubble-mine: linear-gradient(135deg, #262d66, #1c2040);
-  --tick-read: var(--accent-strong);
+  --accent-pink: #f28bc1;
+  --bubble-mine: linear-gradient(135deg, #4f5bd5, #7a4fd6);
+  --tick-read: #8ee8ff;
 
   /* Lines and glass */
-  --line: rgba(255, 255, 255, 0.07);
-  --line-strong: rgba(255, 255, 255, 0.12);
-  --glass: rgba(6, 6, 8, 0.72);
-  --glass-strong: rgba(10, 10, 13, 0.88);
+  --line: rgba(167, 171, 195, 0.16);
+  --line-strong: rgba(167, 171, 195, 0.28);
+  --glass: rgba(21, 24, 41, 0.86);
+  --glass-strong: rgba(21, 24, 41, 0.96);
 
   /* Status colours */
   --state-ok: #30d158;
@@ -5613,3 +5614,85 @@ html:has(.thread) body {
     transform: translateY(8px);
   }
 }
+
+/* M10: encryption notice, avatar colours and picker, chat backdrop. */
+.e2e-notice {
+  align-self: center;
+  max-width: 30rem;
+  margin: 0 auto var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--bg-oled-elevated);
+  border: 1px solid var(--line);
+  color: #ffd9a0;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.e2e-notice:hover {
+  border-color: var(--line-strong);
+}
+
+.thread__viewport {
+  background-color: var(--ink-950);
+  background-image: radial-gradient(rgb(167 171 195 / 0.09) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.avatar-fallback.avatar-tone-0 { background: #4f5bd5; color: #fff; }
+.avatar-fallback.avatar-tone-1 { background: #0f766e; color: #fff; }
+.avatar-fallback.avatar-tone-2 { background: #9d174d; color: #fff; }
+.avatar-fallback.avatar-tone-3 { background: #7a4fd6; color: #fff; }
+.avatar-fallback.avatar-tone-4 { background: #9a3412; color: #fff; }
+.avatar-fallback.avatar-tone-5 { background: #1d4ed8; color: #fff; }
+
+.avatar-picker {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.avatar-picker__current,
+.avatar-picker__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.avatar-picker__upload:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.avatar-picker__grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.avatar-picker__choice {
+  padding: 2px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  line-height: 0;
+}
+
+.avatar-picker__choice img {
+  border-radius: 50%;
+}
+
+.avatar-picker__choice[aria-pressed="true"] {
+  border-color: var(--accent-pink);
+}
+
+/* The safety-number panel hangs from the header, so it stays on narrow screens. */
+.thread__header { position: relative; }
+.e2e { position: static; }
+.e2e__panel { right: var(--space-3); }
+
+.menu__toggle > [aria-hidden] { display: flex; }

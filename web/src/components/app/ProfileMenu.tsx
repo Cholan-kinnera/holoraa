@@ -4,6 +4,7 @@ import Link from "next/link";
 import { motion } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { Avatar } from "@/components/ui/Avatar";
 import type { User } from "@/lib/auth/flows";
 
 /**
@@ -30,7 +31,6 @@ export function ProfileMenu({ user, signOut }: { user: User; signOut: () => Prom
   }, [open]);
 
   const label = user.displayName ?? user.username ?? user.email;
-  const initial = label.trim().charAt(0).toUpperCase() || "?";
 
   return (
     <div className="menu">
@@ -42,8 +42,8 @@ export function ProfileMenu({ user, signOut }: { user: User; signOut: () => Prom
         aria-controls={panelId}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="avatar" aria-hidden="true">
-          {initial}
+        <span aria-hidden="true">
+          <Avatar src={user.avatarUrl} alt={label} size="sm" />
         </span>
         <span className="menu__name">{label}</span>
       </button>

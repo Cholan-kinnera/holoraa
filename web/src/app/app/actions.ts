@@ -11,6 +11,7 @@ import {
   searchUsers,
   signOut,
   unfollowUser,
+  uploadAvatar,
   type FlowResult,
   type PublicProfile,
   type UserSummary,
@@ -21,6 +22,7 @@ import {
   validateDisplayName,
   validateUsername,
 } from "@/lib/auth/validation";
+import { AVATAR_MAX_BYTES, CHARACTERS, characterPath } from "@/lib/avatars";
 
 export interface ProfileState {
   status: "idle" | "saved" | "error";
@@ -87,7 +89,7 @@ export async function deleteAccountAction(
   redirect("/?deleted=1");
 }
 
-/** Saves the profile. Empty bio and avatar are sent as null, which clears them. */
+/** Saves the profile. An empty bio is sent as null, which clears it. */
 export async function updateProfileAction(_previous: ProfileState, formData: FormData): Promise<ProfileState> {
   const username = String(formData.get("username") ?? "").trim();
   const displayName = String(formData.get("displayName") ?? "").trim();
@@ -114,8 +116,6 @@ export async function updateProfileAction(_previous: ProfileState, formData: For
       username,
       displayName,
       bio: bio === "" ? null : bio,
-      // Profile photos are not available yet; links to other sites are refused.
-      avatarUrl: null,
     },
   });
   if (!result.ok) {
@@ -131,6 +131,48 @@ export async function updateProfileAction(_previous: ProfileState, formData: For
     redirect("/app");
   }
   return { status: "saved", message: "Profile saved." };
+}
+
+/** Uploads the cropped picture the browser made. */
+export async function uploadAvatarAction(formData: FormData): Promise<FlowResult> {
+  const image = formData.get("image");
+  if (!(image instanceof Blob) || image.type !== "image/jpeg" || image.size > AVATAR_MAX_BYTES) {
+    return { ok: false, message: "That picture couldn't be used." };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  const result = await uploadAvatar(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    image: await image.arrayBuffer(),
+  });
+  if (result.ok) {
+    revalidatePath("/app", "layout");
+  }
+  return result;
+}
+
+/** Picks a built-in character, or clears the picture with null. */
+export async function chooseAvatarAction(avatarUrl: string | null): Promise<FlowResult> {
+  if (avatarUrl !== null && !CHARACTERS.some((name) => characterPath(name) === avatarUrl)) {
+    return { ok: false, message: "Choose one of the characters." };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  const result = await saveProfile(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    values: { avatarUrl },
+  });
+  if (!result.ok) {
+    return { ok: false, message: result.message };
+  }
+  revalidatePath("/app", "layout");
+  return { ok: true };
 }
 
 /** Authenticated user discovery search action. */

@@ -57,6 +57,7 @@ type Deps struct {
 	TicketLimiter    *SlidingLimiter
 	WSUpgradeLimiter *SlidingLimiter
 	MessageLimiter   *SlidingLimiter
+	AvatarLimiter    *SlidingLimiter
 }
 
 // NewRouter returns the API handler.
@@ -75,6 +76,9 @@ func NewRouter(d Deps) http.Handler {
 	}
 	if d.MessageLimiter == nil {
 		d.MessageLimiter = NewSlidingLimiter(30, time.Minute)
+	}
+	if d.AvatarLimiter == nil {
+		d.AvatarLimiter = NewSlidingLimiter(10, time.Minute)
 	}
 	r := chi.NewRouter()
 	r.Use(securityHeaders)

@@ -263,6 +263,71 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/me/avatar:
+    put:
+      operationId: uploadMyAvatar
+      summary: Upload own profile picture
+      description: |
+        A JPEG of at most 256 by 256 pixels and 256 KiB. The server re-encodes
+        it, which removes metadata, and sets avatarUrl to /avatars/u/{id}.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              contentMediaType: image/jpeg
+      responses:
+        "200":
+          description: The updated profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "413":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/avatars/{id}:
+    get:
+      operationId: getAvatar
+      summary: An uploaded profile picture
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The picture.
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                contentMediaType: image/jpeg
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/me/settings:
     get:
       operationId: getMySettings
@@ -1190,7 +1255,9 @@ components:
         avatarUrl:
           type: [string, "null"]
           maxLength: 2048
-          description: An https URL. Null clears it.
+          description: |
+            A built-in character path such as /avatars/nova.svg. Null clears it.
+            Photos are set with PUT /v1/me/avatar.
     PublicProfile:
       type: object
       additionalProperties: false
