@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useCalls } from "@/components/app/Calls";
 import { ChatPreferenceItems } from "@/components/app/ChatPreferenceItems";
 import { MessageText } from "@/components/app/MessageText";
 import { keepMessageAction, setTempChatAction } from "@/app/app/messages/actions";
@@ -14,6 +15,7 @@ import { presenceLabel } from "@/lib/messaging/presence";
 import { targetKey } from "@/lib/messaging/reply";
 import type { UiMessage } from "@/lib/messaging/state";
 import { Avatar } from "@/components/ui/Avatar";
+import { Phone } from "@/components/ui/Icons";
 import { Popover } from "@/components/ui/Popover";
 import { draftKey } from "@/lib/drafts";
 import type { Conversation, Message } from "@/lib/messaging/flows";
@@ -115,6 +117,7 @@ export function ConversationView({
     void loadReactions(conversationId);
   }, [conversationId, loadReactions]);
   const openProfile = useOpenProfile();
+  const calls = useCalls();
   // The conversation whose encryption panel is open, so it closes on switching chats.
   const [encryptionFor, setEncryptionFor] = useState<string | null>(null);
   const setEncryptionOpen = useCallback(
@@ -266,6 +269,18 @@ export function ConversationView({
             <span className={`thread-chip thread-chip--${conversation.status}`}>
               {conversation.status === "pending" ? "Request" : "Declined"}
             </span>
+          )}
+          {calls?.enabled && conversation.status === "accepted" && (
+            <button
+              type="button"
+              className="thread__call"
+              aria-label={`Call ${peerName}`}
+              title="Voice call"
+              disabled={calls.busy}
+              onClick={() => calls.start(conversationId, peer.id)}
+            >
+              <Phone size={18} />
+            </button>
           )}
           <Encryption
             conversationId={conversationId}

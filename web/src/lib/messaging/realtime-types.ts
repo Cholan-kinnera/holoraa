@@ -103,6 +103,32 @@ export interface TypingPayload {
   userId: string;
 }
 
+export type CallEndReason =
+  | "hangup"
+  | "declined"
+  | "cancelled"
+  | "unanswered"
+  | "busy"
+  | "unavailable"
+  | "limit"
+  | "elsewhere"
+  | "failed";
+
+/** What this device sends for a step of a call (contracts/events/call.signal.json). */
+export interface CallSignal {
+  conversationId: string;
+  callId: string;
+  kind: "invite" | "accept" | "offer" | "answer" | "end";
+  /** offer and answer only. */
+  data?: string;
+  /** end only. */
+  reason?: CallEndReason;
+}
+
+export interface CallSignalPayload extends CallSignal {
+  fromUserId: string;
+}
+
 export interface ErrorPayload {
   code: string;
   message: string;
@@ -123,6 +149,7 @@ export interface RealtimeEventMap {
   "reaction.updated": ReactionUpdatedPayload;
   "presence.snapshot": { presence: PresenceUpdatedPayload[] };
   "temp.updated": { conversationId: string; enabled: boolean };
+  "call.signal": CallSignalPayload;
 }
 
 export type RealtimeEventType = keyof RealtimeEventMap;
@@ -188,7 +215,15 @@ export interface InboundTypingFrame {
   };
 }
 
+export interface InboundCallFrame {
+  v: 1;
+  id: string;
+  type: "call.signal";
+  payload: CallSignal;
+}
+
 export type InboundFrame =
+  | InboundCallFrame
   | InboundPingFrame
   | InboundDeliveredFrame
   | InboundReadFrame

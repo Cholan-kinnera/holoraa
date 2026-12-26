@@ -44,6 +44,12 @@ services:
         sync: false
       - key: HOLORAA_ALLOWED_ORIGINS # the public https origin of holoraa-web, no trailing slash
         sync: false
+      - key: HOLORAA_TURN_KEY_ID # Cloudflare TURN key; set both or neither, else calls are off
+        sync: false
+      - key: HOLORAA_TURN_KEY_TOKEN
+        sync: false
+      - key: HOLORAA_CALL_MINUTES_PER_MONTH # optional, default 10000
+        sync: false
 
   - type: web
     name: holoraa-web

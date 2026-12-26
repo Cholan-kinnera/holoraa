@@ -1,0 +1,205 @@
+"use client";
+
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+
+import { createCallIceAction, getCallConfigAction } from "@/app/app/messages/actions";
+import { Avatar } from "@/components/ui/Avatar";
+import { CallController, type CallView } from "@/lib/calls/call";
+import { openDescription, sealDescription } from "@/lib/calls/signature";
+import { device, trustsPeerKey } from "@/lib/e2e/client";
+import { generateUuid } from "@/lib/messaging/useRealtimeSocket";
+import { useMessaging } from "@/lib/messaging/useMessaging";
+import { startRinging, unlockSounds } from "@/lib/sounds";
+
+interface Calls {
+  enabled: boolean;
+  busy: boolean;
+  start: (conversationId: string, peerId: string) => void;
+}
+
+const CallsContext = createContext<Calls | null>(null);
+/** Null outside the app shell. */
+export const useCalls = () => useContext(CallsContext);
+
+const STATE_TEXT = { calling: "Calling…", ringing: "Ringing", incoming: "Ringing", connecting: "Connecting…" } as const;
+
+function Timer({ since }: { since: number }) {
+  const [now, setNow] = useState(since);
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, []);
+  const s = Math.max(0, Math.floor((now - since) / 1000));
+  return (
+    <span className="call__timer">
+      {Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}
+    </span>
+  );
+}
+
+function Incoming({ name, avatar, onAccept, onDecline }: { name: string; avatar?: string | null; onAccept: () => void; onDecline: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+    // On the dialog itself: a stray Enter must neither answer nor hang up.
+    ref.current?.focus();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="call-incoming"
+      tabIndex={-1}
+      aria-labelledby="call-incoming-name"
+      aria-describedby="call-incoming-note"
+      onCancel={(e) => {
+        e.preventDefault();
+        onDecline();
+      }}
+    >
+      <span className="call-incoming__ring">
+        <Avatar src={avatar} alt={name} size="2xl" />
+      </span>
+      <h2 id="call-incoming-name">{name}</h2>
+      <p id="call-incoming-note" className="muted">
+        Incoming voice call
+      </p>
+      <div className="call__actions">
+        <button type="button" className="btn call__end" onClick={onDecline}>
+          Decline
+        </button>
+        <button type="button" className="btn btn--primary" onClick={onAccept}>
+          Accept
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+/** Holds the one call of this tab above the pages, so it survives moving between chats. */
+export function CallProvider({ userId, children }: { userId: string; children: ReactNode }) {
+  const { subscribe, sendCall, conversations, connectionState } = useMessaging();
+  const [enabled, setEnabled] = useState(false);
+  const [view, setView] = useState<CallView | null>(null);
+  const [remote, setRemote] = useState<MediaStream | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const audio = useRef<HTMLAudioElement>(null);
+  const [calls, setCalls] = useState<CallController | null>(null);
+
+  useEffect(() => {
+    const controller = new CallController({
+      me: userId,
+      send: sendCall,
+      media: () => navigator.mediaDevices.getUserMedia({ audio: true }),
+      peer: (config) => new RTCPeerConnection(config),
+      ice: async (callId) => {
+        const res = await createCallIceAction(callId);
+        if (!res.ok) throw new Error(res.message);
+        return res;
+      },
+      seal: async (callId, role, sdp) => sealDescription(await device(), callId, role, sdp),
+      open: (conversationId, peerId, callId, role, data) =>
+        openDescription(data, callId, role, (key) => trustsPeerKey(userId, conversationId, peerId, key)),
+      uuid: generateUuid,
+      onChange: setView,
+      onRemote: setRemote,
+    });
+    const off = subscribe("call.signal", (payload) => controller.receive(payload));
+    const leave = () => controller.dispose();
+    window.addEventListener("pagehide", leave);
+    // The controller lives exactly as long as this subscription.
+    const ready = window.setTimeout(() => setCalls(controller), 0);
+    return () => {
+      window.clearTimeout(ready);
+      window.removeEventListener("pagehide", leave);
+      off();
+      controller.dispose();
+    };
+  }, [userId, sendCall, subscribe]);
+
+  useEffect(() => {
+    getCallConfigAction()
+      .then((res) => setEnabled(res.ok && res.enabled))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (connectionState !== "CONNECTED") calls?.offline();
+  }, [connectionState, calls]);
+
+  const phase = view?.phase;
+  useEffect(() => {
+    if (phase === "incoming") return startRinging("incoming");
+    if (phase === "ringing") return startRinging("ringback");
+  }, [phase]);
+
+  useEffect(() => {
+    const el = audio.current;
+    if (!el) return;
+    el.srcObject = remote;
+    if (remote) el.play().then(() => setBlocked(false), () => setBlocked(true));
+  }, [remote]);
+
+  const peer = view ? conversations.find((c) => c.id === view.conversationId)?.peer : undefined;
+  const name = peer?.displayName || peer?.username || "Someone";
+
+  return (
+    <CallsContext.Provider
+      value={{
+        enabled,
+        busy: !!view && view.phase !== "ended",
+        start: (conversationId, peerId) => {
+          unlockSounds();
+          void calls?.start(conversationId, peerId);
+        },
+      }}
+    >
+      {children}
+      <audio ref={audio} autoPlay />
+      {view?.phase === "incoming" && (
+        <Incoming
+          name={name}
+          avatar={peer?.avatarUrl}
+          onAccept={() => {
+            unlockSounds();
+            void calls?.accept();
+          }}
+          onDecline={() => calls?.decline()}
+        />
+      )}
+      {view && view.phase !== "incoming" && (
+        <section className="call-bar" aria-label="Voice call">
+          <Avatar src={peer?.avatarUrl} alt={name} size="lg" />
+          <span className="call-bar__who">
+            <span className="person__name">{name}</span>
+            <span className="person__note">
+              {view.phase === "active" && view.since ? (
+                <Timer since={view.since} />
+              ) : (
+                <span role="status">{view.phase === "ended" ? view.message : STATE_TEXT[view.phase as keyof typeof STATE_TEXT]}</span>
+              )}
+            </span>
+          </span>
+          {view.phase !== "ended" && (
+            <span className="call__actions">
+              {blocked && remote && (
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm"
+                  onClick={() => void audio.current?.play().then(() => setBlocked(false), () => {})}
+                >
+                  Tap to hear
+                </button>
+              )}
+              <button type="button" className="btn btn--ghost btn--sm" aria-pressed={view.muted} onClick={() => calls?.toggleMute()}>
+                {view.muted ? "Unmute" : "Mute"}
+              </button>
+              <button type="button" className="btn btn--sm call__end" autoFocus onClick={() => calls?.hangUp()}>
+                End
+              </button>
+            </span>
+          )}
+        </section>
+      )}
+    </CallsContext.Provider>
+  );
+}

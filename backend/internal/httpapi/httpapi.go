@@ -111,6 +111,7 @@ func NewRouter(d Deps) http.Handler {
 		}
 		if d.Tickets != nil && d.Hub != nil {
 			d.registerRealtimeRoutes(v1)
+			d.registerCallRoutes(v1)
 		}
 	})
 	return r

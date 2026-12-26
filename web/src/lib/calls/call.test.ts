@@ -1,0 +1,219 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { CallSignal, CallSignalPayload } from "@/lib/messaging/realtime-types";
+
+import { CallController, DISCONNECT_GRACE_MS, GATHER_TIMEOUT_MS, type CallDeps, type CallView } from "./call";
+
+function fakes() {
+  const track = { enabled: true, stop: vi.fn() };
+  const stream = { getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream;
+  const pc = {
+    connectionState: "new",
+    iceGatheringState: "complete",
+    localDescription: null as { sdp: string } | null,
+    onconnectionstatechange: null as (() => void) | null,
+    addTrack: vi.fn(),
+    createOffer: async () => ({ type: "offer", sdp: "o" }),
+    createAnswer: async () => ({ type: "answer", sdp: "a" }),
+    setLocalDescription: async (d: { sdp: string }) => void (pc.localDescription = d),
+    setRemoteDescription: vi.fn(async () => {}),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    close: vi.fn(),
+  };
+  const sent: CallSignal[] = [];
+  let view: CallView | null = null;
+  const deps = {
+    me: "me",
+    send: vi.fn((s: CallSignal) => sent.push(s) > 0),
+    media: vi.fn(async () => stream),
+    peer: vi.fn((config: RTCConfiguration) => (void config, pc as unknown as RTCPeerConnection)),
+    ice: vi.fn(async () => ({ iceServers: [], relayOnly: true })),
+    seal: vi.fn(async (_call: string, role: string, sdp: string) => `${role}:${sdp}`),
+    open: vi.fn(async () => "sdp"),
+    uuid: () => "call-1",
+    onChange: (v: CallView | null) => void (view = v),
+    onRemote: vi.fn(),
+  } satisfies CallDeps;
+  const calls = new CallController(deps);
+  const from = (fromUserId: string, kind: CallSignal["kind"], extra: Partial<CallSignalPayload> = {}) =>
+    calls.receive({ conversationId: "conv", callId: "call-1", fromUserId, kind, ...extra });
+  const state = (s: string) => {
+    pc.connectionState = s;
+    pc.onconnectionstatechange?.();
+  };
+  return { calls, deps, pc, track, sent, from, state, view: () => view };
+}
+
+const tick = () => vi.advanceTimersByTimeAsync(0);
+const kinds = (sent: CallSignal[]) => sent.map((s) => (s.reason ? `${s.kind}:${s.reason}` : s.kind));
+
+describe("CallController", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("calls, offers over the relay, takes the answer, connects and hangs up", async () => {
+    const f = fakes();
+    await f.calls.start("conv", "peer");
+    expect(f.view()?.phase).toBe("ringing");
+    f.from("peer", "accept");
+    await tick();
+    expect(f.sent[1]).toMatchObject({ kind: "offer", data: "offer:o" });
+    expect(f.deps.peer).toHaveBeenCalledWith({ iceServers: [], iceTransportPolicy: "relay" });
+    f.from("peer", "answer", { data: "x" });
+    await tick();
+    expect(f.pc.setRemoteDescription).toHaveBeenCalledWith({ type: "answer", sdp: "sdp" });
+    f.state("connected");
+    expect(f.view()).toMatchObject({ phase: "active", since: expect.any(Number) });
+    f.calls.toggleMute();
+    expect(f.track.enabled).toBe(false);
+    f.calls.hangUp();
+    expect(kinds(f.sent)).toEqual(["invite", "offer", "end:hangup"]);
+    expect(f.track.stop).toHaveBeenCalled();
+    expect(f.pc.close).toHaveBeenCalled();
+    expect(f.view()).toBeNull();
+  });
+
+  it("answers an offer only after accepting", async () => {
+    const f = fakes();
+    f.from("peer", "invite");
+    expect(f.view()?.phase).toBe("incoming");
+    expect(f.deps.media).not.toHaveBeenCalled();
+    f.from("peer", "offer", { data: "early" });
+    await f.calls.accept();
+    f.from("me", "accept");
+    f.from("peer", "offer", { data: "x" });
+    f.from("peer", "offer", { data: "x" });
+    await tick();
+    expect(f.deps.open).toHaveBeenCalledTimes(1);
+    expect(f.deps.open).toHaveBeenCalledWith("conv", "peer", "call-1", "offer", "x");
+    expect(kinds(f.sent)).toEqual(["accept", "answer"]);
+  });
+
+  it("stops quietly when another device was first to accept", async () => {
+    const f = fakes();
+    f.from("peer", "invite");
+    await f.calls.accept();
+    f.from("me", "end", { reason: "elsewhere" });
+    expect(f.view()).toBeNull();
+    expect(kinds(f.sent)).toEqual(["accept"]);
+    expect(f.track.stop).toHaveBeenCalled();
+  });
+
+  it("keeps an answered call going past the ring timeout", async () => {
+    const f = fakes();
+    f.from("peer", "invite");
+    await f.calls.accept();
+    f.from("peer", "offer", { data: "x" });
+    await tick();
+    f.state("connected");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(f.view()?.phase).toBe("active");
+    expect(kinds(f.sent)).toEqual(["accept", "answer"]);
+  });
+
+  it("stops a ringing call when the socket drops, and rings again on a repeat invite", async () => {
+    const f = fakes();
+    f.from("peer", "invite");
+    f.calls.offline();
+    expect(f.view()).toBeNull();
+    f.from("peer", "invite");
+    expect(f.view()?.phase).toBe("incoming");
+
+    const g = fakes();
+    await g.calls.start("conv", "peer");
+    g.calls.offline();
+    expect(g.view()).toMatchObject({ phase: "ended", message: "You’re offline" });
+    expect(g.track.stop).toHaveBeenCalled();
+  });
+
+  it("ends with a plain message when the call can't be verified", async () => {
+    const f = fakes();
+    f.deps.open.mockRejectedValue(new Error("no"));
+    f.from("peer", "invite");
+    await f.calls.accept();
+    f.from("peer", "offer", { data: "x" });
+    await tick();
+    expect(f.view()).toMatchObject({ phase: "ended", message: "Couldn’t verify this call" });
+    expect(kinds(f.sent)).toEqual(["accept", "end:failed"]);
+    expect(f.deps.peer).not.toHaveBeenCalled();
+    expect(f.track.stop).toHaveBeenCalled();
+  });
+
+  it("declines, and stays quiet when another device answers", async () => {
+    const f = fakes();
+    f.from("peer", "invite");
+    f.calls.decline();
+    expect(kinds(f.sent)).toEqual(["end:declined"]);
+    expect(f.view()).toBeNull();
+
+    const g = fakes();
+    g.from("peer", "invite");
+    g.from("me", "accept");
+    expect(g.view()).toBeNull();
+    expect(g.sent).toEqual([]);
+  });
+
+  it("ignores a second call while busy, and calls it does not hold", async () => {
+    const f = fakes();
+    await f.calls.start("conv", "peer");
+    f.from("other", "invite", { callId: "call-2", conversationId: "conv-2" });
+    expect(kinds(f.sent)).toEqual(["invite"]);
+    f.from("other", "end", { callId: "call-2", reason: "hangup" });
+    f.from("stranger", "accept");
+    expect(f.view()?.phase).toBe("ringing");
+  });
+
+  it("shows why the other side ended", async () => {
+    const f = fakes();
+    await f.calls.start("conv", "peer");
+    f.from("peer", "end", { reason: "limit" });
+    expect(f.view()?.message).toBe("Call limit reached. Try again later");
+    expect(kinds(f.sent)).toEqual(["invite"]);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(f.view()).toBeNull();
+  });
+
+  it("releases the microphone when cancelled during the permission prompt", async () => {
+    const f = fakes();
+    const started = f.calls.start("conv", "peer");
+    f.calls.hangUp();
+    await started;
+    expect(f.track.stop).toHaveBeenCalled();
+    expect(f.sent).toEqual([]);
+  });
+
+  it("says the microphone is needed", async () => {
+    const f = fakes();
+    f.deps.media.mockRejectedValue(new Error("denied"));
+    await f.calls.start("conv", "peer");
+    expect(f.view()?.message).toBe("Allow the microphone to make calls");
+    expect(f.sent).toEqual([]);
+  });
+
+  it("gives a dropped connection time to recover, then fails", async () => {
+    const f = fakes();
+    f.pc.iceGatheringState = "gathering";
+    await f.calls.start("conv", "peer");
+    f.from("peer", "accept");
+    await vi.advanceTimersByTimeAsync(GATHER_TIMEOUT_MS);
+    expect(kinds(f.sent)).toEqual(["invite", "offer"]);
+    f.state("connected");
+    f.state("disconnected");
+    await vi.advanceTimersByTimeAsync(DISCONNECT_GRACE_MS - 1);
+    f.state("connected");
+    f.state("disconnected");
+    await vi.advanceTimersByTimeAsync(DISCONNECT_GRACE_MS);
+    expect(kinds(f.sent).at(-1)).toBe("end:failed");
+  });
+
+  it("does not decline for other devices when a ringing page closes", async () => {
+    const f = fakes();
+    f.from("peer", "invite");
+    f.calls.dispose();
+    expect(f.sent).toEqual([]);
+    await f.calls.start("conv", "peer");
+    f.calls.dispose();
+    expect(kinds(f.sent)).toEqual(["invite", "end:cancelled"]);
+  });
+});

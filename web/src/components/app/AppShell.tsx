@@ -11,6 +11,7 @@ import type { Conversation } from "@/lib/messaging/flows";
 import { startPwa } from "@/lib/pwa";
 
 import { AppNav } from "./AppNav";
+import { CallProvider } from "./Calls";
 import { ConversationList } from "./ConversationList";
 import { NotesProvider } from "./Notes";
 import { OpenProfileContext, OpenSearchContext } from "./OpenProfile";
@@ -61,6 +62,7 @@ export function AppShell({
 
   return (
     <MessagingProvider user={user} initialConversations={initialConversations}>
+      <CallProvider userId={user.id}>
       <OpenProfileContext.Provider value={openProfile}>
       <OpenSearchContext.Provider value={openSearch}>
       <NotesProvider>
@@ -103,6 +105,7 @@ export function AppShell({
       </NotesProvider>
       </OpenSearchContext.Provider>
       </OpenProfileContext.Provider>
+      </CallProvider>
 
       <SearchOverlay
         isOpen={isSearchOpen}

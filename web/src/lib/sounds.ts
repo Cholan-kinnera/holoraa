@@ -36,4 +36,67 @@ export function playSound(kind: keyof typeof TONES): void {
   }
 }
 
+/** Ringtones: [frequency, start] per note, repeated while ringing. */
+export const RINGTONES = {
+  chime: { label: "Chime", notes: [[660, 0], [880, 0.18], [990, 0.36], [660, 0.8], [880, 0.98], [990, 1.16]] },
+  pulse: { label: "Pulse", notes: [[740, 0], [740, 0.16], [740, 0.32], [740, 0.9], [740, 1.06], [740, 1.22]] },
+  drift: { label: "Drift", notes: [[523, 0], [659, 0.3], [784, 0.6], [659, 0.9]] },
+} as const;
+export type Ringtone = keyof typeof RINGTONES;
+const RINGTONE_KEY = "holoraa.ringtone";
+
+export const getRingtone = (): Ringtone => {
+  const saved = localStorage.getItem(RINGTONE_KEY);
+  return saved && Object.hasOwn(RINGTONES, saved) ? (saved as Ringtone) : "chime";
+};
+export const setRingtone = (tone: Ringtone): void => localStorage.setItem(RINGTONE_KEY, tone);
+
+/** Plays notes once. The returned function cuts them off. */
+function play(notes: readonly (readonly [number, number])[], volume: number, length: number): () => void {
+  if (!ctx || !soundsOn()) return () => {};
+  const out = ctx.createGain();
+  out.gain.value = volume;
+  out.connect(ctx.destination);
+  for (const [frequency, at] of notes) {
+    const start = ctx.currentTime + at;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = frequency;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(1, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
+    osc.connect(gain).connect(out);
+    osc.start(start);
+    osc.stop(start + length);
+  }
+  return () => out.disconnect();
+}
+
+/** One round of a ringtone, to hear it in Settings. */
+export function previewRingtone(tone: Ringtone): void {
+  unlockSounds();
+  play(RINGTONES[tone].notes, 0.12, 0.2);
+}
+
+/** Loops until the returned function is called: my ringtone, or the caller's quiet ringback. */
+export function startRinging(kind: "incoming" | "ringback"): () => void {
+  let cut = () => {};
+  const round = () => {
+    cut();
+    if (kind === "ringback") cut = play([[440, 0]], 0.03, 1.2);
+    else {
+      cut = play(RINGTONES[getRingtone()].notes, 0.12, 0.2);
+      // Phones only, and only after the page has been touched.
+      navigator.vibrate?.([300, 200, 300]);
+    }
+  };
+  round();
+  const timer = setInterval(round, 2600);
+  return () => {
+    clearInterval(timer);
+    cut();
+    if (kind === "incoming") navigator.vibrate?.(0);
+  };
+}
+
 export const buzz = (): void => void navigator.vibrate?.(12);

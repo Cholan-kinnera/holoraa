@@ -1,0 +1,123 @@
+import { devices, expect, test, type Page } from "@playwright/test";
+import { createAcceptedConversation, LocalTestStack, signInAndOnboard } from "./helpers/stack";
+
+test.use({
+  launchOptions: {
+    args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"],
+  },
+});
+
+/** Keeps every peer connection reachable, so the test can read its stats. */
+const trackPeers = () => {
+  const Native = window.RTCPeerConnection;
+  const peers: RTCPeerConnection[] = [];
+  Object.assign(window, { __peers: peers });
+  window.RTCPeerConnection = class extends Native {
+    constructor(config?: RTCConfiguration) {
+      super(config);
+      peers.push(this);
+    }
+  };
+};
+
+const audioBytes = (page: Page) =>
+  page.evaluate(async () => {
+    let bytes = 0;
+    for (const pc of (window as unknown as { __peers: RTCPeerConnection[] }).__peers) {
+      (await pc.getStats()).forEach((s) => {
+        if (s.type === "inbound-rtp" && s.kind === "audio") bytes += s.bytesReceived;
+      });
+    }
+    return bytes;
+  });
+
+test.describe("M17a: voice calls", () => {
+  let stack: LocalTestStack;
+
+  test.beforeAll(async () => {
+    stack = await LocalTestStack.create();
+    stack.migrateUp();
+    stack.clearOtpRateLimits();
+    await stack.startApi();
+    await stack.startWeb();
+  });
+
+  test.afterAll(async () => {
+    await stack.stopAll();
+  });
+
+  test("call, accept, talk, mute, hang up; decline; missed call", async ({ browser }) => {
+    test.setTimeout(150_000);
+    const shots = process.env.E2E_SHOTS_DIR;
+    const options = { baseURL: stack.webUrl, permissions: ["microphone"] };
+    const ctxA = await browser.newContext({ ...options, viewport: { width: 1280, height: 800 } });
+    const ctxB = await browser.newContext({ ...devices["Pixel 7"], ...options, viewport: { width: 360, height: 740 } });
+    await ctxA.addInitScript(trackPeers);
+    await ctxB.addInitScript(trackPeers);
+    const a = await ctxA.newPage();
+    const b = await ctxB.newPage();
+    const s = Date.now().toString(36);
+    const A = { email: `calls-a-${s}@example.test`, username: `calls_a_${s}`, displayName: "Alice Calls" };
+    const B = { email: `calls-b-${s}@example.test`, username: `calls_b_${s}`, displayName: "Bob Calls" };
+    await signInAndOnboard(stack, a, A);
+    await signInAndOnboard(stack, b, B);
+    const conv = await createAcceptedConversation(stack, ctxA, ctxB, A.username, B.username);
+    await a.goto(`/app/c/${conv}`);
+    await b.goto(`/app/c/${conv}`);
+    for (const page of [a, b]) {
+      await expect(page.locator('section.thread:visible[data-connection-state="CONNECTED"]')).toBeVisible();
+    }
+
+    const call = a.getByRole("button", { name: `Call ${B.displayName}` });
+    const barA = a.getByRole("region", { name: "Voice call" });
+    const barB = b.getByRole("region", { name: "Voice call" });
+    const incoming = b.getByRole("dialog", { name: A.displayName });
+
+    await call.click();
+    await expect(barA).toContainText("Ringing");
+    await expect(incoming).toBeVisible();
+    if (shots) {
+      await a.screenshot({ path: `${shots}/m17a-ringing-desktop.png` });
+      await b.waitForTimeout(600); // let the dialog paint
+      await b.screenshot({ path: `${shots}/m17a-incoming-phone.png` });
+    }
+    await incoming.getByRole("button", { name: "Accept" }).click();
+    for (const bar of [barA, barB]) await expect(bar.locator(".call__timer")).toHaveText(/0:0[1-9]/);
+    for (const page of [a, b]) await expect.poll(() => audioBytes(page)).toBeGreaterThan(0);
+
+    await barA.getByRole("button", { name: "Mute" }).click();
+    await expect(barA.getByRole("button", { name: "Unmute" })).toHaveAttribute("aria-pressed", "true");
+    // The call stays while moving around the app.
+    await a.locator('a[href="/app/notifications"]:visible').first().click();
+    await a.waitForURL(/\/app\/notifications$/);
+    await expect(barA.locator(".call__timer")).toBeVisible();
+    if (shots) {
+      await a.screenshot({ path: `${shots}/m17a-active-desktop.png` });
+      await b.screenshot({ path: `${shots}/m17a-active-phone.png` });
+    }
+    await barA.getByRole("button", { name: "End" }).click();
+    await expect(barA).toBeHidden();
+    await expect(barB).toContainText("Call ended");
+
+    await a.goto(`/app/c/${conv}`);
+    await call.click();
+    await incoming.getByRole("button", { name: "Decline" }).click();
+    await expect(barA).toContainText("Call declined");
+    await expect(barA).toBeHidden();
+
+    // Cancelled before an answer: a missed call for Bob.
+    await call.click();
+    await expect(incoming).toBeVisible();
+    await barA.getByRole("button", { name: "End" }).click();
+    await expect(incoming).toBeHidden();
+    await b.goto("/app/notifications");
+    await expect(b.getByText("called you (missed call)")).toBeVisible();
+    if (shots) await b.screenshot({ path: `${shots}/m17a-missed-phone.png` });
+    await b.goto("/app/settings/notifications");
+    await expect(b.getByLabel("Ringtone")).toBeVisible();
+    if (shots) await b.screenshot({ path: `${shots}/m17a-ringtone-phone.png` });
+
+    await ctxA.close();
+    await ctxB.close();
+  });
+});

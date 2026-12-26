@@ -15,6 +15,7 @@ import (
 
 	"github.com/Cholan-kinnera/holoraa/backend/internal/messaging"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/store/dbstore"
+	"github.com/Cholan-kinnera/holoraa/backend/internal/turn"
 )
 
 const (
@@ -55,6 +56,17 @@ type HubConfig struct {
 	// ChatGrace is how long a hidden or disconnected person may take to return
 	// before temporary messages are deleted.
 	ChatGrace time.Duration
+
+	// CallsEnabled allows voice calls. Turn is the relay; nil means none is
+	// configured (development only). The other call fields default when zero.
+	CallsEnabled        bool
+	Turn                *turn.Client
+	CallMinutesPerMonth int
+	CallRingTimeout     time.Duration
+	CallMaxDuration     time.Duration
+	CallReconnectGrace  time.Duration
+	CallSetupTimeout    time.Duration
+	CallMinutesPerUser  int
 
 	QueueSize               int
 	SendBufferSize          int
@@ -107,6 +119,24 @@ func (c HubConfig) withDefaults() HubConfig {
 	}
 	if c.MaxConnsPerUser <= 0 {
 		c.MaxConnsPerUser = defaultMaxConnsPerUser
+	}
+	if c.CallMinutesPerMonth <= 0 {
+		c.CallMinutesPerMonth = defaultCallMinutesPerMonth
+	}
+	if c.CallRingTimeout <= 0 {
+		c.CallRingTimeout = defaultCallRingTimeout
+	}
+	if c.CallMaxDuration <= 0 {
+		c.CallMaxDuration = defaultCallMaxDuration
+	}
+	if c.CallReconnectGrace <= 0 {
+		c.CallReconnectGrace = defaultCallReconnectGrace
+	}
+	if c.CallSetupTimeout <= 0 {
+		c.CallSetupTimeout = defaultCallSetupTimeout
+	}
+	if c.CallMinutesPerUser <= 0 {
+		c.CallMinutesPerUser = defaultCallMinutesPerUser
 	}
 	return c
 }
@@ -301,6 +331,13 @@ type Hub struct {
 	awayLimiter        *userLimiter
 	chatLimiter        *userLimiter
 	chatTimers         map[chatKey]*time.Timer // pending "left the chat"; protected by mu
+
+	// callMu guards the live calls. It may be held while taking mu, never the
+	// other way round.
+	callMu        sync.Mutex
+	calls         map[string]*liveCall
+	callsClosed   bool
+	inviteLimiter *userLimiter
 }
 
 // NewHub initializes a realtime WebSocket Hub and starts its bounded dispatch worker.
@@ -339,6 +376,8 @@ func NewHub(pool *pgxpool.Pool, msgSvc *messaging.Service, log *slog.Logger, cfg
 		awayLimiter:        newUserLimiter(60, time.Minute),
 		chatLimiter:        newUserLimiter(240, time.Minute),
 		chatTimers:         make(map[chatKey]*time.Timer),
+		calls:              make(map[string]*liveCall),
+		inviteLimiter:      newUserLimiter(callInvitesPerMinute, time.Minute),
 	}
 	h.wg.Add(2)
 	go func() {
@@ -445,6 +484,7 @@ func (h *Hub) OnUsersBlocked(userA, userB string) {
 		}
 	}
 	h.mu.Unlock()
+	h.endCallsBetween(userA, userB)
 }
 
 // OnUsersUnblocked implements messaging.BlockNotifier when no block remains in either direction.
@@ -682,6 +722,7 @@ func (h *Hub) ServeConn(ctx context.Context, userID, sessionID string, conn *web
 	if h.statusOf(userID) != before {
 		h.broadcastPresence(userID)
 	}
+	h.callUserBack(client)
 	client.connectedAt = time.Now()
 	h.mu.RLock()
 	userConns, total := len(h.conns[userID]), h.activeConns
@@ -755,6 +796,7 @@ func (h *Hub) Close() {
 	}
 	h.mu.Unlock()
 
+	h.closeCalls()
 	h.cancel()
 
 	// Each close waits for the other side's reply, so one offline client must not
@@ -918,6 +960,10 @@ func (h *Hub) dispatchLoop() {
 }
 
 func (h *Hub) enqueueToUser(userID string, payload []byte) {
+	h.enqueueToUserExcept(userID, nil, payload)
+}
+
+func (h *Hub) enqueueToUserExcept(userID string, except *Client, payload []byte) {
 	h.mu.RLock()
 	if h.closed || h.ctx.Err() != nil {
 		h.mu.RUnlock()
@@ -930,7 +976,9 @@ func (h *Hub) enqueueToUser(userID string, payload []byte) {
 	}
 	targets := make([]*Client, 0, len(set))
 	for c := range set {
-		targets = append(targets, c)
+		if c != except {
+			targets = append(targets, c)
+		}
 	}
 	h.mu.RUnlock()
 
@@ -1053,6 +1101,10 @@ func (h *Hub) unregister(c *Client) {
 	active := h.activeConns
 	userConns := len(h.conns[c.userID])
 	h.mu.Unlock()
+
+	if lastDevice {
+		h.callUserGone(c.userID)
+	}
 
 	if wasVerified {
 		code := c.closeCode()
@@ -1326,6 +1378,8 @@ func (h *Hub) handleInbound(ctx context.Context, c *Client, raw []byte) {
 		h.handleTyping(ctx, c, f.Payload, true)
 	case "typing.stopped":
 		h.handleTyping(ctx, c, f.Payload, false)
+	case "call.signal":
+		h.handleCallSignal(ctx, c, f.Payload)
 	default:
 		h.sendErrorFrame(c, "BAD_REQUEST", "Unknown event type.", "")
 	}

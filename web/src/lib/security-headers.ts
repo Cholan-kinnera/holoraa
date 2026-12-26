@@ -10,14 +10,14 @@
 export const HSTS_VALUE = "max-age=31536000";
 
 export const PERMISSIONS_POLICY =
-  "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), browsing-topics=()";
+  "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), browsing-topics=()";
 
 export function securityHeaders(isProduction: boolean): Array<{ key: string; value: string }> {
   const headers = [
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "Referrer-Policy", value: "no-referrer" },
     { key: "X-Frame-Options", value: "DENY" },
-    // Holoraa uses none of these features; deny them to the page and to anything it might embed.
+    // Voice calls need this page's own microphone. Nothing else here is used, or lent to embeds.
     { key: "Permissions-Policy", value: PERMISSIONS_POLICY },
     // Own browsing-context group: other sites' windows cannot script or probe ours.
     { key: "Cross-Origin-Opener-Policy", value: "same-origin" },

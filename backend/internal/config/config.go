@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -34,6 +35,11 @@ const (
 
 	// EnvWSMaxConnsPerUser caps live WebSocket connections per user (one per open tab or device).
 	EnvWSMaxConnsPerUser = "HOLORAA_WS_MAX_CONNS_PER_USER"
+
+	// The Cloudflare TURN key that relays voice calls: both or neither.
+	EnvTURNKeyID           = "HOLORAA_TURN_KEY_ID"
+	EnvTURNKeyToken        = "HOLORAA_TURN_KEY_TOKEN"
+	EnvCallMinutesPerMonth = "HOLORAA_CALL_MINUTES_PER_MONTH"
 )
 
 // Defaults and limits.
@@ -51,6 +57,11 @@ const (
 	// account can hold open. MaxWSMaxConnsPerUser is the largest value the setting accepts.
 	DefaultWSMaxConnsPerUser = 20
 	MaxWSMaxConnsPerUser     = 100
+
+	// DefaultCallMinutesPerMonth caps answered call time across all users.
+	DefaultCallMinutesPerMonth = 10000
+	maxCallMinutesPerMonth     = 1_000_000
+	maxTURNTokenLen            = 256
 
 	MailProviderFake   = "fake"
 	MailProviderResend = "resend"
@@ -102,7 +113,20 @@ type Config struct {
 	Mail       MailConfig
 	// WSMaxConnsPerUser is the most live WebSocket connections one user may hold at once.
 	WSMaxConnsPerUser int
+	// TURNKeyID and TURNKeyToken are both empty when no relay is configured.
+	TURNKeyID           string
+	TURNKeyToken        string
+	CallMinutesPerMonth int
 }
+
+// CallsEnabled reports whether voice calls work. Production needs the relay, so
+// that the two people never learn each other's IP address.
+func (c Config) CallsEnabled() bool {
+	return c.TURNKeyID != "" || c.Env != EnvProduction
+}
+
+// The key ID goes into a URL path.
+var validTURNKeyID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // Error reports one invalid setting. It deliberately has no value field.
 type Error struct {
@@ -185,6 +209,27 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, &Error{Setting: EnvWSMaxConnsPerUser, Reason: err.Error()}
 	}
 	cfg.WSMaxConnsPerUser = maxConns
+
+	keyID := strings.TrimSpace(getenv(EnvTURNKeyID))
+	token := strings.TrimSpace(getenv(EnvTURNKeyToken))
+	if keyID != "" || token != "" {
+		if !validTURNKeyID.MatchString(keyID) {
+			return Config{}, &Error{Setting: EnvTURNKeyID, Reason: "must be 1 to 64 letters, digits, _ or -, and set together with the token"}
+		}
+		if token == "" || len(token) > maxTURNTokenLen || strings.ContainsAny(token, " \t\r\n") {
+			return Config{}, &Error{Setting: EnvTURNKeyToken, Reason: "must be set together with the key ID, without spaces"}
+		}
+	}
+	cfg.TURNKeyID, cfg.TURNKeyToken = keyID, token
+
+	cfg.CallMinutesPerMonth = DefaultCallMinutesPerMonth
+	if raw := strings.TrimSpace(getenv(EnvCallMinutesPerMonth)); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > maxCallMinutesPerMonth {
+			return Config{}, &Error{Setting: EnvCallMinutesPerMonth, Reason: fmt.Sprintf("must be a whole number from 1 to %d", maxCallMinutesPerMonth)}
+		}
+		cfg.CallMinutesPerMonth = n
+	}
 
 	mail, err := loadMail(env, getenv)
 	if err != nil {
