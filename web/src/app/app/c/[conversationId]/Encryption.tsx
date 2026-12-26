@@ -12,13 +12,16 @@ export function Encryption({
   conversationId,
   peerId,
   peerName,
+  open,
+  onOpenChange: setOpen,
 }: {
   conversationId: string;
   peerId: string;
   peerName: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
   const [keys, setKeys] = useState<PeerKeys | null>(null);
-  const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   const panelId = useId();
   const [recheck, setRecheck] = useState(0);
@@ -41,7 +44,7 @@ export function Encryption({
     return () => {
       live = false;
     };
-  }, [conversationId, peerId, recheck]);
+  }, [conversationId, peerId, recheck, setOpen]);
 
   const acknowledge = async () => {
     if (keys) await acceptPeerKeys(peerId, keys.theirKeys).catch(() => {});
@@ -56,7 +59,7 @@ export function Encryption({
         className={`e2e__lock${keys?.changed ? " e2e__lock--warn" : ""}`}
         aria-expanded={open}
         aria-controls={panelId}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpen(!open)}
         title="End-to-end encrypted"
       >
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">

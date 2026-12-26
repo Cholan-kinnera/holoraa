@@ -18,10 +18,11 @@ export type SessionState =
   | { state: "unavailable" };
 
 export interface ProfileValues {
-  username: string;
-  displayName: string;
-  bio: string | null;
-  avatarUrl: string | null;
+  username?: string;
+  displayName?: string;
+  bio?: string | null;
+  /** Omitted leaves the picture unchanged. */
+  avatarUrl?: string | null;
 }
 
 export type FlowFailure = { ok: false; message: string; expired?: boolean };
@@ -215,6 +216,38 @@ export async function saveProfile(
     }
     if (response.status === 401) {
       return { ok: false, message: MESSAGES.profile.expired, expired: true };
+    }
+    return { ok: false, message: messageFor(response.status, MESSAGES.profile) };
+  });
+}
+
+/** Uploads a JPEG profile picture. */
+export async function uploadAvatar(
+  client: ApiClient,
+  input: { origin: string; cookieHeader: string | null; image: ArrayBuffer },
+): Promise<FlowResult> {
+  return attempt(async (): Promise<FlowResult> => {
+    const session = await loadSession(client, input.cookieHeader);
+    if (session.state !== "signed-in") {
+      return { ok: false, message: MESSAGES.profile.expired, expired: true };
+    }
+    const { response } = await client.PUT("/v1/me/avatar", {
+      headers: {
+        ...requestHeaders(input.origin, input.cookieHeader, session.csrfToken),
+        "Content-Type": "image/jpeg",
+      },
+      // The schema types a binary body as a string; send the bytes untouched.
+      body: "",
+      bodySerializer: () => input.image,
+    });
+    if (response.status === 200) {
+      return { ok: true };
+    }
+    if (response.status === 401) {
+      return { ok: false, message: MESSAGES.profile.expired, expired: true };
+    }
+    if (response.status === 429) {
+      return { ok: false, message: "Too many uploads. Wait a minute and try again." };
     }
     return { ok: false, message: messageFor(response.status, MESSAGES.profile) };
   });

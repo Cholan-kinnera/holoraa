@@ -2,6 +2,8 @@
 
 import React, { useState } from 'react';
 
+import { avatarTone } from '@/lib/avatars';
+
 export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
 
 interface AvatarProps {
@@ -30,7 +32,7 @@ export function Avatar({
   ring = 'none',
   presence,
 }: AvatarProps) {
-  const [hasError, setHasError] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
   const sizeClass = SIZE_CLASSES[size];
 
@@ -54,17 +56,17 @@ export function Avatar({
 
   return (
     <div className={`avatar-container ${sizeClass} ${ringClass} ${className}`}>
-      {src && !hasError ? (
+      {src && src !== failedSrc ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={src}
           alt={alt}
           className="avatar-img"
-          onError={() => setHasError(true)}
+          onError={() => setFailedSrc(src)}
           loading="lazy"
         />
       ) : (
-        <span className="avatar-fallback" aria-label={alt}>
+        <span className={`avatar-fallback ${avatarTone(alt)}`} aria-label={alt}>
           {initials}
         </span>
       )}

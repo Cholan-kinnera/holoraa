@@ -31,6 +31,10 @@ export default function PrivacyPage() {
         <ul>
           <li>Your email address, to send you sign-in codes.</li>
           <li>Your profile: username, display name and anything else you add to it.</li>
+          <li>
+            Your profile picture, if you add one. It is re-encoded to remove hidden details such as location. Signed-in
+            people can see it; it is not end-to-end encrypted.
+          </li>
           <li>Your messages and conversations, so they can be delivered to the people you talk to.</li>
           <li>One session cookie that keeps you signed in. It cannot be read by scripts on the page.</li>
         </ul>

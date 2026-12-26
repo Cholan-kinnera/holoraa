@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Avatar } from "@/components/ui/Avatar";
 import type { Conversation, Message } from "@/lib/messaging/flows";
@@ -11,6 +11,7 @@ import { useMessaging } from "@/lib/messaging/useMessaging";
 
 import { Composer } from "./Composer";
 import { Encryption } from "./Encryption";
+import { EncryptionNotice } from "./EncryptionNotice";
 import { MessageList } from "./MessageList";
 import { ThreadGhosts } from "./ThreadSkeleton";
 import { RequestBar } from "./RequestBar";
@@ -64,6 +65,12 @@ export function ConversationView({
   } = useMessaging();
 
   const router = useRouter();
+  // The conversation whose encryption panel is open, so it closes on switching chats.
+  const [encryptionFor, setEncryptionFor] = useState<string | null>(null);
+  const setEncryptionOpen = useCallback(
+    (open: boolean) => setEncryptionFor(open ? conversationId : null),
+    [conversationId],
+  );
   const prevConvIdRef = useRef<string | null>(null);
 
   // Sync active conversation selection and initial messages
@@ -180,7 +187,13 @@ export function ConversationView({
               {conversation.status === "pending" ? "Request" : "Declined"}
             </span>
           )}
-          <Encryption conversationId={conversationId} peerId={peer.id} peerName={peerName} />
+          <Encryption
+            conversationId={conversationId}
+            peerId={peer.id}
+            peerName={peerName}
+            open={encryptionFor === conversationId}
+            onOpenChange={setEncryptionOpen}
+          />
           <span className={`live live--${live.tone}`} role="status">
             <span className="live__dot" aria-hidden="true" />
             {live.text}
@@ -215,6 +228,7 @@ export function ConversationView({
               <Avatar src={peer.avatarUrl} alt={peerName} size="2xl" />
               <p className="thread__empty-title">Say hello to {peerName}</p>
               <p>No messages yet. Your conversation starts here.</p>
+              <EncryptionNotice peerName={peerName} onOpen={() => setEncryptionOpen(true)} />
             </div>
           ) : (
             <>
@@ -235,6 +249,9 @@ export function ConversationView({
                   <span className="thread__top-note">This is the start of your conversation with {peerName}.</span>
                 ) : null}
               </div>
+              {!pag.hasMoreOlder && (
+                <EncryptionNotice peerName={peerName} onOpen={() => setEncryptionOpen(true)} />
+              )}
               <MessageList
                 messages={activeMessages}
                 currentUserId={currentUserId}
