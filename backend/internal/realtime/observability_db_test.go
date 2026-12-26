@@ -219,7 +219,7 @@ func TestObservabilityDeliveryReadAcksAndContentRedaction(t *testing.T) {
 	bCh, _ := startReader(t, bConn)
 	_ = nextFrameOfType(t, bCh, "connection.ready", 2*time.Second)
 
-	const body = "TOP-SECRET-BODY-9f3c"
+	const body = "e2e1.TOP-SECRET-BODY-9f3c"
 	writeFrame(t, aConn, "message.send", map[string]string{"conversationId": conv.ID, "clientMessageId": messaging.NewUUID(), "content": body})
 	ack := nextFrameOfType(t, aCh, "message.ack", 2*time.Second)
 	created := nextFrameOfType(t, bCh, "message.created", 2*time.Second)

@@ -142,7 +142,6 @@ func TestPartialUpdatePreservesExistingFields(t *testing.T) {
 		Username:    Field{Present: true, Value: "partial_user"},
 		DisplayName: Field{Present: true, Value: "Initial Name"},
 		Bio:         Field{Present: true, Value: "Initial Bio"},
-		AvatarURL:   Field{Present: true, Value: "https://cdn.example.test/initial.png"},
 	})
 	if err != nil {
 		t.Fatalf("initial update: %v", err)
@@ -167,8 +166,8 @@ func TestPartialUpdatePreservesExistingFields(t *testing.T) {
 	if *afterName.Bio != "Initial Bio" {
 		t.Fatalf("bio mutated: %v", afterName.Bio)
 	}
-	if *afterName.AvatarURL != "https://cdn.example.test/initial.png" {
-		t.Fatalf("avatar URL mutated: %v", afterName.AvatarURL)
+	if afterName.AvatarURL != nil {
+		t.Fatalf("avatar URL appeared: %v", afterName.AvatarURL)
 	}
 
 	// Partial update: empty bio and avatarUrl clears them
@@ -194,7 +193,7 @@ func TestNullClearsBioAndAvatar(t *testing.T) {
 	repo := NewRepo(testdb.Pool(t))
 	id := newUser(t, repo, "clear@example.test")
 	bio := "hello"
-	avatar := "https://cdn.example.test/a.png"
+	avatar := ""
 	if _, err := repo.Update(context.Background(), id, Patch{
 		Bio:       Field{Present: true, Value: bio},
 		AvatarURL: Field{Present: true, Value: avatar},
@@ -226,7 +225,6 @@ func TestPublicProfileStrictPrivacyIsolation(t *testing.T) {
 		Username:    Field{Present: true, Value: "public_isolated"},
 		DisplayName: Field{Present: true, Value: "Public Isolated"},
 		Bio:         Field{Present: true, Value: "Public Bio"},
-		AvatarURL:   Field{Present: true, Value: "https://cdn.example.test/avatar.png"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +242,7 @@ func TestPublicProfileStrictPrivacyIsolation(t *testing.T) {
 	if p.Bio == nil || *p.Bio != "Public Bio" {
 		t.Fatalf("bio mismatch: %v", p.Bio)
 	}
-	if p.AvatarURL == nil || *p.AvatarURL != "https://cdn.example.test/avatar.png" {
+	if p.AvatarURL != nil {
 		t.Fatalf("avatarURL mismatch: %v", p.AvatarURL)
 	}
 

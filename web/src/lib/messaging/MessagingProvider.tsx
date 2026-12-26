@@ -12,6 +12,14 @@ import React, {
 } from "react";
 
 import {
+  KeyChangedError,
+  NoPeerDevicesError,
+  encryptForConversation,
+  forget as forgetDecrypted,
+  remember as rememberDecrypted,
+  startE2E,
+} from "@/lib/e2e/client";
+import {
   acceptMessageRequestAction,
   declineMessageRequestAction,
   deleteMessageAction,
@@ -176,6 +184,10 @@ export function MessagingProvider({
   // Ensure current user is synced
   useEffect(() => {
     dispatch({ type: "SET_CURRENT_USER", userId: user.id });
+    // Create or load this browser's encryption keys and publish the public half.
+    startE2E(user.id).catch(() => {
+      // Sending reports the problem; reading shows "Encryption isn't ready".
+    });
   }, [user.id]);
 
   // Realtime hook integration
@@ -240,6 +252,7 @@ export function MessagingProvider({
     });
 
     const unsubDeleted = subscribe("message.deleted", (payload) => {
+      void forgetDecrypted(payload.messageId);
       dispatch({ type: "MESSAGE_DELETED", payload });
     });
 
@@ -606,6 +619,29 @@ export function MessagingProvider({
   }, [acknowledgeDeliveredMessages]);
 
   // 5. Send message with optimistic dispatch and reconciliation
+  // Encrypts in this browser; the server only ever receives the envelope.
+  const encryptOrFail = useCallback(
+    async (conversationId: string, clientMessageId: string, text: string): Promise<string | null> => {
+      try {
+        const peer = stateRef.current.conversations.find((c) => c.id === conversationId)?.peer;
+        if (!peer) throw new Error("unknown conversation");
+        return await encryptForConversation(conversationId, peer.id, clientMessageId, text);
+      } catch (err) {
+        const peer = stateRef.current.conversations.find((c) => c.id === conversationId)?.peer;
+        const name = peer?.displayName?.trim() || (peer ? `@${peer.username}` : "This person");
+        const error =
+          err instanceof NoPeerDevicesError
+            ? `${name} hasn't opened Holoraa since encryption arrived, so they can't receive messages yet.`
+            : err instanceof KeyChangedError
+              ? `${name}'s devices changed. Check the safety number under the lock, then retry.`
+              : "Couldn't encrypt this message. Check your connection and try again.";
+        dispatch({ type: "OPTIMISTIC_MESSAGE_FAILED", conversationId, clientMessageId, error });
+        return null;
+      }
+    },
+    [],
+  );
+
   const sendMessage = useCallback(
     async (conversationId: string, content: string) => {
       const trimmed = content.trim();
@@ -635,9 +671,14 @@ export function MessagingProvider({
         optimisticMessage: optimisticMsg,
       });
 
+      const envelope = await encryptOrFail(conversationId, clientMessageId, trimmed);
+      if (envelope === null) {
+        return { ok: false, clientMessageId, error: "Not encrypted, not sent." };
+      }
       try {
-        const res = await sendMessageAction(conversationId, clientMessageId, trimmed);
+        const res = await sendMessageAction(conversationId, clientMessageId, envelope);
         if (res.ok) {
+          await rememberDecrypted(conversationId, res.message.id, clientMessageId, trimmed);
           dispatch({
             type: "OPTIMISTIC_MESSAGE_CONFIRMED",
             conversationId,
@@ -665,7 +706,7 @@ export function MessagingProvider({
         return { ok: false, clientMessageId, error: errorMsg };
       }
     },
-    [user.id],
+    [user.id, encryptOrFail],
   );
 
   // 6. Retry a failed optimistic message
@@ -689,13 +730,12 @@ export function MessagingProvider({
         optimisticMessage: retryingMsg,
       });
 
+      const envelope = await encryptOrFail(conversationId, clientMessageId, target.content);
+      if (envelope === null) return;
       try {
-        const res = await sendMessageAction(
-          conversationId,
-          clientMessageId,
-          target.content,
-        );
+        const res = await sendMessageAction(conversationId, clientMessageId, envelope);
         if (res.ok) {
+          await rememberDecrypted(conversationId, res.message.id, clientMessageId, target.content);
           dispatch({
             type: "OPTIMISTIC_MESSAGE_CONFIRMED",
             conversationId,
@@ -719,7 +759,7 @@ export function MessagingProvider({
         });
       }
     },
-    [],
+    [encryptOrFail],
   );
 
   // 7. Accept message request
@@ -768,6 +808,7 @@ export function MessagingProvider({
     try {
       const res = await deleteMessageAction(conversationId, messageId);
       if (res.ok) {
+        void forgetDecrypted(messageId);
         dispatch({ type: "MESSAGE_DELETED", payload: { conversationId, messageId } });
         return { ok: true };
       }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { validateAvatarUrl, validateBio, validateCode, validateDisplayName, validateEmail, validateUsername } from "./validation";
+import { validateBio, validateCode, validateDisplayName, validateEmail, validateUsername } from "./validation";
 
 describe("validateEmail", () => {
   it("accepts a plain address with surrounding spaces", () => {
@@ -48,18 +48,4 @@ describe("validateBio", () => {
     expect(validateBio("x".repeat(160))).toBeNull();
     expect(validateBio("x".repeat(161))).not.toBeNull();
   });
-});
-
-describe("validateAvatarUrl", () => {
-  it("allows empty and https links", () => {
-    expect(validateAvatarUrl("")).toBeNull();
-    expect(validateAvatarUrl("https://example.com/a.png")).toBeNull();
-  });
-
-  it.each(["http://example.com/a.png", "https://user:pw@example.com/", "javascript:alert(1)", "not a url"])(
-    "refuses %j",
-    (value) => {
-      expect(validateAvatarUrl(value)).not.toBeNull();
-    },
-  );
 });

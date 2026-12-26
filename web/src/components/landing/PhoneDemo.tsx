@@ -159,7 +159,7 @@ export function PhoneDemo() {
           </span>
         </div>
         <div className="ph-thread" ref={listRef} data-lenis-prevent>
-          {isClient ? <MessageList messages={messages} currentUserId={ME} /> : null}
+          {isClient ? <MessageList messages={messages} currentUserId={ME} plain /> : null}
           {typing ? (
             <p className="ph-typing" aria-hidden="true">
               <span />

@@ -167,8 +167,9 @@ func TestProfileRoutesPatchMeValidationAndSecurity(t *testing.T) {
 		t.Fatalf("PATCH 161-char bio: %d, want 400", rec.Code)
 	}
 
-	// Avatar URL security: non-https or local/internal hostnames rejected
+	// Avatar links are refused until uploads exist, public https ones included.
 	badAvatars := []string{
+		"https://cdn.example.test/a.png",
 		"http://cdn.example.test/a.png",
 		"javascript:alert(1)",
 		"https://localhost/avatar.png",
@@ -192,7 +193,7 @@ func TestProfileRoutesPatchMeValidationAndSecurity(t *testing.T) {
 	}
 
 	// Successful update with valid fields
-	validBody := `{"username":"patch_valid_user","displayName":"Valid Name","bio":"Valid bio with\ninternal newline","avatarUrl":"https://cdn.example.test/avatar.png"}`
+	validBody := `{"username":"patch_valid_user","displayName":"Valid Name","bio":"Valid bio with\ninternal newline"}`
 	rec := f.do(http.MethodPatch, "/v1/me", validBody, validHeaders, cookie)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH valid profile: %d %s", rec.Code, rec.Body.String())
@@ -257,7 +258,7 @@ func TestProfileRoutesGetPublicProfilePrivacyAndIsolation(t *testing.T) {
 	}
 
 	// Target user completes profile setup
-	claimBody := `{"username":"target_handle","displayName":"Target User","bio":"A public bio","avatarUrl":"https://cdn.example.test/pic.png"}`
+	claimBody := `{"username":"target_handle","displayName":"Target User","bio":"A public bio"}`
 	recTarget := f.do(http.MethodPatch, "/v1/me", claimBody, headersTarget, targetUser)
 	if recTarget.Code != http.StatusOK {
 		t.Fatalf("target user claim: %d %s", recTarget.Code, recTarget.Body.String())
@@ -298,8 +299,8 @@ func TestProfileRoutesGetPublicProfilePrivacyAndIsolation(t *testing.T) {
 	if pub.Bio == nil || *pub.Bio != "A public bio" {
 		t.Fatalf("bio = %v, want 'A public bio'", pub.Bio)
 	}
-	if pub.AvatarURL == nil || *pub.AvatarURL != "https://cdn.example.test/pic.png" {
-		t.Fatalf("avatarUrl = %v, want 'https://cdn.example.test/pic.png'", pub.AvatarURL)
+	if pub.AvatarURL != nil {
+		t.Fatalf("avatarUrl = %v, want null", pub.AvatarURL)
 	}
 
 	// Non-existent username returns 404
@@ -319,7 +320,7 @@ func TestProfileRoutesSearchUsers(t *testing.T) {
 
 	userA := f.signIn(t, "usera@example.test")
 	headersA := map[string]string{"Origin": testOrigin, "Content-Type": jsonCT, "X-CSRF-Token": f.csrf(t, userA)}
-	if rec := f.do(http.MethodPatch, "/v1/me", `{"username":"alice_springs","displayName":"Alice Springs","bio":"Bio A","avatarUrl":"https://cdn.example.test/a.png"}`, headersA, userA); rec.Code != http.StatusOK {
+	if rec := f.do(http.MethodPatch, "/v1/me", `{"username":"alice_springs","displayName":"Alice Springs","bio":"Bio A"}`, headersA, userA); rec.Code != http.StatusOK {
 		t.Fatal(rec.Body.String())
 	}
 

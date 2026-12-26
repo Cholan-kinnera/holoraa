@@ -26,10 +26,11 @@ describe("landing page markup", () => {
     expect(html).toContain("Example chats. Stock photos, invented names.");
   });
 
-  it("marks every unbuilt feature as planned and says messages are not end-to-end encrypted", () => {
+  it("marks every unbuilt feature as planned and links encryption claims to the privacy page", () => {
     expect(html).toContain("None of these are available yet.");
     expect(html.match(/>Planned</g)?.length).toBe(5);
-    expect(html).toContain("not end to end");
+    expect(html).toContain("Direct messages are already end-to-end");
+    expect(html).toContain('href="/privacy"');
   });
 
   it("loads nothing from third-party hosts and serves every image itself", () => {

@@ -96,7 +96,7 @@ describe("ConversationList", () => {
 
   it("renders name, username, preview, time and links each row to its conversation", async () => {
     const c = conv(1, {
-      lastMessage: { id: "m1", senderId: "22222221-2222-4222-8222-222222222222", content: "See you at 6", createdAt: "2026-11-25T11:55:00Z" },
+      lastMessage: { id: "m1", senderId: "22222221-2222-4222-8222-222222222222", clientMessageId: "c1000000-0000-4000-8000-000000000001", content: "See you at 6", createdAt: "2026-11-25T11:55:00Z" },
     });
     await render([c]);
 
@@ -113,7 +113,7 @@ describe("ConversationList", () => {
     await render([
       conv(1, {
         peer: { id: "22222221-2222-4222-8222-222222222222", username: "bob", displayName: null, bio: null, avatarUrl: null },
-        lastMessage: { id: "m1", senderId: me.id, content: "On my way", createdAt: "2026-11-25T11:00:00Z" },
+        lastMessage: { id: "m1", senderId: me.id, clientMessageId: "c1000000-0000-4000-8000-000000000001", content: "On my way", createdAt: "2026-11-25T11:00:00Z" },
       }),
     ]);
     const text = rows()[0]?.textContent ?? "";
@@ -130,8 +130,8 @@ describe("ConversationList", () => {
 
   it("orders rows by latest message", async () => {
     await render([
-      conv(1, { lastMessage: { id: "a", senderId: me.id, content: "old", createdAt: "2026-11-25T09:00:00Z" } }),
-      conv(2, { lastMessage: { id: "b", senderId: me.id, content: "new", createdAt: "2026-11-25T11:00:00Z" } }),
+      conv(1, { lastMessage: { id: "a", senderId: me.id, clientMessageId: "c1000000-0000-4000-8000-000000000001", content: "old", createdAt: "2026-11-25T09:00:00Z" } }),
+      conv(2, { lastMessage: { id: "b", senderId: me.id, clientMessageId: "c1000000-0000-4000-8000-000000000001", content: "new", createdAt: "2026-11-25T11:00:00Z" } }),
     ]);
     expect(rows().map((r) => r.textContent?.includes("Peer 2"))).toEqual([true, false]);
   });

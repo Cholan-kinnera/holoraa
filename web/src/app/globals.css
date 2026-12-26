@@ -23,7 +23,7 @@
   /* Text */
   --paper: #ffffff;
   --paper-muted: #86868b;
-  --paper-faint: #52525b;
+  --paper-faint: #80808a; /* 4.8:1 on raised surfaces, AA for small text */
 
   /* Accent: Dusk, taken from the logo */
   --accent: #7c8cff;
@@ -2190,6 +2190,102 @@ html:has(.thread) body {
   border-color: rgb(232 108 79 / 0.45);
   background: rgb(232 108 79 / 0.1);
   color: var(--accent-strong);
+}
+
+/* End-to-end encryption: the header lock, its panel, and message notes. */
+.e2e {
+  position: relative;
+}
+
+.e2e__lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.75rem;
+  padding: 0.1875rem 0.625rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: transparent;
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--paper-muted);
+  cursor: pointer;
+  transition: color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);
+}
+
+.e2e__lock:hover {
+  color: var(--paper);
+  border-color: var(--line-strong);
+}
+
+.e2e__lock--warn {
+  color: #fbbf24;
+  border-color: rgb(251 191 36 / 0.45);
+}
+
+.e2e__panel {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 30;
+  width: min(22rem, calc(100vw - 2rem));
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: 1rem;
+  border: 1px solid var(--line-strong);
+  background: var(--ink-800);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.5);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--paper);
+}
+
+.e2e__panel p {
+  margin: 0;
+}
+
+.e2e__changed {
+  padding: var(--space-2) var(--space-3);
+  border-radius: 0.625rem;
+  background: rgb(251 191 36 / 0.1);
+  color: #fde68a;
+}
+
+.e2e__number {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-size: 0.9375rem;
+  letter-spacing: 0.04em;
+  word-spacing: 0.35em;
+  line-height: 1.8;
+  font-variant-numeric: tabular-nums;
+}
+
+.e2e__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .e2e__panel {
+    animation: vt-fade 160ms var(--ease-out) both;
+  }
+}
+
+.msg-text--pending,
+.msg-text--unavailable {
+  font-style: italic;
+  color: var(--paper-muted);
+}
+
+.msg-note {
+  margin: 0 0.375rem;
+  font-size: 0.6875rem;
+  color: var(--paper-faint);
+}
+
+.msg-note--warn {
+  color: #fbbf24;
 }
 
 .live {

@@ -54,8 +54,8 @@
         "content": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 4000,
-          "description": "UTF-8 message text."
+          "maxLength": 32768,
+          "description": "End-to-end encrypted envelope (e2e1. prefix, ADR 0011). Older messages hold plain text."
         },
         "sequenceNum": {
           "type": "integer",

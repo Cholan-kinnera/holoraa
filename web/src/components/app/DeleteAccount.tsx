@@ -3,11 +3,12 @@
 import { useActionState, useId, useState } from "react";
 
 import { deleteAccountAction, type DeleteAccountState } from "@/app/app/actions";
+import { wipeDevice } from "@/lib/e2e/client";
 
 const INITIAL: DeleteAccountState = { message: null };
 
 /** Permanent account deletion, behind an explicit step and a typed username. */
-export function DeleteAccount({ username }: { username: string }) {
+export function DeleteAccount({ username, userId }: { username: string; userId: string }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const [state, action, deleting] = useActionState(deleteAccountAction, INITIAL);
@@ -23,7 +24,14 @@ export function DeleteAccount({ username }: { username: string }) {
         both people. It can&apos;t be undone.
       </p>
       {open ? (
-        <form action={action} className="form danger__form">
+        <form
+          action={async (formData) => {
+            // The server deletes the device keys with the account; this clears the browser's copy.
+            await wipeDevice(userId, false);
+            action(formData);
+          }}
+          className="form danger__form"
+        >
           <label className="field">
             <span className="field__label">
               Type <strong>{username}</strong> to confirm

@@ -9,8 +9,10 @@ import {
   acceptMessageRequest,
   blockUser,
   declineMessageRequest,
+  deleteDevice,
   deleteMessage,
   getConversation,
+  getConversationDevices,
   getMessages,
   getMySettings,
   getOrCreateDirectConversation,
@@ -19,16 +21,18 @@ import {
   markConversationDelivered,
   markConversationRead,
   markMessageDelivered,
+  publishDevice,
   sendMessage,
   unblockUser,
   updateMySettings,
   type Conversation,
   type FlowResult,
+  type Device,
   type Message,
   type UserSettings,
 } from "@/lib/messaging/flows";
 import {
-  validateMessageContent,
+  validateEnvelope,
   validatePaginationLimit,
   validateSequenceNum,
   validateUuid,
@@ -219,7 +223,8 @@ export async function sendMessageAction(
   if (clientUuidError) {
     return { ok: false, message: clientUuidError };
   }
-  const contentError = validateMessageContent(content);
+  // The browser encrypts before calling this; only envelopes are sent on.
+  const contentError = validateEnvelope(content);
   if (contentError) {
     return { ok: false, message: contentError };
   }
@@ -504,5 +509,67 @@ export async function updateMySettingsAction(values: {
     cookieHeader,
     csrfToken: session.csrfToken,
     readReceiptsEnabled: values.readReceiptsEnabled,
+  });
+}
+
+/** Publishes this browser's public encryption keys (ADR 0011). */
+export async function publishDeviceAction(keys: {
+  identityKey: string;
+  encKey: string;
+  encKeyId: number;
+  encKeySig: string;
+}): Promise<FlowResult<{ device: Device }>> {
+  const b64u = /^[A-Za-z0-9_-]{1,128}$/;
+  if (![keys.identityKey, keys.encKey, keys.encKeySig].every((k) => b64u.test(k)) || !Number.isInteger(keys.encKeyId) || keys.encKeyId < 1) {
+    return { ok: false, message: "Invalid device keys." };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  const session = await getSession();
+  if (session.state !== "signed-in") {
+    return { ok: false, message: "Your session has ended. Sign in again to continue.", expired: true };
+  }
+  return publishDevice(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    csrfToken: session.csrfToken,
+    keys,
+  });
+}
+
+/** Lists the public keys of both people's devices in a conversation. */
+export async function getConversationDevicesAction(conversationId: string): Promise<FlowResult<{ devices: Device[] }>> {
+  const invalid = validateUuid(conversationId, "conversation ID");
+  if (invalid) {
+    return { ok: false, message: invalid };
+  }
+  const context = await readOnlyContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  return getConversationDevices(context.client, { cookieHeader: await currentCookieHeader(), conversationId });
+}
+
+/** Removes one of your own devices from the server (sign out). */
+export async function deleteDeviceAction(deviceId: string): Promise<FlowResult> {
+  const invalid = validateUuid(deviceId, "device ID");
+  if (invalid) {
+    return { ok: false, message: invalid };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  const session = await getSession();
+  if (session.state !== "signed-in") {
+    return { ok: true };
+  }
+  return deleteDevice(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    csrfToken: session.csrfToken,
+    deviceId,
   });
 }

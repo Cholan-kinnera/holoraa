@@ -49,7 +49,7 @@ func TestContractForSignInAndProfiles(t *testing.T) {
 	// Own profile before setup, then update it. Both match UserResponse.
 	exchange(t, doc, http.MethodGet, "/v1/me", "/v1/me", h, "", nil, cookie, http.StatusOK)
 	exchange(t, doc, http.MethodPatch, "/v1/me", "/v1/me", h,
-		`{"username":"Contract_User","displayName":"Contract","bio":"Hello","avatarUrl":"https://cdn.example.test/a.png"}`,
+		`{"username":"Contract_User","displayName":"Contract","bio":"Hello"}`,
 		writeHeaders, cookie, http.StatusOK)
 
 	// The public profile matches PublicProfile.

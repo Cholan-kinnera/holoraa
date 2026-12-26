@@ -75,7 +75,7 @@ const bobConversation: Conversation = {
   unreadCount: 0,
   updatedAt: "2026-11-25T08:00:00Z",
   createdAt: "2026-11-20T08:00:00Z",
-  lastMessage: { id: "m-last", senderId: BOB, content: "hi", createdAt: "2026-11-25T08:00:00Z" },
+  lastMessage: { id: "m-last", senderId: BOB, clientMessageId: "c1000000-0000-4000-8000-000000000001", content: "hi", createdAt: "2026-11-25T08:00:00Z" },
 };
 
 let seq = 1;

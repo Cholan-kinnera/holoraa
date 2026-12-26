@@ -41,9 +41,29 @@ export default function PrivacyPage() {
           <li>IP addresses are used only for rate limits and are stored only as keyed hashes.</li>
           <li>Everything travels over encrypted connections (HTTPS).</li>
           <li>
-            Messages are not end-to-end encrypted. They are stored on our servers so they can reach you on every
-            device.
+            Direct messages are end-to-end encrypted. They are encrypted in your browser and can be read only on your
+            devices and the other person&apos;s. We store them, but we can&apos;t read them.
           </li>
+          <li>
+            Each browser gets its own keys. They never leave it, and signing out deletes them. A new browser or device
+            starts empty: it can&apos;t read messages sent before it was set up.
+          </li>
+          <li>
+            Each chat has a safety number. Compare it with the other person to make sure nobody is in the middle.
+          </li>
+          <li>Messages sent before encryption arrived stay readable to us until their sender deletes them.</li>
+        </ul>
+
+        <h2>What encryption doesn&apos;t hide</h2>
+        <ul>
+          <li>
+            We can see who talks to whom, when, and roughly how long each message is. We can&apos;t see what it says.
+          </li>
+          <li>
+            Holoraa runs in your browser, so you trust the code our server sends. We load no third-party scripts and
+            lock pages down with a strict content policy, but a native app would remove that trust entirely.
+          </li>
+          <li>Our encryption hasn&apos;t had an outside security review yet.</li>
         </ul>
 
         <h2>Deleting things</h2>

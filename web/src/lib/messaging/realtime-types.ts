@@ -69,6 +69,7 @@ export interface ConversationUpdatedPayload {
   lastMessage?: {
     id: string;
     senderId: string;
+    clientMessageId: string;
     content: string;
     createdAt: string;
   } | null;

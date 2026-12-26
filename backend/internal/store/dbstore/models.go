@@ -49,6 +49,17 @@ type ConversationMember struct {
 	DeliveredAt             pgtype.Timestamptz `json:"delivered_at"`
 }
 
+type Device struct {
+	ID          string             `json:"id"`
+	UserID      string             `json:"user_id"`
+	IdentityKey []byte             `json:"identity_key"`
+	EncKey      []byte             `json:"enc_key"`
+	EncKeyID    int32              `json:"enc_key_id"`
+	EncKeySig   []byte             `json:"enc_key_sig"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	LastSeenAt  pgtype.Timestamptz `json:"last_seen_at"`
+}
+
 type EmailIdentity struct {
 	Email      string             `json:"email"`
 	UserID     string             `json:"user_id"`
