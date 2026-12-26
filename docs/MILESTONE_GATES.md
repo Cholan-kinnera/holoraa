@@ -179,6 +179,15 @@ Scope: make one-to-one messaging reliable across reconnects, devices, and sessio
 - **Out of scope:** typing indicators, presence, reactions, attachments, calls.
 - `TODO(owner):` approve or amend this section.
 
+## M10: Chat polish and profile pictures
+
+Approved by the owner in chat on 2026-12-26. It allows profile pictures only; other media stays out of scope.
+
+- **Scope:** navy colour refresh; end-to-end encryption notice at the start of a chat; profile pictures as built-in characters or an uploaded photo ([ADR 0012](adr/0012-profile-pictures.md)).
+- **Prerequisites:** ADR 0011 (encryption) merged. PostgreSQL 17 via `make db-up`.
+- **Gates:** `make check-all` passes; migration 00009 runs up, down and up; uploads are checked for CSRF, size and type by database-backed tests; before and after screenshots of the chat.
+- **Out of scope:** typing indicators, replies, reactions, per-chat themes, disappearing messages, attachments.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.
