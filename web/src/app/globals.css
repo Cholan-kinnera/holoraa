@@ -6118,6 +6118,11 @@ html:has(.thread) body {
   text-align: left;
 }
 
+.person__who > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .person__name,
 .person__note {
   display: block;
@@ -6721,4 +6726,135 @@ html:has(.thread) body {
   padding: 0;
   font-size: 1.25rem;
   text-align: center;
+}
+
+/* M15e: Holories, your people. */
+.profile-head__counts a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.profile-head__counts a:hover {
+  text-decoration: underline;
+}
+
+.people-page .page__title {
+  margin: 0;
+}
+
+.people-page > .conv-list__filter {
+  margin: 0;
+}
+
+.people-page__confirm {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  font-size: 0.875rem;
+}
+
+.people-page .person__actions {
+  flex-wrap: wrap;
+}
+
+.people-page__none {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.orbit {
+  position: relative;
+  width: 100%;
+  max-width: 24rem;
+  aspect-ratio: 1;
+  margin: var(--space-6) auto var(--space-4);
+}
+
+/* The two rings. */
+.orbit::before,
+.orbit::after {
+  content: "";
+  position: absolute;
+  inset: 27%;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+
+.orbit::after {
+  inset: 7%;
+}
+
+.orbit ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.orbit__me {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  font-size: 0.75rem;
+  color: var(--paper-muted);
+  transform: translate(-50%, -50%);
+}
+
+.orbit__spot {
+  position: absolute;
+  z-index: 1;
+  transform: translate(-50%, -50%);
+}
+
+.orbit__spot:hover,
+.orbit__spot:focus-within {
+  z-index: 2;
+}
+
+.orbit__person {
+  position: relative;
+  display: flex;
+  padding: 2px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.orbit__person--online {
+  border-color: var(--state-ok);
+  box-shadow: 0 0 12px 2px var(--state-ok);
+}
+
+.orbit__note {
+  position: absolute;
+  bottom: calc(100% - 0.375rem);
+  left: 50%;
+  z-index: 1;
+  width: max-content;
+  max-width: 4.5rem;
+  transform: translateX(-50%);
+  -webkit-line-clamp: 1;
+}
+
+/* With two rings the neighbours are close: narrower notes do not cover each other. */
+.orbit--full .orbit__note {
+  max-width: 3rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .orbit__person {
+    animation: orbit-float 6s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes orbit-float {
+  to {
+    translate: 0 -0.375rem;
+  }
 }

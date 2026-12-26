@@ -1,14 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { followUserAction, getPublicProfileAction, unfollowUserAction } from "@/app/app/actions";
-import { blockUserAction, getOrCreateDirectConversationAction, unblockUserAction } from "@/app/app/messages/actions";
+import { blockUserAction, unblockUserAction } from "@/app/app/messages/actions";
 import type { PublicProfile, UserSummary } from "@/lib/auth/flows";
 import { useOptionalMessaging } from "@/lib/messaging/MessagingProvider";
 import { Avatar } from "../ui/Avatar";
 import { FollowButton } from "../ui/FollowButton";
 import { useNotes } from "../app/Notes";
+import { useStartChat } from "../app/useStartChat";
 import { X } from "../ui/Icons";
 import { ProfileModalSkeleton } from "../ui/Skeleton";
 
@@ -47,7 +47,7 @@ function UserProfileModalContent({
     return false;
   });
   const [isPending, setIsPending] = useState(false);
-  const router = useRouter();
+  const startChat = useStartChat();
   const messaging = useOptionalMessaging();
   const { reload: reloadNotes } = useNotes();
   const [opening, setOpening] = useState(false);
@@ -142,25 +142,14 @@ function UserProfileModalContent({
     }
   }
 
-  /** Opens the direct conversation, creating it (as a message request) if needed. */
   async function handleMessage() {
     if (!targetUsername || opening) return;
     setOpening(true);
     setErrorMessage(null);
-    try {
-      const res = await getOrCreateDirectConversationAction(targetUsername);
-      if (!res.ok) {
-        setErrorMessage(res.message);
-        return;
-      }
-      await messaging?.refreshConversations();
-      onClose();
-      router.push(`/app/c/${res.conversation.id}`);
-    } catch {
-      setErrorMessage("Could not open the chat. Try again.");
-    } finally {
-      setOpening(false);
-    }
+    const failed = await startChat(targetUsername);
+    setOpening(false);
+    if (failed) setErrorMessage(failed);
+    else onClose();
   }
 
   async function handleBlock(block: boolean) {

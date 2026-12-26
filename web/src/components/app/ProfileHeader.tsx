@@ -29,12 +29,12 @@ export function ProfileHeader({ user, counts }: { user: User; counts: UserSummar
         <p className="muted">@{user.username}</p>
         {counts?.followersCount !== undefined && (
           <p className="profile-head__counts">
-            <span>
+            <Link href="/app/holories?tab=followers">
               <strong>{counts.followersCount}</strong> followers
-            </span>
-            <span>
+            </Link>
+            <Link href="/app/holories?tab=following">
               <strong>{counts.followingCount}</strong> following
-            </span>
+            </Link>
           </p>
         )}
       </div>

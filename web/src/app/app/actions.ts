@@ -11,6 +11,8 @@ import {
   setNote,
   markNotificationsSeen,
   getPublicProfile,
+  listFollowPeople,
+  removeFollower,
   saveProfile,
   searchUsers,
   setPassword,
@@ -18,6 +20,7 @@ import {
   unfollowUser,
   uploadAvatar,
   type FlowResult,
+  type FollowPerson,
   type Note,
   type Notification,
   type UserSummary,
@@ -343,6 +346,34 @@ export async function unfollowUserAction(
     return { ok: false, message: context.message };
   }
   const result = await unfollowUser(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    username,
+  });
+  if (result.ok) {
+    revalidatePath("/app", "layout");
+  }
+  return result;
+}
+
+export async function getFollowPeopleAction(): Promise<FlowResult<{ people: FollowPerson[] }>> {
+  const context = await readOnlyContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  return listFollowPeople(context.client, await currentCookieHeader());
+}
+
+export async function removeFollowerAction(username: string): Promise<FlowResult> {
+  const usernameError = validateUsername(username);
+  if (usernameError) {
+    return { ok: false, message: usernameError };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  const result = await removeFollower(context.client, {
     origin: context.origin,
     cookieHeader: await currentCookieHeader(),
     username,

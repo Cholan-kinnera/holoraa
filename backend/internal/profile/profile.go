@@ -484,6 +484,49 @@ func (r *Repo) Unfollow(ctx context.Context, followerID, followingUsername strin
 	return nil
 }
 
+// FollowPerson is someone the caller follows, is followed by, or both.
+type FollowPerson struct {
+	ID          string  `json:"id"`
+	Username    string  `json:"username"`
+	DisplayName *string `json:"displayName"`
+	AvatarURL   *string `json:"avatarUrl"`
+	YouFollow   bool    `json:"youFollow"`
+	FollowsYou  bool    `json:"followsYou"`
+}
+
+// FollowPeople lists the caller's own follows and followers. Nobody else's list
+// can be asked for.
+func (r *Repo) FollowPeople(ctx context.Context, userID string) ([]FollowPerson, error) {
+	rows, err := r.queries.ListFollowPeople(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list follow people: %w", err)
+	}
+	people := make([]FollowPerson, 0, len(rows))
+	for _, row := range rows {
+		username := ""
+		if row.Username != nil {
+			username = *row.Username
+		}
+		people = append(people, FollowPerson{
+			ID: row.ID, Username: username, DisplayName: row.DisplayName, AvatarURL: row.AvatarUrl,
+			YouFollow: row.YouFollow, FollowsYou: row.FollowsYou,
+		})
+	}
+	return people, nil
+}
+
+// RemoveFollower stops followerUsername following userID. It is idempotent.
+func (r *Repo) RemoveFollower(ctx context.Context, userID, followerUsername string) error {
+	u := strings.ToLower(strings.TrimSpace(followerUsername))
+	if _, err := r.Public(ctx, u); err != nil {
+		return err
+	}
+	if err := r.queries.RemoveFollower(ctx, dbstore.RemoveFollowerParams{UserID: userID, FollowerUsername: u}); err != nil {
+		return fmt.Errorf("remove follower: %w", err)
+	}
+	return nil
+}
+
 // IsFollowing reports whether followerID follows followingID.
 func (r *Repo) IsFollowing(ctx context.Context, followerID, followingID string) (bool, error) {
 	return r.queries.IsFollowing(ctx, dbstore.IsFollowingParams{

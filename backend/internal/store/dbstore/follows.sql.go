@@ -68,6 +68,81 @@ func (q *Queries) IsFollowing(ctx context.Context, arg IsFollowingParams) (bool,
 	return is_following, err
 }
 
+const listFollowPeople = `-- name: ListFollowPeople :many
+SELECT
+    u.id, u.username, u.display_name, u.avatar_url,
+    EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1::uuid AND f.following_id = u.id) AS you_follow,
+    EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = u.id AND f.following_id = $1::uuid) AS follows_you
+FROM users u
+WHERE u.username IS NOT NULL
+  AND u.id IN (
+      SELECT following_id FROM follows WHERE follower_id = $1::uuid
+      UNION
+      SELECT follower_id FROM follows WHERE following_id = $1::uuid
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM blocks b
+      WHERE b.blocker_id = $1::uuid AND b.blocked_id = u.id
+  )
+ORDER BY you_follow DESC, lower(COALESCE(u.display_name, u.username)), u.username
+LIMIT 1000
+`
+
+type ListFollowPeopleRow struct {
+	ID          string  `json:"id"`
+	Username    *string `json:"username"`
+	DisplayName *string `json:"display_name"`
+	AvatarUrl   *string `json:"avatar_url"`
+	YouFollow   bool    `json:"you_follow"`
+	FollowsYou  bool    `json:"follows_you"`
+}
+
+// Everyone the caller follows or is followed by, except those the caller blocked.
+// Someone who blocked the caller stays, as in the counts: a gap would say so.
+// Follows first, so followers can never push them past the limit.
+func (q *Queries) ListFollowPeople(ctx context.Context, userID string) ([]ListFollowPeopleRow, error) {
+	rows, err := q.db.Query(ctx, listFollowPeople, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFollowPeopleRow{}
+	for rows.Next() {
+		var i ListFollowPeopleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.DisplayName,
+			&i.AvatarUrl,
+			&i.YouFollow,
+			&i.FollowsYou,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const removeFollower = `-- name: RemoveFollower :exec
+DELETE FROM follows
+WHERE following_id = $1::uuid
+  AND follower_id = (SELECT id FROM users WHERE username = lower($2::text))
+`
+
+type RemoveFollowerParams struct {
+	UserID           string `json:"user_id"`
+	FollowerUsername string `json:"follower_username"`
+}
+
+func (q *Queries) RemoveFollower(ctx context.Context, arg RemoveFollowerParams) error {
+	_, err := q.db.Exec(ctx, removeFollower, arg.UserID, arg.FollowerUsername)
+	return err
+}
+
 const unfollowUser = `-- name: UnfollowUser :exec
 DELETE FROM follows
 WHERE follower_id = $1::uuid
