@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 };
 
 // The on-screen keyboard resizes the page, so the composer stays above it.
-export const viewport: Viewport = { interactiveWidget: "resizes-content" };
+export const viewport: Viewport = { interactiveWidget: "resizes-content", themeColor: "#0b0d17" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { getMySettingsAction, updateMySettingsAction } from "@/app/app/messages/actions";
 import { playSound, setSoundsOn, soundsOn, unlockSounds } from "@/lib/sounds";
 
+import { NotificationSwitch } from "./DeviceSettings";
+
 const OPTIONS = [
   { key: "readReceiptsEnabled", label: "Read receipts", note: "Show when you’ve read a message, and see when others have." },
   { key: "showLastSeen", label: "Online and last seen", note: "If you turn this off, you can’t see other people’s either." },
@@ -12,7 +14,7 @@ const OPTIONS = [
 
 type Settings = Record<(typeof OPTIONS)[number]["key"], boolean>;
 
-export function ChatSettings() {
+export function ChatSettings({ userId }: { userId: string }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sounds, setSounds] = useState(true);
@@ -38,7 +40,7 @@ export function ChatSettings() {
 
   return (
     <fieldset className="chat-settings">
-      <legend>Privacy and sounds</legend>
+      <legend>Privacy, sounds and notifications</legend>
       {OPTIONS.map((o) => (
         <label key={o.key} className="chat-settings__row">
           <input type="checkbox" checked={settings?.[o.key] ?? false} disabled={!settings} onChange={(e) => void change(o.key, e.target.checked)} />
@@ -64,6 +66,7 @@ export function ChatSettings() {
           <span className="person__note">For messages sent and received, on this device.</span>
         </span>
       </label>
+      <NotificationSwitch userId={userId} />
       {error && (
         <p className="alert" role="alert">
           {error}

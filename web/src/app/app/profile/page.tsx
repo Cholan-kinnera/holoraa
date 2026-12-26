@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AvatarPicker } from "@/components/app/AvatarPicker";
 import { ChatSettings } from "@/components/app/ChatSettings";
 import { DeleteAccount } from "@/components/app/DeleteAccount";
+import { InstallApp } from "@/components/app/DeviceSettings";
 import { ProfileForm } from "@/components/app/ProfileForm";
 import { ProfileHeader } from "@/components/app/ProfileHeader";
 import { SignOutButton } from "@/components/app/SignOutButton";
@@ -47,7 +48,8 @@ export default async function ProfilePage({
         <AvatarPicker user={session.user} />
         <ProfileForm user={session.user} isSetup={needsSetup} />
       </div>
-      {needsSetup ? null : <ChatSettings />}
+      {needsSetup ? null : <ChatSettings userId={session.user.id} />}
+      <InstallApp />
       <SignOutButton userId={session.user.id} />
       {!needsSetup && session.user.username ? <DeleteAccount username={session.user.username} userId={session.user.id} /> : null}
     </section>

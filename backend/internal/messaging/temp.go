@@ -162,6 +162,17 @@ func (s *Service) notifyTemporary(senderID, conversationID string) {
 	}
 }
 
+// notifyMessage tells the hub a new message is for recipientID, who may need
+// waking.
+func (s *Service) notifyMessage(recipientID, conversationID string) {
+	s.hooksMu.RLock()
+	n := s.blockNotifier
+	s.hooksMu.RUnlock()
+	if h, ok := n.(interface{ OnMessage(string, string) }); ok {
+		h.OnMessage(recipientID, conversationID)
+	}
+}
+
 // PurgeAllTemporary runs at startup and shutdown: a restart means everyone left.
 func (s *Service) PurgeAllTemporary(ctx context.Context) error {
 	if err := s.queries.DeleteAllTemporaryOutboxEvents(ctx); err != nil {

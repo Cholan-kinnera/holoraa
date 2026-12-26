@@ -171,6 +171,15 @@ test.describe("M12b: chat feel", () => {
     await expect(threadB.locator(".composer__reply")).toHaveCount(0);
     if (shots) await a.screenshot({ path: `${shots}/m12c-desktop.png` });
 
+    // The app can be installed, and Profile offers notifications.
+    expect((await a.request.get("/manifest.webmanifest")).status()).toBe(200);
+    await b.goto("/app/profile");
+    await expect(b.getByRole("checkbox", { name: /Notifications/ })).toBeVisible();
+    await expect.poll(() => b.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()))).toBe(true);
+    if (shots) await b.screenshot({ path: `${shots}/m14-profile.png`, fullPage: true });
+    await b.goto("/app");
+    await b.locator("a.conv-row").first().click();
+
     // Alice hides last seen: Bob no longer sees her status, nor she his.
     await a.goto("/app/profile");
     const toggle = a.getByRole("checkbox", { name: /Online and last seen/ });

@@ -8,6 +8,7 @@ import { UserProfileModal } from "@/components/workspace/UserProfileModal";
 import type { User, UserSummary } from "@/lib/auth/flows";
 import { signOutHere } from "@/lib/auth/signOutHere";
 import type { Conversation } from "@/lib/messaging/flows";
+import { startPwa } from "@/lib/pwa";
 
 import { AppNav } from "./AppNav";
 import { ConversationList } from "./ConversationList";
@@ -40,6 +41,11 @@ export function AppShell({
   const openProfile = useCallback((username: string) => setProfileName(username), []);
 
   const openSearch = useCallback(() => setIsSearchOpen(true), []);
+
+  // Service worker and push subscription. A failure leaves the app working as before.
+  useEffect(() => {
+    startPwa(user.id).catch(() => {});
+  }, [user.id]);
 
   // Global keyboard shortcut: Cmd+K / Ctrl+K opens search
   useEffect(() => {

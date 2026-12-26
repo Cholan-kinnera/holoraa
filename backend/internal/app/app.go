@@ -18,6 +18,7 @@ import (
 	"github.com/Cholan-kinnera/holoraa/backend/internal/mail"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/messaging"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/profile"
+	"github.com/Cholan-kinnera/holoraa/backend/internal/push"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/realtime"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/store"
 )
@@ -60,6 +61,17 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	hub.SetRelayNotifier(relay)
 	msgSvc.SetRealtimeHooks(relay, hub)
 
+	var siteURL string
+	if len(cfg.AllowedOrigins) > 0 {
+		siteURL = cfg.AllowedOrigins[0]
+	}
+	pushSvc, err := push.New(pool, cfg.AuthSecret, siteURL, log, nil)
+	if err != nil {
+		return err
+	}
+	defer pushSvc.Close() // before the pool closes
+	hub.SetOnAway(pushSvc.Notify)
+
 	// A restart means everyone left their chats. If this fails, the next leave
 	// in each chat deletes them.
 	if err := msgSvc.PurgeAllTemporary(ctx); err != nil {
@@ -83,6 +95,7 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 			Messaging: msgSvc,
 			Tickets:   tickets,
 			Hub:       hub,
+			Push:      pushSvc,
 			Security: httpapi.Security{
 				CookieName:     cfg.CookieName,
 				CookieSecure:   cfg.CookieSecure,

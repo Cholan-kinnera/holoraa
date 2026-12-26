@@ -267,6 +267,8 @@ type hubQueuedEvent struct {
 // Hub manages authenticated WebSocket connections, ephemeral presence, typing indicators,
 // slow-client backpressure, and authorized event delivery for a single backend instance.
 type Hub struct {
+	onAway func(recipientID, conversationID string) // set once by SetOnAway
+
 	pool      *pgxpool.Pool
 	queries   *dbstore.Queries
 	messaging *messaging.Service

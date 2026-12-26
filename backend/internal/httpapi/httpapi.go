@@ -28,6 +28,7 @@ import (
 	"github.com/Cholan-kinnera/holoraa/backend/internal/messaging"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/problem"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/profile"
+	"github.com/Cholan-kinnera/holoraa/backend/internal/push"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/realtime"
 )
 
@@ -51,6 +52,7 @@ type Deps struct {
 	Messaging        *messaging.Service
 	Tickets          *realtime.TicketService
 	Hub              *realtime.Hub
+	Push             *push.Service
 	Security         Security
 	SearchLimiter    *SearchLimiter
 	FollowLimiter    *SlidingLimiter
@@ -100,6 +102,9 @@ func NewRouter(d Deps) http.Handler {
 		if d.Auth != nil && d.Profiles != nil {
 			d.registerAuthRoutes(v1)
 			d.registerProfileRoutes(v1)
+			if d.Push != nil {
+				d.registerPushRoutes(v1)
+			}
 		}
 		if d.Messaging != nil {
 			d.registerMessagingRoutes(v1)

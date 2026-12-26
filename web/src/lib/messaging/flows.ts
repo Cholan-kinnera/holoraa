@@ -763,3 +763,38 @@ export async function setReaction(
     return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
   });
 }
+
+// ---------------------------------------------------------------------------
+// 16. Web Push
+// ---------------------------------------------------------------------------
+export async function getPushKey(
+  client: ApiClient,
+  input: { cookieHeader: string | null },
+): Promise<FlowResult<{ publicKey: string }>> {
+  return attempt(async (): Promise<FlowResult<{ publicKey: string }>> => {
+    const { data, error, response } = await client.GET("/v1/push/key", {
+      headers: requestHeaders(input.cookieHeader),
+    });
+    if (response.status === 200 && data) return { ok: true, publicKey: data.publicKey };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
+  });
+}
+
+export async function setPushSubscription(
+  client: ApiClient,
+  input: { origin: string; cookieHeader: string | null; csrfToken: string; endpoint: string; enabled: boolean },
+): Promise<FlowResult> {
+  return attempt(async (): Promise<FlowResult> => {
+    const options = {
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+      body: { endpoint: input.endpoint },
+    };
+    const { error, response } = input.enabled
+      ? await client.PUT("/v1/me/push", options)
+      : await client.DELETE("/v1/me/push", options);
+    if (response.status === 204) return { ok: true };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
+  });
+}
