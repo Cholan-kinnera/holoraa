@@ -114,6 +114,28 @@ export async function getPin(userId: string, peerId: string): Promise<string[] |
 export const setPin = (userId: string, peerId: string, identityKeys: string[]) =>
   run("pins", "readwrite", (s) => s.put({ key: `${userId}:${peerId}`, identityKeys: [...identityKeys].sort() }));
 
+/**
+ * Pins a peer's keys unless some are pinned already, and returns what is pinned.
+ * One transaction, so two first contacts at once can't each pin their own.
+ */
+export async function pinOnce(userId: string, peerId: string, identityKeys: string[]): Promise<string[]> {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const tx = d.transaction("pins", "readwrite");
+    const store = tx.objectStore("pins");
+    const key = `${userId}:${peerId}`;
+    let pinned = [...identityKeys].sort();
+    const get = store.get(key);
+    get.onsuccess = () => {
+      const row = get.result as Pin | undefined;
+      if (row) pinned = row.identityKeys;
+      else store.put({ key, identityKeys: pinned });
+    };
+    tx.oncomplete = () => resolve(pinned);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 /** Stores `value` under `key` unless one is there; true if the stored value is `value`. One transaction, so no race. */
 async function claimOnce(key: string, value: string, write = true): Promise<boolean> {
   const d = await db();

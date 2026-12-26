@@ -26,6 +26,7 @@ import {
   claimMessageId,
   deleteText,
   getPin,
+  pinOnce,
   getText,
   loadDevice,
   putText,
@@ -187,10 +188,7 @@ export async function encryptForConversation(
   if (peerKeysOf(devices, peerId).length === 0) devices = await load(true);
   const theirs = peerKeysOf(devices, peerId);
   if (theirs.length === 0) throw new NoPeerDevicesError();
-  const pin = await getPin(rec.userId, peerId);
-  if (pin === null) {
-    await setPin(rec.userId, peerId, theirs);
-  } else if (!allPinned(theirs, pin)) {
+  if (!allPinned(theirs, await pinOnce(rec.userId, peerId, theirs))) {
     keyChange.forEach((l) => l(conversationId));
     throw new KeyChangedError();
   }
@@ -260,12 +258,20 @@ async function senderKnown(conversationId: string, rec: { userId: string }, send
   );
 }
 
-/** The same rule for a call: is this identity key really the peer's? */
+/**
+ * The same rule for a call: is this identity key really the peer's? A first
+ * contact pins what it trusts, and anything that can't be checked is refused.
+ */
 export async function trustsPeerKey(userId: string, conversationId: string, peerId: string, identityKey: string) {
   if (peerId === userId || !(await bindPeer(userId, conversationId, peerId))) return false;
-  // A device added a moment ago must not be missed.
-  await conversationDevices(conversationId, true).catch(() => {});
-  return senderKnown(conversationId, { userId }, peerId, identityKey);
+  let pinned = await getPin(userId, peerId);
+  if (pinned === null) {
+    const devices = await conversationDevices(conversationId, true).catch(() => null);
+    const keys = devices ? peerKeysOf(devices, peerId) : [];
+    if (keys.length === 0) return false;
+    pinned = await pinOnce(userId, peerId, keys);
+  }
+  return pinned.some((k) => sameKey(k, identityKey));
 }
 
 /** Decrypts in the background and notifies subscribers. Safe to call repeatedly. */
@@ -343,8 +349,7 @@ export async function peerKeys(conversationId: string, peerId: string): Promise<
   const samePeer = await bindPeer(rec.userId, conversationId, peerId);
   const mine = peerKeysOf(devices, rec.userId);
   const theirs = peerKeysOf(devices, peerId);
-  const pinned = await getPin(rec.userId, peerId);
-  if (pinned === null && theirs.length > 0) await setPin(rec.userId, peerId, theirs);
+  const pinned = theirs.length > 0 ? await pinOnce(rec.userId, peerId, theirs) : await getPin(rec.userId, peerId);
   const changed = !samePeer || (pinned !== null && !allPinned(theirs, pinned));
   return { safetyNumber: await safetyNumber(mine, theirs), theirKeys: theirs, changed, peerDeviceCount: theirs.length };
 }

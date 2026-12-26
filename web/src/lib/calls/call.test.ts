@@ -29,7 +29,7 @@ function fakes() {
     media: vi.fn(async () => stream),
     peer: vi.fn((config: RTCConfiguration) => (void config, pc as unknown as RTCPeerConnection)),
     ice: vi.fn(async () => ({ iceServers: [], relayOnly: true })),
-    seal: vi.fn(async (_call: string, role: string, sdp: string) => `${role}:${sdp}`),
+    seal: vi.fn(async (_context: unknown, role: string, sdp: string) => `${role}:${sdp}`),
     open: vi.fn(async () => "sdp"),
     uuid: () => "call-1",
     onChange: (v: CallView | null) => void (view = v),
@@ -86,7 +86,8 @@ describe("CallController", () => {
     f.from("peer", "offer", { data: "x" });
     await tick();
     expect(f.deps.open).toHaveBeenCalledTimes(1);
-    expect(f.deps.open).toHaveBeenCalledWith("conv", "peer", "call-1", "offer", "x");
+    expect(f.deps.open).toHaveBeenCalledWith({ conversationId: "conv", callId: "call-1", from: "peer", to: "me" }, "offer", "x");
+    expect(f.deps.seal).toHaveBeenCalledWith({ conversationId: "conv", callId: "call-1", from: "me", to: "peer", offer: "sdp" }, "answer", "a");
     expect(kinds(f.sent)).toEqual(["accept", "answer"]);
   });
 
