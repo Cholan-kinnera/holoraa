@@ -29,6 +29,16 @@ type Block struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type Call struct {
+	ID             string             `json:"id"`
+	ConversationID *string            `json:"conversation_id"`
+	CallerID       *string            `json:"caller_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	AnsweredAt     pgtype.Timestamptz `json:"answered_at"`
+	EndedAt        pgtype.Timestamptz `json:"ended_at"`
+	Declined       bool               `json:"declined"`
+}
+
 type Conversation struct {
 	ID                  string             `json:"id"`
 	Type                string             `json:"type"`

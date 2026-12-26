@@ -28,6 +28,13 @@ FROM (
            CASE WHEN c.user_a_id = $1::uuid THEN c.user_b_id ELSE c.user_a_id END, c.id
     FROM conversations c
     WHERE c.status = 'accepted' AND c.accepted_at IS NOT NULL AND c.initiated_by = $1::uuid
+    UNION ALL
+    SELECT 'missed_call'::text, k.ended_at, k.caller_id, c.id
+    FROM calls k
+    JOIN conversations c ON c.id = k.conversation_id
+    WHERE k.answered_at IS NULL AND k.ended_at IS NOT NULL AND NOT k.declined
+      AND k.caller_id <> $1::uuid
+      AND (c.user_a_id = $1::uuid OR c.user_b_id = $1::uuid)
 ) n
 JOIN users u ON u.id = n.actor_id
 JOIN users me ON me.id = $1::uuid
@@ -51,8 +58,8 @@ type ListNotificationsRow struct {
 	Unread         bool               `json:"unread"`
 }
 
-// New followers, incoming requests and accepted requests for one user, newest
-// first. People the caller blocked are left out. When the block is the other
+// New followers, incoming requests, accepted requests and missed calls for one
+// user, newest first. People the caller blocked are left out. When the block is the other
 // way round, only what happened after it is hidden: removing older rows would
 // tell the caller they had been blocked.
 func (q *Queries) ListNotifications(ctx context.Context, userID string) ([]ListNotificationsRow, error) {

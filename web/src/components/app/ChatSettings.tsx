@@ -3,7 +3,17 @@
 import { useEffect, useState } from "react";
 
 import { getMySettingsAction, updateMySettingsAction } from "@/app/app/messages/actions";
-import { playSound, setSoundsOn, soundsOn, unlockSounds } from "@/lib/sounds";
+import {
+  RINGTONES,
+  getRingtone,
+  playSound,
+  previewRingtone,
+  setRingtone,
+  setSoundsOn,
+  soundsOn,
+  unlockSounds,
+  type Ringtone,
+} from "@/lib/sounds";
 
 import { NotificationSwitch } from "./DeviceSettings";
 
@@ -18,10 +28,14 @@ export function ChatSettings({ userId, section }: { userId: string; section: "pr
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sounds, setSounds] = useState(true);
+  const [tone, setTone] = useState<Ringtone>("chime");
 
   // Stored on this device, so it is read after the page loads.
   useEffect(() => {
-    const timer = window.setTimeout(() => setSounds(soundsOn()), 0);
+    const timer = window.setTimeout(() => {
+      setSounds(soundsOn());
+      setTone(getRingtone());
+    }, 0);
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -66,9 +80,32 @@ export function ChatSettings({ userId, section }: { userId: string; section: "pr
             />
             <span>
               <span className="person__name">Sounds</span>
-              <span className="person__note">For messages sent and received, on this device.</span>
+              <span className="person__note">For messages and calls, on this device.</span>
             </span>
           </label>
+          <div className="chat-settings__row ringtone">
+            <label htmlFor="ringtone" className="person__name">
+              Ringtone
+            </label>
+            <select
+              id="ringtone"
+              value={tone}
+              onChange={(e) => {
+                const next = e.target.value as Ringtone;
+                setRingtone(next);
+                setTone(next);
+              }}
+            >
+              {Object.entries(RINGTONES).map(([key, t]) => (
+                <option key={key} value={key}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="btn btn--ghost btn--sm" disabled={!sounds} onClick={() => previewRingtone(tone)}>
+              Preview
+            </button>
+          </div>
           <NotificationSwitch userId={userId} />
         </>
       )}

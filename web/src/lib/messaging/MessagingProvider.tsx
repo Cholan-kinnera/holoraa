@@ -91,6 +91,9 @@ export interface MessagingContextValue extends MessagingState {
   ) => Promise<{ ok: boolean; error?: string }>;
   refreshConversations: () => Promise<void>;
   reconnectRealtime: () => void;
+  /** The socket, for voice calls. */
+  subscribe: ReturnType<typeof useRealtimeSocket>["subscribe"];
+  sendCall: ReturnType<typeof useRealtimeSocket>["sendCall"];
 }
 
 const MessagingContext = createContext<MessagingContextValue | null>(null);
@@ -936,6 +939,8 @@ export function MessagingProvider({
       refreshConversations,
       reconnectRealtime: realtime.reconnect,
       sendTyping: realtime.sendTyping,
+      subscribe: realtime.subscribe,
+      sendCall: realtime.sendCall,
       ...feel,
     }),
     [
@@ -957,6 +962,8 @@ export function MessagingProvider({
       refreshConversations,
       realtime.reconnect,
       realtime.sendTyping,
+      realtime.subscribe,
+      realtime.sendCall,
       feel,
     ],
   );

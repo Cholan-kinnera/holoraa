@@ -25,6 +25,9 @@ import {
   getMessages,
   getMySettings,
   getPushKey,
+  getCallConfig,
+  createCallIceServers,
+  type CallIce,
   setPushSubscription,
   getOrCreateDirectConversation,
   issueRealtimeTicket,
@@ -796,4 +799,38 @@ export async function getKeptAction(conversationId: string): Promise<FlowResult<
     return { ok: false, message: context.message };
   }
   return getKept(context.client, { cookieHeader: await currentCookieHeader(), conversationId });
+}
+
+/** Whether this server offers voice calls. */
+export async function getCallConfigAction(): Promise<FlowResult<{ enabled: boolean }>> {
+  const context = await readOnlyContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  return getCallConfig(context.client, { cookieHeader: await currentCookieHeader() });
+}
+
+/** Short-lived relay credentials for a call that was accepted. */
+export async function createCallIceAction(callId: string): Promise<FlowResult<CallIce>> {
+  const uuidError = validateUuid(callId, "call ID");
+  if (uuidError) {
+    return { ok: false, message: uuidError };
+  }
+
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+
+  const session = await getSession();
+  if (session.state !== "signed-in") {
+    return { ok: false, message: "Your session has ended. Sign in again to continue.", expired: true };
+  }
+
+  return createCallIceServers(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    csrfToken: session.csrfToken,
+    callId,
+  });
 }

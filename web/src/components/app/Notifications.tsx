@@ -14,6 +14,7 @@ const TEXT: Record<Notification["kind"], string> = {
   follow: "is now in your orbit",
   request: "sent you a message request",
   accepted: "accepted your message request",
+  missed_call: "called you (missed call)",
 };
 
 export function Notifications() {
@@ -59,7 +60,7 @@ export function Notifications() {
           {items.map((n) => {
             const name = n.displayName || n.username;
             return (
-              <li key={`${n.kind}:${n.username}`} className={n.unread ? "person person--unread" : "person"}>
+              <li key={`${n.kind}:${n.username}:${n.at}`} className={n.unread ? "person person--unread" : "person"}>
                 <button type="button" className="person__who" onClick={() => openProfile(n.username)}>
                   <Avatar src={n.avatarUrl} alt={name} size="lg" />
                   <span>

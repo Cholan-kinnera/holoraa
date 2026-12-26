@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://holoraa.app/schemas/events/call.signal.v1.json",
+  "title": "CallSignalEvent",
+  "description": "A step of a voice call, sent to every connection of the person it is for. The client sends the same type with conversationId, callId, kind, data and reason (no fromUserId). The server relays data without reading it: an SDP offer or answer signed with the sender's device identity key.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "timestamp",
+    "payload"
+  ],
+  "properties": {
+    "v": {
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "type": "string",
+      "const": "call.signal"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conversationId",
+        "callId",
+        "kind",
+        "fromUserId"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "callId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "invite",
+            "accept",
+            "offer",
+            "answer",
+            "end"
+          ]
+        },
+        "fromUserId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 24000,
+          "description": "offer and answer only."
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "hangup",
+            "declined",
+            "cancelled",
+            "unanswered",
+            "busy",
+            "unavailable",
+            "limit",
+            "elsewhere",
+            "failed"
+          ],
+          "description": "end only."
+        }
+      }
+    }
+  }
+}

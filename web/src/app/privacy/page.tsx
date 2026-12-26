@@ -72,6 +72,19 @@ export default function PrivacyPage() {
           <li>One session cookie that keeps you signed in. It cannot be read by scripts on the page.</li>
         </ul>
 
+        <h2>Voice calls</h2>
+        <ul>
+          <li>
+            Who called whom, when and for how long is kept for 60 days. After an account or chat is deleted, what is
+            left no longer names it.
+          </li>
+          <li>
+            Call audio is encrypted between the two devices. It goes through a Cloudflare relay, which cannot listen to
+            it, so your IP address is hidden from the other person.
+          </li>
+          <li>The other person can record a call with other tools.</li>
+        </ul>
+
         <h2>What we protect</h2>
         <ul>
           <li>Passwords are stored only as salted hashes.</li>
@@ -128,6 +141,7 @@ export default function PrivacyPage() {
         <ul>
           <li>Render hosts the app and API.</li>
           <li>Neon hosts the database.</li>
+          <li>Cloudflare relays voice calls, so it sees both IP addresses but not the audio.</li>
           <li>Resend delivers our code emails, so it sees your email address and the code.</li>
         </ul>
       </main>

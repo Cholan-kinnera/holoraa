@@ -143,7 +143,8 @@ async function setupWithLock(userId: string): Promise<DeviceRecord> {
   return rec;
 }
 
-async function device(): Promise<DeviceRecord> {
+/** This browser's device, once encryption has started. */
+export async function device(): Promise<DeviceRecord> {
   return session ? session.ready : (await started).ready;
 }
 
@@ -250,13 +251,21 @@ export function peek(m: MessageRef): Decoded | null {
  * Whether the sending device belongs to the sender. Once a peer's keys are
  * pinned, only the pin counts; the server's list is trusted on first use only.
  */
-async function senderKnown(conversationId: string, rec: DeviceRecord, senderId: string, identityKey: string) {
+async function senderKnown(conversationId: string, rec: { userId: string }, senderId: string, identityKey: string) {
   const pinned = senderId === rec.userId ? null : await getPin(rec.userId, senderId);
   if (pinned !== null) return pinned.some((k) => sameKey(k, identityKey));
   // ponytail: own devices are trusted from the server list; see ADR 0011 for approving new own devices.
   return (await conversationDevices(conversationId).catch(() => [])).some(
     (d) => d.userId === senderId && sameKey(d.identityKey, identityKey),
   );
+}
+
+/** The same rule for a call: is this identity key really the peer's? */
+export async function trustsPeerKey(userId: string, conversationId: string, peerId: string, identityKey: string) {
+  if (peerId === userId || !(await bindPeer(userId, conversationId, peerId))) return false;
+  // A device added a moment ago must not be missed.
+  await conversationDevices(conversationId, true).catch(() => {});
+  return senderKnown(conversationId, { userId }, peerId, identityKey);
 }
 
 /** Decrypts in the background and notifies subscribers. Safe to call repeatedly. */

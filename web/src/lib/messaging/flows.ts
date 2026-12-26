@@ -880,3 +880,40 @@ export async function setPushSubscription(
     return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
   });
 }
+
+// ---------------------------------------------------------------------------
+// 17. Voice calls
+// ---------------------------------------------------------------------------
+export interface CallIce {
+  relayOnly: boolean;
+  iceServers: Array<{ urls: string[]; username?: string; credential?: string }>;
+}
+
+export async function getCallConfig(
+  client: ApiClient,
+  input: { cookieHeader: string | null },
+): Promise<FlowResult<{ enabled: boolean }>> {
+  return attempt(async (): Promise<FlowResult<{ enabled: boolean }>> => {
+    const { data, error, response } = await client.GET("/v1/calls/config", {
+      headers: requestHeaders(input.cookieHeader),
+    });
+    if (response.status === 200 && data) return { ok: true, enabled: data.enabled };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
+  });
+}
+
+export async function createCallIceServers(
+  client: ApiClient,
+  input: { origin: string; cookieHeader: string | null; csrfToken: string; callId: string },
+): Promise<FlowResult<CallIce>> {
+  return attempt(async (): Promise<FlowResult<CallIce>> => {
+    const { data, error, response } = await client.POST("/v1/calls/{callId}/ice", {
+      params: { path: { callId: input.callId } },
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+    });
+    if (response.status === 200 && data) return { ok: true, iceServers: data.iceServers, relayOnly: data.relayOnly };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
+  });
+}

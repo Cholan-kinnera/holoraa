@@ -7052,3 +7052,157 @@ button.msg-quote {
 .kept-page .page__title + .muted {
   margin-top: calc(-1 * var(--space-4));
 }
+
+/* M17a: voice calls. */
+.thread__call {
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--paper);
+  cursor: pointer;
+}
+
+.thread__call:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Sits just under the chat header, so Back and the menu stay reachable. */
+.call-bar {
+  position: fixed;
+  z-index: 90;
+  top: calc(4.75rem + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(30rem, calc(100% - 1rem));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: 1.25rem;
+  background: var(--bg-oled-elevated);
+  color: var(--paper);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.3);
+}
+
+.call-bar__who {
+  flex: 1;
+  display: grid;
+  min-width: 6rem;
+}
+
+.call__timer {
+  font-variant-numeric: tabular-nums;
+}
+
+.call__actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.call__end {
+  background: #c62f3b;
+  color: #fff;
+}
+
+.call-incoming {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: var(--space-8) var(--space-5);
+  border: 0;
+  background: var(--bg-oled-black);
+  color: var(--paper);
+  text-align: center;
+}
+
+.call-incoming[open] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.call-incoming .call__actions {
+  margin: var(--space-8) 0 0;
+  gap: var(--space-5);
+}
+
+.call-incoming .btn {
+  min-width: 8rem;
+}
+
+.call-incoming__ring {
+  border-radius: 50%;
+  animation: call-ring 1.6s ease-out infinite;
+}
+
+@keyframes call-ring {
+  from {
+    box-shadow: 0 0 0 0 var(--accent);
+  }
+  to {
+    box-shadow: 0 0 0 1.75rem transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .call-incoming__ring {
+    animation: none;
+  }
+}
+
+.ringtone {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ringtone select {
+  min-height: 2.75rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--bg-oled-elevated);
+  color: var(--paper);
+  font: inherit;
+}
+
+.call-incoming:focus {
+  outline: none;
+}
+
+.call-incoming h2,
+.call-incoming p {
+  margin: 0;
+}
+
+/* Out of the way of the chat list and page titles. */
+@media (min-width: 48rem) {
+  .call-bar {
+    left: auto;
+    right: var(--space-4);
+    transform: none;
+  }
+}
+
+/* The call button needs the room: the lock alone stays, the word is still read out. */
+@media (max-width: 30rem) {
+  .thread__header .e2e__lock span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

@@ -21,6 +21,7 @@ import (
 	"github.com/Cholan-kinnera/holoraa/backend/internal/push"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/realtime"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/store"
+	"github.com/Cholan-kinnera/holoraa/backend/internal/turn"
 )
 
 // Timeouts and limits for the HTTP server. They protect against slow clients
@@ -56,7 +57,16 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 
 	msgSvc := messaging.NewService(pool)
 	tickets := realtime.NewTicketService(pool)
-	hub := realtime.NewHub(pool, msgSvc, log, realtime.HubConfig{MaxConnsPerUser: cfg.WSMaxConnsPerUser})
+	var relayKey *turn.Client
+	if cfg.TURNKeyID != "" {
+		relayKey = turn.New(cfg.TURNKeyID, cfg.TURNKeyToken, nil)
+	}
+	hub := realtime.NewHub(pool, msgSvc, log, realtime.HubConfig{
+		MaxConnsPerUser:     cfg.WSMaxConnsPerUser,
+		CallsEnabled:        cfg.CallsEnabled(),
+		Turn:                relayKey,
+		CallMinutesPerMonth: cfg.CallMinutesPerMonth,
+	})
 	relay := realtime.NewOutboxRelay(pool, hub, tickets, log, realtime.RelayConfig{})
 	hub.SetRelayNotifier(relay)
 	msgSvc.SetRealtimeHooks(relay, hub)
@@ -85,7 +95,8 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		relay.Run(relayCtx)
 	}()
 
-	// Temporary messages nobody has seen still go after 24 hours.
+	// Temporary messages nobody has seen still go after 24 hours, and call
+	// records after 60 days.
 	go func() {
 		ticker := time.NewTicker(10 * time.Minute)
 		defer ticker.Stop()
@@ -96,6 +107,9 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 			case <-ticker.C:
 				if err := msgSvc.PurgeStaleTemporary(relayCtx, false); err != nil {
 					log.ErrorContext(relayCtx, "expire temporary messages", "error", err.Error())
+				}
+				if err := hub.PurgeOldCalls(relayCtx); err != nil {
+					log.ErrorContext(relayCtx, "delete old calls", "error", err.Error())
 				}
 			}
 		}

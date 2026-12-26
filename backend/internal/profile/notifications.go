@@ -10,7 +10,8 @@ import (
 	"github.com/Cholan-kinnera/holoraa/backend/internal/store/dbstore"
 )
 
-// Notification is one thing another person did: "follow", "request" or "accepted".
+// Notification is one thing another person did: "follow", "request", "accepted" or
+// "missed_call".
 type Notification struct {
 	Kind           string    `json:"kind"`
 	At             time.Time `json:"at"`
