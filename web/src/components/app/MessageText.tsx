@@ -2,6 +2,7 @@
 
 import type { MessageRef } from "@/lib/e2e/client";
 import { useDecrypted } from "@/lib/e2e/useDecrypted";
+import { parseBody, targetKey } from "@/lib/messaging/reply";
 
 /** A message body, decrypted in this browser. */
 export function MessageText({ conversationId, message }: { conversationId: string; message: MessageRef }) {
@@ -20,7 +21,7 @@ export function MessageText({ conversationId, message }: { conversationId: strin
       </span>
     );
   }
-  return <>{d.text}</>;
+  return <>{parseBody(d.text).text}</>;
 }
 
 /** A small note under a bubble from a device the chat doesn't list. */
@@ -44,6 +45,19 @@ export function PreviewText({
 }) {
   const d = useDecrypted(conversationId, message);
   const body =
-    d === null ? "…" : d.kind === "unavailable" ? "Encrypted message" : d.text.replace(/\s+/g, " ").trim();
+    d === null ? "…" : d.kind === "unavailable" ? "Encrypted message" : parseBody(d.text).text.replace(/\s+/g, " ").trim();
   return <>{prefix + body}</>;
+}
+
+/** The quoted message above a reply. `messages` are the ones loaded in this chat. */
+export function ReplyQuote({ conversationId, message, messages }: { conversationId: string; message: MessageRef; messages: MessageRef[] }) {
+  const d = useDecrypted(conversationId, message);
+  const replyTo = d?.kind === "text" || d?.kind === "legacy" ? parseBody(d.text).replyTo : null;
+  if (!replyTo) return null;
+  const quoted = messages.find((m) => targetKey(m) === replyTo);
+  return (
+    <span className="msg-quote">
+      {quoted ? <MessageText conversationId={conversationId} message={quoted} /> : "Earlier or deleted message"}
+    </span>
+  );
 }

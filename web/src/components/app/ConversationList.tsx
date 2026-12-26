@@ -26,6 +26,7 @@ export function ConversationList({ onStartSearch }: { onStartSearch: () => void 
     conversationsError,
     currentUserId,
     refreshConversations,
+    typing,
   } = useMessaging();
   const pathname = usePathname();
   const now = useNow(TICK_MS);
@@ -65,6 +66,7 @@ export function ConversationList({ onStartSearch }: { onStartSearch: () => void 
       currentUserId={currentUserId}
       active={pathname === `/app/c/${c.id}`}
       now={now}
+      typing={typing[c.id] ?? false}
     />
   );
 
@@ -93,11 +95,13 @@ function ConversationRow({
   currentUserId,
   active,
   now,
+  typing,
 }: {
   conversation: Conversation;
   currentUserId: string | null;
   active: boolean;
   now: Date;
+  typing: boolean;
 }) {
   const name = c.peer.displayName?.trim() || `@${c.peer.username}`;
   const showUsername = Boolean(c.peer.displayName?.trim());
@@ -133,7 +137,9 @@ function ConversationRow({
           </span>
           <span className="conv-row__bottom">
             <span className="conv-row__preview">
-              {c.lastMessage ? (
+              {typing ? (
+                "typing…"
+              ) : c.lastMessage ? (
                 <PreviewText
                   conversationId={c.id}
                   message={c.lastMessage}

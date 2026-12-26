@@ -208,6 +208,14 @@ Approved by the owner in chat on 2026-12-26.
 - **Gates:** `make check-all` and the two-browser tests pass; database test covers follower counts; desktop (1280) and phone (390) screenshots.
 - **Out of scope:** presence (M12b), notes (M12c), posts or feeds.
 
+## M12b: Chat feel
+
+Approved by the owner in chat on 2026-12-26.
+
+- **Scope:** typing, online and last seen (shared only between accepted, unblocked chats, and only while both share it), reply, encrypted reactions, read receipt and last seen switches.
+- **Gates:** `make check-all` and the two-browser tests pass; database tests cover reaction access, blocking and the setting; desktop and phone screenshots.
+- **Out of scope:** notes (M12c), temp chat (M13).
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

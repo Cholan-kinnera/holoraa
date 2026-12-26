@@ -1,0 +1,50 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { getMySettingsAction, updateMySettingsAction } from "@/app/app/messages/actions";
+
+const OPTIONS = [
+  { key: "readReceiptsEnabled", label: "Read receipts", note: "Show when you’ve read a message, and see when others have." },
+  { key: "showLastSeen", label: "Online and last seen", note: "If you turn this off, you can’t see other people’s either." },
+] as const;
+
+type Settings = Record<(typeof OPTIONS)[number]["key"], boolean>;
+
+export function ChatSettings() {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    getMySettingsAction()
+      .then((res) => (res.ok ? setSettings(res.settings) : setError(res.message)))
+      .catch(() => setError("Couldn’t load your settings."));
+  }, []);
+
+  async function change(key: keyof Settings, value: boolean) {
+    setError(null);
+    const res = await updateMySettingsAction({ [key]: value }).catch(() => null);
+    if (res?.ok) setSettings(res.settings);
+    else setError(res?.message ?? "Couldn’t save that.");
+  }
+
+  return (
+    <fieldset className="chat-settings">
+      <legend>Privacy</legend>
+      {OPTIONS.map((o) => (
+        <label key={o.key} className="chat-settings__row">
+          <input type="checkbox" checked={settings?.[o.key] ?? false} disabled={!settings} onChange={(e) => void change(o.key, e.target.checked)} />
+          <span>
+            <span className="person__name">{o.label}</span>
+            <span className="person__note">{o.note}</span>
+          </span>
+        </label>
+      ))}
+      {error && (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}

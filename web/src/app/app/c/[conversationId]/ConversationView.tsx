@@ -4,7 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { MessageText } from "@/components/app/MessageText";
 import { useOpenProfile } from "@/components/app/OpenProfile";
+import { presenceLabel } from "@/lib/messaging/presence";
+import { targetKey } from "@/lib/messaging/reply";
+import type { UiMessage } from "@/lib/messaging/state";
 import { Avatar } from "@/components/ui/Avatar";
 import type { Conversation, Message } from "@/lib/messaging/flows";
 import type { RealtimeConnectionState } from "@/lib/messaging/realtime-types";
@@ -63,9 +67,21 @@ export function ConversationView({
     currentUserId,
     pagination,
     messagesError,
+    presence,
+    typing,
+    reactions,
+    loadReactions,
+    react,
+    sendTyping,
   } = useMessaging();
 
   const router = useRouter();
+  const [reactError, setReactError] = useState<{ chat: string; text: string } | null>(null);
+  const [replyTo, setReplyTo] = useState<{ chat: string; message: UiMessage } | null>(null);
+  const replying = replyTo?.chat === conversationId ? replyTo.message : null;
+  useEffect(() => {
+    void loadReactions(conversationId);
+  }, [conversationId, loadReactions]);
   const openProfile = useOpenProfile();
   // The conversation whose encryption panel is open, so it closes on switching chats.
   const [encryptionFor, setEncryptionFor] = useState<string | null>(null);
@@ -136,8 +152,11 @@ export function ConversationView({
           : null;
 
   const send = useCallback(
-    (content: string) => void sendMessage(conversationId, content),
-    [sendMessage, conversationId],
+    (content: string) => {
+      setReplyTo(null);
+      void sendMessage(conversationId, content, replying ? targetKey(replying) : null);
+    },
+    [sendMessage, conversationId, replying],
   );
   const retry = useCallback(
     (clientMessageId: string) => void retryMessage(conversationId, clientMessageId),
@@ -187,7 +206,9 @@ export function ConversationView({
             <h1 id="active-chat-title" className="thread__name">
               {peerName}
             </h1>
-            <span className="thread__handle">@{peer.username}</span>
+            <span className="thread__handle" aria-live="polite">
+              {typing[conversationId] ? "typing…" : presenceLabel(presence[peer.id]) ?? `@${peer.username}`}
+            </span>
           </span>
         </button>
         <div className="thread__aside">
@@ -266,11 +287,28 @@ export function ConversationView({
                 currentUserId={currentUserId}
                 onRetry={retry}
                 onDelete={(messageId) => deleteMessage(conversationId, messageId)}
+                reactions={reactions[conversationId]}
+                {...(conversation.status === "accepted"
+                  ? {
+                      onReply: (message: UiMessage) => setReplyTo({ chat: conversationId, message }),
+                      onReact: (message: UiMessage, emoji: string | null) => {
+                        setReactError(null);
+                        void react(conversationId, peer.id, message, emoji).then((res) => {
+                          if (!res.ok) setReactError({ chat: conversationId, text: res.message });
+                        });
+                      },
+                    }
+                  : {})}
               />
             </>
           )}
         </div>
       </div>
+      {reactError?.chat === conversationId && (
+        <p className="composer__note composer__note--error" role="alert">
+          {reactError.text}
+        </p>
+      )}
       {!atBottom && (
         <button type="button" className="thread__jump" onClick={jumpToLatest}>
           {unseen > 0 ? `${unseen} new message${unseen === 1 ? "" : "s"}` : "Latest"}
@@ -284,7 +322,17 @@ export function ConversationView({
         (conversation.status === "pending" && iAmRecipient ? (
           <RequestBar peerName={peerName} onAccept={accept} onDecline={decline} />
         ) : (
-          <Composer peerName={peerName} disabledReason={disabledReason} onSend={send} />
+          <Composer
+            key={conversationId}
+            peerName={peerName}
+            disabledReason={disabledReason}
+            onSend={send}
+            replyingTo={replying && <MessageText conversationId={conversationId} message={replying} />}
+            onCancelReply={() => setReplyTo(null)}
+            onTyping={
+              conversation.status === "accepted" ? (isTyping) => void sendTyping(conversationId, isTyping) : undefined
+            }
+          />
         ))}
     </section>
   );

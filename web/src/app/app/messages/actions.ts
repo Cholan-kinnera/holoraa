@@ -11,6 +11,9 @@ import {
   declineMessageRequest,
   deleteDevice,
   deleteMessage,
+  getReactions,
+  setReaction,
+  type ServerReaction,
   getConversation,
   getConversationDevices,
   getMessages,
@@ -452,6 +455,10 @@ export async function issueRealtimeTicketAction(): Promise<
   }
 
   const session = await getSession();
+  // An API that can't be reached is not a sign-out: the socket must keep retrying.
+  if (session.state === "unavailable") {
+    return { ok: false, message: "Can’t reach Holoraa right now. Retrying." };
+  }
   if (session.state !== "signed-in") {
     return { ok: false, message: "Your session has ended. Sign in again to continue.", expired: true };
   }
@@ -487,10 +494,12 @@ export async function getMySettingsAction(): Promise<FlowResult<{ settings: User
 
 /** 14. Updates user settings (e.g. toggling read receipts). */
 export async function updateMySettingsAction(values: {
-  readReceiptsEnabled: boolean;
+  readReceiptsEnabled?: boolean;
+  showLastSeen?: boolean;
 }): Promise<FlowResult<{ settings: UserSettings }>> {
-  if (typeof values?.readReceiptsEnabled !== "boolean") {
-    return { ok: false, message: "readReceiptsEnabled must be a boolean." };
+  const given = [values?.readReceiptsEnabled, values?.showLastSeen].filter((v) => v !== undefined);
+  if (given.length === 0 || given.some((v) => typeof v !== "boolean")) {
+    return { ok: false, message: "Settings must be boolean values." };
   }
 
   const context = await requestContext();
@@ -509,6 +518,7 @@ export async function updateMySettingsAction(values: {
     cookieHeader,
     csrfToken: session.csrfToken,
     readReceiptsEnabled: values.readReceiptsEnabled,
+    showLastSeen: values.showLastSeen,
   });
 }
 
@@ -572,4 +582,60 @@ export async function deleteDeviceAction(deviceId: string): Promise<FlowResult> 
     csrfToken: session.csrfToken,
     deviceId,
   });
+}
+
+export async function getReactionsAction(conversationId: string): Promise<FlowResult<{ reactions: ServerReaction[] }>> {
+  const invalid = validateUuid(conversationId, "conversation ID");
+  if (invalid) {
+    return { ok: false, message: invalid };
+  }
+  const context = await readOnlyContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  return getReactions(context.client, { cookieHeader: await currentCookieHeader(), conversationId });
+}
+
+async function writeReaction(
+  conversationId: string,
+  messageId: string,
+  reaction: { clientReactionId: string; content: string } | null,
+): Promise<FlowResult> {
+  const invalid = validateUuid(conversationId, "conversation ID") ?? validateUuid(messageId, "message ID");
+  if (invalid) {
+    return { ok: false, message: invalid };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  const session = await getSession();
+  if (session.state !== "signed-in") {
+    return { ok: false, message: "Your session has ended. Sign in again to continue.", expired: true };
+  }
+  return setReaction(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    csrfToken: session.csrfToken,
+    conversationId,
+    messageId,
+    reaction,
+  });
+}
+
+export async function putReactionAction(
+  conversationId: string,
+  messageId: string,
+  clientReactionId: string,
+  content: string,
+): Promise<FlowResult> {
+  const invalid = validateUuid(clientReactionId, "reaction ID");
+  if (invalid || typeof content !== "string" || content.length > 8192) {
+    return { ok: false, message: invalid ?? "Reaction is too large." };
+  }
+  return writeReaction(conversationId, messageId, { clientReactionId, content });
+}
+
+export async function deleteReactionAction(conversationId: string, messageId: string): Promise<FlowResult> {
+  return writeReaction(conversationId, messageId, null);
 }

@@ -105,6 +105,14 @@ type Message struct {
 	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
 }
 
+type MessageReaction struct {
+	MessageID        string             `json:"message_id"`
+	UserID           string             `json:"user_id"`
+	ClientReactionID string             `json:"client_reaction_id"`
+	Content          string             `json:"content"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
 type OutboxEvent struct {
 	ID             int64              `json:"id"`
 	EventType      string             `json:"event_type"`
@@ -142,12 +150,14 @@ type User struct {
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 	NotificationsSeenAt pgtype.Timestamptz `json:"notifications_seen_at"`
+	LastSeenAt          pgtype.Timestamptz `json:"last_seen_at"`
 }
 
 type UserSetting struct {
 	UserID              string             `json:"user_id"`
 	ReadReceiptsEnabled bool               `json:"read_receipts_enabled"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	ShowLastSeen        bool               `json:"show_last_seen"`
 }
 
 type WsTicket struct {

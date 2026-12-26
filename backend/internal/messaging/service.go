@@ -117,6 +117,7 @@ type MessagesPage struct {
 // UserSettings represents the caller's persistent privacy preferences.
 type UserSettings struct {
 	ReadReceiptsEnabled bool `json:"readReceiptsEnabled"`
+	ShowLastSeen        bool `json:"showLastSeen"`
 }
 
 // EventNotifier wakes the outbox relay worker after an outbox row commits.
@@ -1369,7 +1370,7 @@ func (s *Service) GetSettings(ctx context.Context, callerID string) (UserSetting
 	if err != nil {
 		return UserSettings{}, fmt.Errorf("get settings: %w", err)
 	}
-	return UserSettings{ReadReceiptsEnabled: row.ReadReceiptsEnabled}, nil
+	return UserSettings{ReadReceiptsEnabled: row.ReadReceiptsEnabled, ShowLastSeen: row.ShowLastSeen}, nil
 }
 
 // UpdateSettings updates user privacy preferences using separate SQL statements inside
@@ -1406,7 +1407,18 @@ func (s *Service) UpdateSettings(ctx context.Context, callerID string, enabled b
 	if err := tx.Commit(ctx); err != nil {
 		return UserSettings{}, fmt.Errorf("commit: %w", err)
 	}
-	return UserSettings{ReadReceiptsEnabled: updated.ReadReceiptsEnabled}, nil
+	return UserSettings{ReadReceiptsEnabled: updated.ReadReceiptsEnabled, ShowLastSeen: updated.ShowLastSeen}, nil
+}
+
+// SetShowLastSeen turns sharing online status and last seen on or off.
+func (s *Service) SetShowLastSeen(ctx context.Context, callerID string, show bool) error {
+	if err := s.queries.UpsertDefaultUserSettings(ctx, callerID); err != nil {
+		return fmt.Errorf("upsert settings: %w", err)
+	}
+	if err := s.queries.SetShowLastSeen(ctx, dbstore.SetShowLastSeenParams{UserID: callerID, Show: show}); err != nil {
+		return fmt.Errorf("update settings: %w", err)
+	}
+	return nil
 }
 
 // ---------- Internal helpers ----------

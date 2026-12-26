@@ -8,9 +8,13 @@ import { useMessaging } from "@/lib/messaging/useMessaging";
 
 /** Your people as circles above the chat list; tap one to chat. */
 export function PeopleRow() {
-  const { conversations } = useMessaging();
+  const { conversations, presence } = useMessaging();
   const pathname = usePathname();
-  const people = conversations.filter((c) => c.status === "accepted");
+  const online = (id: string) => Number(presence[id]?.online ?? false);
+  // Online people first; otherwise the chat list's order.
+  const people = conversations
+    .filter((c) => c.status === "accepted")
+    .sort((a, b) => online(b.peer.id) - online(a.peer.id));
   if (people.length === 0) return null;
 
   return (
@@ -20,10 +24,11 @@ export function PeopleRow() {
         return (
           <li key={c.id}>
             <Link href={`/app/c/${c.id}`} className="people-row__item" aria-current={pathname === `/app/c/${c.id}` ? "page" : undefined}>
-              <span className="people-row__ring" aria-hidden="true">
+              <span className={online(c.peer.id) ? "people-row__ring people-row__ring--online" : "people-row__ring"} aria-hidden="true">
                 <Avatar src={c.peer.avatarUrl} alt={name} size="lg" />
               </span>
               <span className="people-row__name">{name.split(" ")[0]}</span>
+              {online(c.peer.id) === 1 && <span className="sr-only"> (online)</span>}
             </Link>
           </li>
         );

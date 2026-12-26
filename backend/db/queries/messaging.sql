@@ -353,12 +353,12 @@ VALUES ($1, true)
 ON CONFLICT (user_id) DO NOTHING;
 
 -- name: GetUserSettings :one
-SELECT user_id, read_receipts_enabled, updated_at
+SELECT user_id, read_receipts_enabled, updated_at, show_last_seen
 FROM user_settings
 WHERE user_id = $1;
 
 -- name: GetUserSettingsForUpdate :one
-SELECT user_id, read_receipts_enabled, updated_at
+SELECT user_id, read_receipts_enabled, updated_at, show_last_seen
 FROM user_settings
 WHERE user_id = $1
 FOR UPDATE;
@@ -368,7 +368,32 @@ UPDATE user_settings
 SET read_receipts_enabled = $2,
     updated_at = now()
 WHERE user_id = $1
-RETURNING user_id, read_receipts_enabled, updated_at;
+RETURNING user_id, read_receipts_enabled, updated_at, show_last_seen;
+
+-- name: SetShowLastSeen :exec
+UPDATE user_settings SET show_last_seen = @show::boolean, updated_at = now() WHERE user_id = @user_id::uuid;
+
+-- Reactions
+-- name: LockMessageInConversation :one
+SELECT id FROM messages WHERE id = @message_id::uuid AND conversation_id = @conversation_id::uuid FOR SHARE;
+
+-- name: UpsertReaction :exec
+INSERT INTO message_reactions (message_id, user_id, client_reaction_id, content)
+VALUES (@message_id::uuid, @user_id::uuid, @client_reaction_id::uuid, @content::text)
+ON CONFLICT (message_id, user_id) DO UPDATE
+SET client_reaction_id = EXCLUDED.client_reaction_id, content = EXCLUDED.content, updated_at = now();
+
+-- name: DeleteReaction :execrows
+DELETE FROM message_reactions WHERE message_id = @message_id::uuid AND user_id = @user_id::uuid;
+
+-- name: ListReactions :many
+-- ponytail: newest 500 per chat; page by message when chats outgrow it.
+SELECT r.message_id, r.user_id, r.client_reaction_id, r.content
+FROM message_reactions r
+JOIN messages m ON m.id = r.message_id
+WHERE m.conversation_id = @conversation_id::uuid
+ORDER BY r.updated_at DESC
+LIMIT 500;
 
 -- Outbox Events
 -- name: InsertOutboxEvent :one
@@ -460,16 +485,26 @@ WHERE c.status IN ('accepted', 'pending')
 ORDER BY c.updated_at DESC;
 
 -- name: ListPresencePeersForUser :many
+-- Accepted, unblocked peers. `visible` is true only when both people share last
+-- seen: whoever hides theirs cannot see other people's either.
 SELECT
-    (CASE WHEN c.user_a_id = @user_id::uuid THEN c.user_b_id ELSE c.user_a_id END)::uuid AS peer_id
+    u.id AS peer_id,
+    u.last_seen_at,
+    (COALESCE(mine.show_last_seen, true) AND COALESCE(theirs.show_last_seen, true))::boolean AS visible
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = @user_id::uuid
+JOIN users u ON u.id = (CASE WHEN c.user_a_id = @user_id::uuid THEN c.user_b_id ELSE c.user_a_id END)
+LEFT JOIN user_settings mine ON mine.user_id = @user_id::uuid
+LEFT JOIN user_settings theirs ON theirs.user_id = u.id
 WHERE c.status = 'accepted'
   AND NOT EXISTS (
       SELECT 1 FROM blocks b
       WHERE (b.blocker_id = c.user_a_id AND b.blocked_id = c.user_b_id)
          OR (b.blocker_id = c.user_b_id AND b.blocked_id = c.user_a_id)
   );
+
+-- name: TouchLastSeen :exec
+UPDATE users SET last_seen_at = now() WHERE id = @user_id::uuid;
 
 -- WebSocket Tickets
 -- name: CreateWSTicket :execrows

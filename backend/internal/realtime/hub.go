@@ -626,7 +626,14 @@ func (h *Hub) ServeConn(ctx context.Context, userID, sessionID string, conn *web
 		h.rejectConn(ctx, client, "hub_closed", websocket.StatusGoingAway, "server shutting down")
 		return
 	}
-	defer h.unregister(client)
+	// The hub's wait covers unregister, so Close waits for the last-seen write.
+	pumping := false
+	defer func() {
+		h.unregister(client)
+		if pumping {
+			h.wg.Done()
+		}
+	}()
 
 	if h.cfg.BeforePostRegisterVerifyHook != nil {
 		h.cfg.BeforePostRegisterVerifyHook(userID, sessionID)
@@ -665,10 +672,8 @@ func (h *Hub) ServeConn(ctx context.Context, userID, sessionID string, conn *web
 		defer h.wg.Done()
 		client.writePump(h.ctx)
 	}()
-	func() {
-		defer h.wg.Done()
-		client.readPump(h.ctx)
-	}()
+	pumping = true
+	client.readPump(h.ctx)
 }
 
 // rejectConn records and sends a refusal. A refused connection was never registered.
@@ -727,8 +732,14 @@ func (h *Hub) Close() {
 
 	h.cancel()
 
+	// Each close waits for the other side's reply, so one offline client must not
+	// hold up the rest.
 	for _, c := range clients {
-		c.closeWithCode(websocket.StatusGoingAway, "server shutting down")
+		h.wg.Add(1)
+		go func() {
+			defer h.wg.Done()
+			c.closeWithCode(websocket.StatusGoingAway, "server shutting down")
+		}()
 	}
 	h.wg.Wait()
 
@@ -1058,50 +1069,12 @@ func (h *Hub) sendConnectionReady(ctx context.Context, c *Client) {
 			"userId":              c.userID,
 			"serverTime":          now,
 			"activeConversations": active,
+			"presence":            h.presenceSnapshot(c.userID),
 		},
 	}
 	data, err := json.Marshal(env)
 	if err == nil {
 		c.enqueue(data)
-	}
-}
-
-func (h *Hub) broadcastPresence(userID, status string) {
-	ctx, cancel := context.WithTimeout(h.ctx, 2*time.Second)
-	defer cancel()
-
-	peers, err := h.queries.ListPresencePeersForUser(ctx, userID)
-	if err != nil {
-		if !errors.Is(err, context.Canceled) {
-			h.obs.Event(ctx, slog.LevelError, "ws.error", "error", "presence_peers", "error", err.Error())
-		}
-		return
-	}
-	if len(peers) == 0 {
-		return
-	}
-
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	env := map[string]interface{}{
-		"v":         1,
-		"id":        messaging.NewUUID(),
-		"type":      "presence.updated",
-		"timestamp": now,
-		"payload": map[string]interface{}{
-			"userId":     userID,
-			"status":     status,
-			"lastSeenAt": now,
-		},
-	}
-	data, err := json.Marshal(env)
-	if err != nil {
-		return
-	}
-
-	for _, peerID := range peers {
-		if !h.isPairBlockedMem(userID, peerID) {
-			h.enqueueToUser(peerID, data)
-		}
 	}
 }
 

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://holoraa.app/schemas/events/reaction.updated.v1.json",
+  "title": "ReactionUpdatedEvent",
+  "description": "A reaction was added, changed or removed. content is an end-to-end encrypted envelope, or null when removed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "type", "timestamp", "payload"],
+  "properties": {
+    "v": { "type": "integer", "const": 1 },
+    "id": { "type": "string", "format": "uuid" },
+    "type": { "type": "string", "const": "reaction.updated" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["conversationId", "messageId", "userId", "clientReactionId", "content"],
+      "properties": {
+        "conversationId": { "type": "string", "format": "uuid" },
+        "messageId": { "type": "string", "format": "uuid" },
+        "userId": { "type": "string", "format": "uuid" },
+        "clientReactionId": { "type": ["string", "null"], "format": "uuid" },
+        "content": { "type": ["string", "null"], "maxLength": 8192 }
+      }
+    }
+  }
+}

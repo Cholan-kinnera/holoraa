@@ -1,12 +1,12 @@
 -- Queries for users and profiles.
 
 -- name: GetUserByID :one
-SELECT id, username, display_name, bio, avatar_url, created_at, updated_at, notifications_seen_at
+SELECT id, username, display_name, bio, avatar_url, created_at, updated_at, notifications_seen_at, last_seen_at
 FROM users
 WHERE id = @id::uuid;
 
 -- name: GetUserByUsername :one
-SELECT id, username, display_name, bio, avatar_url, created_at, updated_at, notifications_seen_at
+SELECT id, username, display_name, bio, avatar_url, created_at, updated_at, notifications_seen_at, last_seen_at
 FROM users
 WHERE username = @username::text;
 
@@ -25,7 +25,7 @@ WHERE u.id = @id::uuid;
 
 -- name: CreateUser :one
 INSERT INTO users DEFAULT VALUES
-RETURNING id, username, display_name, bio, avatar_url, created_at, updated_at, notifications_seen_at;
+RETURNING id, username, display_name, bio, avatar_url, created_at, updated_at, notifications_seen_at, last_seen_at;
 
 -- name: SearchUsersPrefix :many
 -- Fast prefix search used for 1-2 character inputs to bypass expensive trigram calculations.

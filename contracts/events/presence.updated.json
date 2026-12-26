@@ -34,10 +34,10 @@
         },
         "status": {
           "type": "string",
-          "enum": ["online", "offline"]
+          "enum": ["online", "offline", "hidden"]
         },
         "lastSeenAt": {
-          "type": "string",
+          "type": ["string", "null"],
           "format": "date-time"
         }
       }

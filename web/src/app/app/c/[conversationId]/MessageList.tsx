@@ -2,11 +2,15 @@
 
 import { Fragment, useMemo, useState } from "react";
 
-import { MessageNote, MessageText } from "@/components/app/MessageText";
+import { MessageNote, MessageText, ReplyQuote } from "@/components/app/MessageText";
 import { isEnvelope } from "@/lib/e2e/envelope";
+import { targetKey } from "@/lib/messaging/reply";
 import type { MessageDeliveryStatus, UiMessage } from "@/lib/messaging/state";
 import { buildThread } from "@/lib/messaging/thread";
 import { formatClockTime, formatFullTimestamp } from "@/lib/time";
+import { REACTIONS, type ReactionsByMessage } from "@/lib/messaging/useChatFeel";
+
+import { Reactions } from "./Reactions";
 
 const STATUS_LABEL: Record<MessageDeliveryStatus, string> = {
   sending: "Sending",
@@ -66,6 +70,9 @@ export function MessageList({
   currentUserId,
   onRetry,
   onDelete,
+  onReply,
+  onReact,
+  reactions,
   plain = false,
 }: {
   messages: UiMessage[];
@@ -74,6 +81,10 @@ export function MessageList({
   onRetry?: (clientMessageId: string) => void;
   /** Deletes one of my own sent messages for everyone. */
   onDelete?: (messageId: string) => Promise<{ ok: boolean; error?: string }>;
+  onReply?: (message: UiMessage) => void;
+  /** Sets my reaction, or removes it when emoji is null. */
+  onReact?: (message: UiMessage, emoji: string | null) => void;
+  reactions?: ReactionsByMessage;
   /** Show `content` as is, without decryption (the landing page demo). */
   plain?: boolean;
 }) {
@@ -82,6 +93,8 @@ export function MessageList({
   const [confirming, setConfirming] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // The message whose reaction choices are open.
+  const [picking, setPicking] = useState<string | null>(null);
 
   const confirmDelete = async (messageId: string) => {
     if (!onDelete) return;
@@ -125,9 +138,31 @@ export function MessageList({
                 <div className="msg-row">
                   <p className={`msg msg--${m.deliveryStatus}`} title={formatFullTimestamp(m.createdAt)}>
                     <span className="sr-only">{item.mine ? "You: " : ""}</span>
+                    {!plain && <ReplyQuote conversationId={m.conversationId} message={m} messages={messages} />}
                     {plain ? m.content : <MessageText conversationId={m.conversationId} message={m} />}
                     {m.deliveryStatus === "failed" && <span className="sr-only"> (not sent)</span>}
                   </p>
+                  {!m.isOptimistic && m.sequenceNum > 0 && (onReply || onReact) && (
+                    <span className="msg-actions">
+                      {onReply && (
+                        <button type="button" className="msg-action" aria-label="Reply" title="Reply" onClick={() => onReply(m)}>
+                          ↩
+                        </button>
+                      )}
+                      {onReact && (
+                        <button
+                          type="button"
+                          className="msg-action"
+                          aria-label="React"
+                          title="React"
+                          aria-expanded={picking === m.id}
+                          onClick={() => setPicking(picking === m.id ? null : m.id)}
+                        >
+                          ☺
+                        </button>
+                      )}
+                    </span>
+                  )}
                   {item.mine && onDelete && !m.isOptimistic && m.sequenceNum > 0 && confirming !== m.id && (
                     <button
                       type="button"
@@ -152,6 +187,31 @@ export function MessageList({
                     </button>
                   )}
                 </div>
+                {picking === m.id && onReact && (
+                  <div className="msg-picker" role="group" aria-label="Choose a reaction">
+                    {REACTIONS.map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => {
+                          setPicking(null);
+                          onReact(m, emoji);
+                        }}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {!plain && reactions?.[m.id] && (
+                  <Reactions
+                    conversationId={m.conversationId}
+                    target={targetKey(m)}
+                    reactions={Object.values(reactions[m.id]!)}
+                    currentUserId={currentUserId}
+                    onRemove={() => onReact?.(m, null)}
+                  />
+                )}
                 {!plain && <MessageNote conversationId={m.conversationId} message={m} />}
                 {stray.has(m.clientMessageId) && <span className="msg-note msg-note--warn">Not end-to-end encrypted</span>}
                 {m.clientMessageId === lastOldKey && (

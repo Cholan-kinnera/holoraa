@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 
 import { validateMessageContent } from "@/lib/messaging/validation";
 
@@ -22,12 +22,30 @@ export function Composer({
   peerName,
   disabledReason,
   onSend,
+  replyingTo = null,
+  onCancelReply,
+  onTyping,
 }: {
   peerName: string;
   /** Why sending is not possible right now, or null when it is. */
   disabledReason: string | null;
   onSend: (content: string) => void;
+  /** A preview of the message being answered. */
+  replyingTo?: ReactNode;
+  onCancelReply?: () => void;
+  onTyping?: (isTyping: boolean) => void;
 }) {
+  // When "typing" was last announced, or 0 when the peer thinks I'm not.
+  const announced = useRef(0);
+  function announce(typing: boolean) {
+    if (typing && Date.now() - announced.current > 3000) {
+      announced.current = Date.now();
+      onTyping?.(true);
+    } else if (!typing && announced.current) {
+      announced.current = 0;
+      onTyping?.(false);
+    }
+  }
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -48,6 +66,7 @@ export function Composer({
 
   function handleChange(e: ChangeEvent<HTMLTextAreaElement>) {
     setText(e.target.value);
+    announce(e.target.value.trim().length > 0);
     if (error) setError(null);
     resize(e.target);
   }
@@ -60,6 +79,7 @@ export function Composer({
       if (text.trim().length > 0) setError(problem);
       return;
     }
+    announce(false);
     onSend(text);
     setText("");
     setError(null);
@@ -88,6 +108,14 @@ export function Composer({
 
   return (
     <form className="composer thread__composer" onSubmit={handleSubmit}>
+      {replyingTo && (
+        <div className="composer__reply">
+          <span className="composer__reply-text">Replying to: {replyingTo}</span>
+          <button type="button" className="link-button" onClick={onCancelReply}>
+            Cancel
+          </button>
+        </div>
+      )}
       <label className="sr-only" htmlFor={`${noteId}-input`}>
         Message {peerName}
       </label>
