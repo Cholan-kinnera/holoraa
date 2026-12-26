@@ -50,7 +50,9 @@ WHERE id = $1;
 SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
 FROM conversations
 WHERE id = $1
-FOR UPDATE;
+-- Not FOR UPDATE: MarkRead holds a member row and then inserts an outbox event,
+-- whose foreign key needs this row, so FOR UPDATE here could deadlock with it.
+FOR NO KEY UPDATE;
 
 -- name: GetDirectConversationByUsers :one
 SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
@@ -226,17 +228,17 @@ WHERE conversation_id = @conversation_id::uuid
 RETURNING last_read_sequence;
 
 -- name: HasUnreadIncoming :one
-SELECT EXISTS (
-    SELECT 1
-    FROM messages m
-    JOIN conversation_members cm
-      ON cm.conversation_id = m.conversation_id
-     AND cm.user_id = @reader_id::uuid
-    WHERE m.conversation_id = @conversation_id::uuid
-      AND m.sender_id <> @reader_id::uuid
-      AND m.deleted_at IS NULL
-      AND m.sequence_num > cm.last_read_sequence
-) AS has_unread;
+SELECT
+    count(*) > 0 AS has_unread,
+    COALESCE(bool_or(m.temporary), false)::boolean AS has_unread_temporary
+FROM messages m
+JOIN conversation_members cm
+  ON cm.conversation_id = m.conversation_id
+ AND cm.user_id = @reader_id::uuid
+WHERE m.conversation_id = @conversation_id::uuid
+  AND m.sender_id <> @reader_id::uuid
+  AND m.deleted_at IS NULL
+  AND m.sequence_num > cm.last_read_sequence;
 
 -- name: PinConversationMembersBaseline :exec
 UPDATE conversation_members
@@ -590,18 +592,28 @@ WHERE id = ANY(@session_ids::uuid[])
 UPDATE conversations SET temp_on = @temp_on::boolean WHERE id = @conversation_id::uuid;
 
 -- name: DeleteTemporaryMessages :many
--- Hard delete, like DeleteOwnMessage.
-DELETE FROM messages
-WHERE conversation_id = @conversation_id::uuid AND temporary
-RETURNING id, sequence_num;
+-- Hard delete, like DeleteOwnMessage. A temporary message goes once the other
+-- person has read it (their private marker, so read receipts don't matter) and
+-- someone leaves (include_seen), or 24 hours after it was sent.
+DELETE FROM messages m
+WHERE m.conversation_id = @conversation_id::uuid AND m.temporary
+  AND (m.created_at < now() - interval '24 hours'
+    OR (@include_seen::boolean AND EXISTS (
+      SELECT 1 FROM conversation_members cm
+      WHERE cm.conversation_id = m.conversation_id AND cm.user_id <> m.sender_id
+        AND cm.last_read_sequence >= m.sequence_num)))
+RETURNING m.id, m.sequence_num;
 
--- name: DeleteAllTemporaryOutboxEvents :exec
-DELETE FROM outbox_events o
-USING messages m
-WHERE m.temporary AND o.payload -> 'payload' ->> 'messageId' = m.id::text;
-
--- name: DeleteAllTemporaryMessages :execrows
-DELETE FROM messages WHERE temporary;
+-- name: ListPurgeableTemporaryConversations :many
+SELECT DISTINCT c.id, c.user_a_id
+FROM messages m
+JOIN conversations c ON c.id = m.conversation_id
+WHERE m.temporary
+  AND (m.created_at < now() - interval '24 hours'
+    OR (@include_seen::boolean AND EXISTS (
+      SELECT 1 FROM conversation_members cm
+      WHERE cm.conversation_id = m.conversation_id AND cm.user_id <> m.sender_id
+        AND cm.last_read_sequence >= m.sequence_num)));
 
 -- name: LockConversationMembers :exec
 SELECT 1 FROM conversation_members WHERE conversation_id = @conversation_id::uuid ORDER BY user_id FOR UPDATE;

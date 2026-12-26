@@ -83,7 +83,7 @@ export interface MessagingContextValue extends MessagingState {
   declineRequest: (conversationId: string) => Promise<{ ok: boolean; error?: string }>;
   /** Deletes one of your own messages for everyone. */
   deleteMessage: (conversationId: string, messageId: string) => Promise<{ ok: boolean; error?: string }>;
-  markAsRead: (conversationId: string) => Promise<void>;
+  markAsRead: (conversationId: string, messageId?: string) => Promise<void>;
   /** Pins or mutes a chat for me only. */
   setPreferences: (
     conversationId: string,

@@ -204,6 +204,9 @@ function ConversationRow({
                 <>
                   <span className="conv-row__draft">Draft:</span> {draft}
                 </>
+              ) : c.lastMessage?.temporary && c.lastMessage.senderId !== currentUserId ? (
+                // Shown here it would be read without counting as seen.
+                "Temp message"
               ) : c.lastMessage ? (
                 <PreviewText
                   conversationId={c.id}

@@ -95,52 +95,8 @@ func (s *Service) SetTemporary(ctx context.Context, callerID, convID string, ena
 	if err := insertEvent(ctx, qtx, conv, "temp.updated", tempPayload{ConversationID: conv.ID, Enabled: enabled}); err != nil {
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit: %w", err)
-	}
-	s.wakeRelay()
-	return nil
-}
-
-// PurgeTemporary deletes a conversation's temporary messages because callerID
-// left it, and tells both people's devices. A block does not stop it.
-func (s *Service) PurgeTemporary(ctx context.Context, callerID, convID string) error {
-	tx, qtx, conv, err := s.lockConversation(ctx, callerID, convID)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	// Deleting a message updates read markers on the member rows. Lock those
-	// first, in the order MarkRead does, so the two cannot deadlock.
-	if err := qtx.LockConversationMembers(ctx, conv.ID); err != nil {
-		return fmt.Errorf("lock members: %w", err)
-	}
-	deleted, err := qtx.DeleteTemporaryMessages(ctx, conv.ID)
-	if err != nil {
-		return fmt.Errorf("delete temporary messages: %w", err)
-	}
-	if len(deleted) == 0 {
-		return nil
-	}
-	ids := make([]string, len(deleted))
-	for i, m := range deleted {
-		ids[i] = m.ID
-	}
-	// One statement each, however many messages there were.
-	if err := qtx.DeleteOutboxEventsForMessages(ctx, dbstore.DeleteOutboxEventsForMessagesParams{
-		ConversationID: conv.ID, MessageIds: ids,
-	}); err != nil {
-		return fmt.Errorf("drop message events: %w", err)
-	}
-	if err := qtx.RedactOutboxSnippetsForMessages(ctx, dbstore.RedactOutboxSnippetsForMessagesParams{
-		ConversationID: conv.ID, MessageIds: ids,
-	}); err != nil {
-		return fmt.Errorf("redact message previews: %w", err)
-	}
-	for _, m := range deleted {
-		if err := insertEvent(ctx, qtx, conv, "message.deleted", messageDeletedPayload{
-			MessageID: m.ID, ConversationID: conv.ID, SequenceNum: m.SequenceNum,
-		}); err != nil {
+	if !enabled {
+		if _, err := deleteTemporary(ctx, qtx, conv, true); err != nil {
 			return err
 		}
 	}
@@ -151,14 +107,93 @@ func (s *Service) PurgeTemporary(ctx context.Context, callerID, convID string) e
 	return nil
 }
 
-// notifyTemporary tells the hub a temporary message now exists, in case its
-// sender is no longer in the chat.
-func (s *Service) notifyTemporary(senderID, conversationID string) {
+// PurgeTemporary deletes the temporary messages that have been seen, because
+// callerID left the conversation, and tells both people's devices. A block does
+// not stop it.
+func (s *Service) PurgeTemporary(ctx context.Context, callerID, convID string) error {
+	return s.purgeTemporary(ctx, callerID, convID, true)
+}
+
+// PurgeStaleTemporary deletes temporary messages older than 24 hours in every
+// conversation. After a restart everyone has left, so includeSeen is then true.
+func (s *Service) PurgeStaleTemporary(ctx context.Context, includeSeen bool) error {
+	convs, err := s.queries.ListPurgeableTemporaryConversations(ctx, includeSeen)
+	if err != nil {
+		return fmt.Errorf("list temporary chats: %w", err)
+	}
+	var errs []error
+	for _, c := range convs {
+		errs = append(errs, s.purgeTemporary(ctx, c.UserAID, c.ID, includeSeen))
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Service) purgeTemporary(ctx context.Context, callerID, convID string, includeSeen bool) error {
+	tx, qtx, conv, err := s.lockConversation(ctx, callerID, convID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	n, err := deleteTemporary(ctx, qtx, conv, includeSeen)
+	if err != nil || n == 0 {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	s.wakeRelay()
+	return nil
+}
+
+// deleteTemporary runs inside lockConversation's transaction.
+func deleteTemporary(ctx context.Context, qtx *dbstore.Queries, conv dbstore.Conversation, includeSeen bool) (int, error) {
+	// Deleting a message updates read markers on the member rows. Lock those
+	// first, in the order MarkRead does, so the two cannot deadlock.
+	if err := qtx.LockConversationMembers(ctx, conv.ID); err != nil {
+		return 0, fmt.Errorf("lock members: %w", err)
+	}
+	deleted, err := qtx.DeleteTemporaryMessages(ctx, dbstore.DeleteTemporaryMessagesParams{
+		ConversationID: conv.ID, IncludeSeen: includeSeen,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete temporary messages: %w", err)
+	}
+	if len(deleted) == 0 {
+		return 0, nil
+	}
+	ids := make([]string, len(deleted))
+	for i, m := range deleted {
+		ids[i] = m.ID
+	}
+	// One statement each, however many messages there were.
+	if err := qtx.DeleteOutboxEventsForMessages(ctx, dbstore.DeleteOutboxEventsForMessagesParams{
+		ConversationID: conv.ID, MessageIds: ids,
+	}); err != nil {
+		return 0, fmt.Errorf("drop message events: %w", err)
+	}
+	if err := qtx.RedactOutboxSnippetsForMessages(ctx, dbstore.RedactOutboxSnippetsForMessagesParams{
+		ConversationID: conv.ID, MessageIds: ids,
+	}); err != nil {
+		return 0, fmt.Errorf("redact message previews: %w", err)
+	}
+	for _, m := range deleted {
+		if err := insertEvent(ctx, qtx, conv, "message.deleted", messageDeletedPayload{
+			MessageID: m.ID, ConversationID: conv.ID, SequenceNum: m.SequenceNum,
+		}); err != nil {
+			return 0, err
+		}
+	}
+	return len(deleted), nil
+}
+
+// notifyRead tells the hub that userID read further. If they already left the
+// chat (the read can land after the leave), what they just saw must still go.
+func (s *Service) notifyRead(userID, conversationID string) {
 	s.hooksMu.RLock()
 	n := s.blockNotifier
 	s.hooksMu.RUnlock()
-	if h, ok := n.(interface{ OnTemporaryMessage(string, string) }); ok {
-		h.OnTemporaryMessage(senderID, conversationID)
+	if h, ok := n.(interface{ OnRead(string, string) }); ok {
+		h.OnRead(userID, conversationID)
 	}
 }
 
@@ -171,15 +206,4 @@ func (s *Service) notifyMessage(recipientID, conversationID string) {
 	if h, ok := n.(interface{ OnMessage(string, string) }); ok {
 		h.OnMessage(recipientID, conversationID)
 	}
-}
-
-// PurgeAllTemporary runs at startup and shutdown: a restart means everyone left.
-func (s *Service) PurgeAllTemporary(ctx context.Context) error {
-	if err := s.queries.DeleteAllTemporaryOutboxEvents(ctx); err != nil {
-		return fmt.Errorf("drop temporary message events: %w", err)
-	}
-	if _, err := s.queries.DeleteAllTemporaryMessages(ctx); err != nil {
-		return fmt.Errorf("delete temporary messages: %w", err)
-	}
-	return nil
 }

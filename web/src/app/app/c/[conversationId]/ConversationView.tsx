@@ -103,6 +103,14 @@ export function ConversationView({
   // Gone once the note expires or changes.
   const peerNote = notes[initialConversation.peer.id];
   const note = answering && answering.userId === initialConversation.peer.id && answering.body === peerNote && !replying ? peerNote : null;
+  // Temp chat deletes what has been read, so a temporary message on screen is
+  // marked read however it got there, including after a reconnect.
+  const newestTemp = activeMessages.findLast(
+    (m) => m.temporary && m.conversationId === conversationId && m.senderId !== currentUserId && !m.isOptimistic,
+  )?.id;
+  useEffect(() => {
+    if (newestTemp) void markAsRead(conversationId, newestTemp);
+  }, [conversationId, newestTemp, markAsRead]);
   useEffect(() => {
     void loadReactions(conversationId);
   }, [conversationId, loadReactions]);
@@ -311,8 +319,8 @@ export function ConversationView({
 
       {conversation.tempOn && (
         <p className="temp-banner" role="status">
-          Temp chat is on. New messages are deleted for both of you when either of you leaves. Screenshots can’t be
-          prevented.
+          Temp chat is on. Once a new message is seen, it’s deleted for both of you when either of you leaves. Unseen
+          ones go after 24 hours. Screenshots can’t be prevented.
         </p>
       )}
 

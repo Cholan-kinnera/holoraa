@@ -309,7 +309,7 @@ export interface paths {
         get?: never;
         /**
          * Switch temp chat on or off
-         * @description While on, new messages are deleted for both people when either leaves the chat. Accepted chats only.
+         * @description While on, a new message is deleted for both people once the recipient has seen it and either leaves the chat or switches temp chat off, or 24 hours after it was sent. Accepted chats only.
          */
         put: operations["setTempChat"];
         post?: never;

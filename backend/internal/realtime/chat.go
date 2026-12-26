@@ -127,12 +127,12 @@ func (h *Hub) leftChatLater(userID, conversationID string) {
 	})
 }
 
-// OnTemporaryMessage covers a send that lands after its sender already left.
-func (h *Hub) OnTemporaryMessage(senderID, conversationID string) {
-	h.leftChatLater(senderID, conversationID)
+// OnRead covers a read that lands after the reader already left.
+func (h *Hub) OnRead(userID, conversationID string) {
+	h.leftChatLater(userID, conversationID)
 }
 
-// purgeChat deletes the chat's temporary messages. PurgeTemporary checks that
+// purgeChat deletes the chat's seen temporary messages. PurgeTemporary checks that
 // userID belongs to the conversation.
 func (h *Hub) purgeChat(userID, conversationID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

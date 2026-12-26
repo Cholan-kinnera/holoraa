@@ -46,9 +46,11 @@ export default function PrivacyPage() {
             what they chose.
           </li>
           <li>
-            Temp chat messages only until either of you leaves the chat (after 1 minute if the app is only hidden or
-            the connection drops). Screenshots and copies can&apos;t be prevented. You turn it on or off from the
-            chat&apos;s ⋯ menu, or on a phone by pulling up past the newest message.
+            Temp chat messages only until they have been seen and either of you leaves the chat (after 1 minute if the
+            app is only hidden or the connection drops) or turns temp chat off. Unseen ones are deleted after 24
+            hours. This means the sender can tell that a temp message was seen, even with read receipts off.
+            Screenshots and copies can&apos;t be prevented. You turn it on or off from the chat&apos;s ⋯ menu, or on a
+            phone by pulling up past the newest message.
           </li>
           <li>
             Unsent drafts stay in this browser only. They are not sent to us, and signing out deletes them. Nothing is
