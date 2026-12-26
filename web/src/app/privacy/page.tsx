@@ -63,6 +63,10 @@ export default function PrivacyPage() {
             sign out. Notifications go through the browser maker&apos;s push service (such as Google, Mozilla or Apple)
             and carry no content: no message text and no names.
           </li>
+          <li>
+            When you keep a message in Our Holorie, only which message was kept, never its text. Either of you can
+            remove it. Temp chat messages can&apos;t be kept.
+          </li>
           <li>One session cookie that keeps you signed in. It cannot be read by scripts on the page.</li>
         </ul>
 

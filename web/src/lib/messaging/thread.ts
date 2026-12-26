@@ -49,3 +49,18 @@ export function buildThread(
 
   return items;
 }
+
+/** Splits messages into local days, keeping their order (Our Holorie lists newest first). */
+export function groupByDay<T extends { id: string; createdAt: string }>(
+  messages: T[],
+  now: Date = new Date(),
+  locale?: string,
+): { key: string; label: string; messages: T[] }[] {
+  const days: { key: string; label: string; messages: T[] }[] = [];
+  for (const msg of messages) {
+    const day = days[days.length - 1];
+    if (day && isSameLocalDay(day.messages[0]!.createdAt, msg.createdAt)) day.messages.push(msg);
+    else days.push({ key: msg.id, label: formatDayLabel(msg.createdAt, now, locale), messages: [msg] });
+  }
+  return days;
+}

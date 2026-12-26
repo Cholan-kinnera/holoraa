@@ -440,6 +440,47 @@ export async function deleteMessage(
   });
 }
 
+// Our Holorie: messages both people keep
+// ---------------------------------------------------------------------------
+export async function setKept(
+  client: ApiClient,
+  input: {
+    origin: string;
+    cookieHeader: string | null;
+    csrfToken: string;
+    conversationId: string;
+    messageId: string;
+    kept: boolean;
+  },
+): Promise<FlowResult> {
+  return attempt(async (): Promise<FlowResult> => {
+    const path = "/v1/conversations/{id}/messages/{messageId}/keep";
+    const options = {
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+      params: { path: { id: input.conversationId, messageId: input.messageId } },
+    };
+    const { response } = input.kept ? await client.PUT(path, options) : await client.DELETE(path, options);
+    if (response.status === 204) return { ok: true };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: input.kept ? "This message can’t be kept." : "Couldn’t remove this message." };
+  });
+}
+
+export async function getKept(
+  client: ApiClient,
+  input: { cookieHeader: string | null; conversationId: string },
+): Promise<FlowResult<{ messages: Message[] }>> {
+  return attempt(async (): Promise<FlowResult<{ messages: Message[] }>> => {
+    const { data, response } = await client.GET("/v1/conversations/{id}/kept", {
+      headers: requestHeaders(input.cookieHeader),
+      params: { path: { id: input.conversationId } },
+    });
+    if (response.status === 200 && data) return { ok: true, messages: data.messages };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: "Couldn’t load Our Holorie." };
+  });
+}
+
 // 9c. Device keys (ADR 0011)
 // ---------------------------------------------------------------------------
 export async function publishDevice(

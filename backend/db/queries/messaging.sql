@@ -616,3 +616,20 @@ UPDATE outbox_events
 SET payload = payload #- '{payload,lastMessage}'
 WHERE conversation_id = @conversation_id::uuid
   AND payload -> 'payload' -> 'lastMessage' ->> 'id' = ANY(@message_ids::text[]);
+
+-- name: KeepMessage :exec
+INSERT INTO kept_messages (message_id, conversation_id)
+VALUES (@message_id::uuid, @conversation_id::uuid)
+ON CONFLICT (message_id) DO NOTHING;
+
+-- name: UnkeepMessage :exec
+DELETE FROM kept_messages
+WHERE message_id = @message_id::uuid AND conversation_id = @conversation_id::uuid;
+
+-- name: ListKeptMessages :many
+SELECT m.id, m.conversation_id, m.sender_id, m.client_message_id, m.content, m.sequence_num, m.created_at, m.delivered_at, m.read_at, m.deleted_at, m.temporary
+FROM kept_messages k
+JOIN messages m ON m.id = k.message_id
+WHERE k.conversation_id = @conversation_id::uuid AND m.deleted_at IS NULL
+ORDER BY m.sequence_num DESC
+LIMIT 500;

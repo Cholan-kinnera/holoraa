@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { UiMessage } from "./state";
-import { buildThread } from "./thread";
+import { buildThread, groupByDay } from "./thread";
 
 const ME = "me";
 const BOB = "bob";
@@ -72,5 +72,16 @@ describe("buildThread", () => {
     const before = buildThread([optimistic], ME, now)[1];
     const after = buildThread([confirmed], ME, now)[1];
     expect(before?.key).toBe(after?.key);
+  });
+});
+
+describe("groupByDay", () => {
+  it("keeps newest-first order and splits at local midnight", () => {
+    const list = [msg(ME, [2026, 10, 25, 0, 1]), msg(BOB, [2026, 10, 24, 23, 59]), msg(ME, [2026, 10, 24, 8, 0])];
+    expect(groupByDay(list, now).map((d) => [d.label, d.messages.map((m) => m.id)])).toEqual([
+      ["Today", [list[0]!.id]],
+      ["Yesterday", [list[1]!.id, list[2]!.id]],
+    ]);
+    expect(groupByDay([], now)).toEqual([]);
   });
 });

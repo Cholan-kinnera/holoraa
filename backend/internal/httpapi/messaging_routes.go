@@ -36,6 +36,9 @@ func (d Deps) registerMessagingRoutes(v1 chi.Router) {
 	v1.With(origin, session, csrf).Put("/conversations/{id}/temp", d.setTempChat)
 	v1.With(origin, session, csrf).Put("/conversations/{id}/preferences", d.setPreferences)
 	v1.With(session).Get("/conversations/{id}/reactions", d.listReactions)
+	v1.With(session).Get("/conversations/{id}/kept", d.listKept)
+	v1.With(origin, session, csrf).Put("/conversations/{id}/messages/{messageId}/keep", d.keepMessage)
+	v1.With(origin, session, csrf).Delete("/conversations/{id}/messages/{messageId}/keep", d.unkeepMessage)
 	v1.With(origin, session, csrf).Put("/conversations/{id}/messages/{messageId}/reaction", d.putReaction)
 	v1.With(origin, session, csrf).Delete("/conversations/{id}/messages/{messageId}/reaction", d.deleteReaction)
 	v1.With(session).Get("/conversations/{id}/devices", d.listConversationDevices)
@@ -437,6 +440,43 @@ func (d Deps) syncPresenceWith(ctx context.Context, callerID, username string) {
 		return
 	}
 	d.Hub.SyncPresence(other.ID)
+}
+
+// ---------- Kept messages ----------
+
+func (d Deps) listKept(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	list, err := d.Messaging.Kept(r.Context(), sess.UserID, chi.URLParam(r, "id"))
+	if err != nil {
+		d.messagingProblem(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string][]messaging.Message{"messages": list})
+}
+
+func (d Deps) keepMessage(w http.ResponseWriter, r *http.Request) {
+	d.setKept(w, r, d.Messaging.Keep)
+}
+
+func (d Deps) unkeepMessage(w http.ResponseWriter, r *http.Request) {
+	d.setKept(w, r, d.Messaging.Unkeep)
+}
+
+func (d Deps) setKept(w http.ResponseWriter, r *http.Request, set func(ctx context.Context, callerID, convID, messageID string) error) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	if err := set(r.Context(), sess.UserID, chi.URLParam(r, "id"), chi.URLParam(r, "messageId")); err != nil {
+		d.messagingProblem(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // ---------- Reactions ----------

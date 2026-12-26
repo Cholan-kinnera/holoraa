@@ -20,6 +20,8 @@ import {
   type ServerReaction,
   getConversation,
   getConversationDevices,
+  getKept,
+  setKept,
   getMessages,
   getMySettings,
   getPushKey,
@@ -750,4 +752,48 @@ export async function putPushAction(endpoint: string): Promise<FlowResult> {
 
 export async function deletePushAction(endpoint: string): Promise<FlowResult> {
   return changePush(endpoint, false);
+}
+
+async function writeKept(conversationId: string, messageId: string, kept: boolean): Promise<FlowResult> {
+  const invalid = validateUuid(conversationId, "conversation ID") ?? validateUuid(messageId, "message ID");
+  if (invalid) {
+    return { ok: false, message: invalid };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  const session = await getSession();
+  if (session.state !== "signed-in") {
+    return { ok: false, message: "Your session has ended. Sign in again to continue.", expired: true };
+  }
+  return setKept(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    csrfToken: session.csrfToken,
+    conversationId,
+    messageId,
+    kept,
+  });
+}
+
+/** Keeps a message in Our Holorie, for both people. */
+export async function keepMessageAction(conversationId: string, messageId: string): Promise<FlowResult> {
+  return writeKept(conversationId, messageId, true);
+}
+
+export async function unkeepMessageAction(conversationId: string, messageId: string): Promise<FlowResult> {
+  return writeKept(conversationId, messageId, false);
+}
+
+export async function getKeptAction(conversationId: string): Promise<FlowResult<{ messages: Message[] }>> {
+  const invalid = validateUuid(conversationId, "conversation ID");
+  if (invalid) {
+    return { ok: false, message: invalid };
+  }
+  const context = await readOnlyContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  return getKept(context.client, { cookieHeader: await currentCookieHeader(), conversationId });
 }
