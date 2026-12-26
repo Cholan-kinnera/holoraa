@@ -228,7 +228,7 @@ export function MessagingProvider({
     });
   }, [realtime.state, realtime.error]);
 
-  const feel = useChatFeel(realtime.subscribe, user.id);
+  const feel = useChatFeel(realtime.subscribe, realtime.sendAway, user.id);
 
   // Subscribe to typed realtime events. `subscribe` is stable, so this runs once
   // (depending on the whole `realtime` object re-subscribed on every render).

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { devices, expect, test } from "@playwright/test";
 import { createAcceptedConversation, LocalTestStack, signInAndOnboard } from "./helpers/stack";
 
 test.describe("M12b: chat feel", () => {
@@ -19,7 +19,8 @@ test.describe("M12b: chat feel", () => {
   test("online, typing, reply, reaction and hiding last seen", async ({ browser }) => {
     const shots = process.env.E2E_SHOTS_DIR;
     const ctxA = await browser.newContext({ baseURL: stack.webUrl, viewport: { width: 1280, height: 800 } });
-    const ctxB = await browser.newContext({ baseURL: stack.webUrl, viewport: { width: 390, height: 780 } });
+    // Bob is on a phone: touch, small screen.
+    const ctxB = await browser.newContext({ ...devices["Pixel 7"], baseURL: stack.webUrl });
     const a = await ctxA.newPage();
     const b = await ctxB.newPage();
     const s = Date.now().toString(36);
@@ -36,6 +37,18 @@ test.describe("M12b: chat feel", () => {
     await expect(threadA.locator(".thread__handle")).toHaveText("online");
     await expect(threadB.locator(".thread__handle")).toHaveText("online");
 
+    // Switching away shows "away"; coming back shows "online".
+    const setHidden = (hidden: boolean) =>
+      b.evaluate((value) => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, hidden);
+    await setHidden(true);
+    await expect(threadA.locator(".thread__handle")).toHaveText("away");
+    await setHidden(false);
+    await expect(threadA.locator(".thread__handle")).toHaveText("online");
+    await expect(threadA.locator(".live")).toHaveCount(0);
+
     await threadA.getByRole("textbox").pressSequentially("lunch tomorrow?");
     await expect(threadB.locator(".thread__handle")).toHaveText("typing…");
     await a.keyboard.press("Enter");
@@ -43,6 +56,18 @@ test.describe("M12b: chat feel", () => {
     await expect(threadB.locator(".thread__handle")).toHaveText("online");
 
     // Bob replies to it: the quote arrives decrypted on both sides.
+    // With the keyboard up the page is short; the message box must stay on screen.
+    const size = b.viewportSize()!;
+    await b.setViewportSize({ width: size.width, height: 420 });
+    const box = await threadB.getByRole("textbox").boundingBox();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(420);
+    if (shots) await b.screenshot({ path: `${shots}/m12b-phone-keyboard.png` });
+    await b.setViewportSize(size);
+    await expect(b.locator('meta[name="viewport"]')).toHaveAttribute("content", /interactive-widget=resizes-content/);
+
+    // On touch, the actions appear after tapping the message.
+    await expect(threadB.getByRole("button", { name: "Reply" })).toBeHidden();
+    await threadB.getByText("lunch tomorrow?").tap();
     await threadB.getByRole("button", { name: "Reply" }).click();
     await threadB.getByRole("textbox").fill("yes, one o'clock");
     await threadB.getByRole("button", { name: "Send message" }).click();

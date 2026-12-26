@@ -34,7 +34,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["online", "offline", "hidden"]
+          "enum": ["online", "away", "offline", "hidden"]
         },
         "lastSeenAt": {
           "type": ["string", "null"],

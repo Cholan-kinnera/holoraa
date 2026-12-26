@@ -170,6 +170,8 @@ export interface UseRealtimeSocketReturn {
   markDelivered: (conversationId: string, messageId: string) => boolean;
   markRead: (conversationId: string, messageId: string) => boolean;
   sendTyping: (conversationId: string, isTyping: boolean) => boolean;
+  /** Says whether this tab is in the background. */
+  sendAway: (away: boolean) => boolean;
   reconnect: () => void;
   disconnect: () => void;
 }
@@ -708,6 +710,12 @@ export function useRealtimeSocket(options: UseRealtimeSocketOptions = {}): UseRe
     [sendInboundFrame],
   );
 
+  const sendAway = useCallback(
+    (away: boolean): boolean =>
+      sendInboundFrame({ v: 1, id: generateUuid(), type: "presence.set", payload: { away } }),
+    [sendInboundFrame],
+  );
+
   const subscribe = useCallback(
     <K extends RealtimeEventType>(
       type: K,
@@ -756,6 +764,7 @@ export function useRealtimeSocket(options: UseRealtimeSocketOptions = {}): UseRe
     markDelivered,
     markRead,
     sendTyping,
+    sendAway,
     reconnect,
     disconnect,
   };

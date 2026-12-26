@@ -24,7 +24,7 @@
             "required": ["userId", "status", "lastSeenAt"],
             "properties": {
               "userId": { "type": "string", "format": "uuid" },
-              "status": { "type": "string", "enum": ["online", "offline"] },
+              "status": { "type": "string", "enum": ["online", "away", "offline"] },
               "lastSeenAt": { "type": ["string", "null"], "format": "date-time" }
             }
           }

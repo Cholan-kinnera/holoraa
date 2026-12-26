@@ -224,10 +224,12 @@ export function ConversationView({
             open={encryptionFor === conversationId}
             onOpenChange={setEncryptionOpen}
           />
-          <span className={`live live--${live.tone}`} role="status">
-            <span className="live__dot" aria-hidden="true" />
-            {live.text}
-          </span>
+          {live.tone !== "on" && (
+            <span className={`live live--${live.tone}`} role="status">
+              <span className="live__dot" aria-hidden="true" />
+              {live.text}
+            </span>
+          )}
         </div>
       </header>
 

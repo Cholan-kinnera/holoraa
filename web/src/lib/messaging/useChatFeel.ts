@@ -13,6 +13,8 @@ export const REACTIONS = ["❤️", "👍", "😂", "😮", "😢", "🙏"] as c
 
 export interface Presence {
   online: boolean;
+  /** Has Holoraa open, but not in front. */
+  away: boolean;
   lastSeenAt: string | null;
 }
 
@@ -53,7 +55,11 @@ function applyReaction(all: ReactionsByMessage, p: ReactionUpdatedPayload): Reac
 const TYPING_TIMEOUT_MS = 7000;
 
 /** Presence, typing and reactions: live state that the message list doesn't need to keep. */
-export function useChatFeel(subscribe: UseRealtimeSocketReturn["subscribe"], userId: string) {
+export function useChatFeel(
+  subscribe: UseRealtimeSocketReturn["subscribe"],
+  sendAway: UseRealtimeSocketReturn["sendAway"],
+  userId: string,
+) {
   const [presence, setPresence] = useState<Record<string, Presence>>({});
   const [typing, setTyping] = useState<Record<string, boolean>>({});
   // By conversation. The ref is current at once; the state is for rendering.
@@ -100,7 +106,7 @@ export function useChatFeel(subscribe: UseRealtimeSocketReturn["subscribe"], use
       setPresence((all) => {
         const next = { ...all };
         if (state.status === "hidden") delete next[state.userId];
-        else next[state.userId] = { online: state.status === "online", lastSeenAt: state.lastSeenAt };
+        else next[state.userId] = { online: state.status === "online", away: state.status === "away", lastSeenAt: state.lastSeenAt };
         return next;
       });
 
@@ -109,6 +115,7 @@ export function useChatFeel(subscribe: UseRealtimeSocketReturn["subscribe"], use
       subscribe("connection.ready", (payload) => {
         setPresence({});
         setTyping({});
+        if (document.hidden) sendAway(true);
         for (const state of payload.presence ?? []) put(state);
         if (openChat.current) void loadReactions(openChat.current);
       }),
@@ -139,8 +146,13 @@ export function useChatFeel(subscribe: UseRealtimeSocketReturn["subscribe"], use
         storeReactions(p.conversationId, next);
       }),
     ];
-    return () => unsubscribe.forEach((u) => u());
-  }, [subscribe, userId, stopTyping, loadReactions, storeReactions]);
+    const onVisibility = () => sendAway(document.hidden);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      unsubscribe.forEach((u) => u());
+    };
+  }, [subscribe, sendAway, userId, stopTyping, loadReactions, storeReactions]);
 
   /** Adds, changes or (with null) removes my reaction. The screen updates from the server's event. */
   const react = useCallback(

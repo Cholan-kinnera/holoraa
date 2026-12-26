@@ -13,15 +13,38 @@ import (
 // Presence is sent only between people with an accepted, unblocked chat, and
 // only while both share last seen.
 
-func (h *Hub) isOnline(userID string) bool {
+// statusOf is "online" if any of the user's live connections is in front,
+// "away" if they are all in the background, and "offline" without any.
+func (h *Hub) statusOf(userID string) string {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
+	return h.statusLocked(userID)
+}
+
+func (h *Hub) statusLocked(userID string) string {
+	status := "offline"
 	for c := range h.conns[userID] {
-		if c.verified {
-			return true
+		if !c.verified {
+			continue
 		}
+		if !c.away {
+			return "online"
+		}
+		status = "away"
 	}
-	return false
+	return status
+}
+
+// setAway records whether a connection is in the background.
+func (h *Hub) setAway(c *Client, away bool) {
+	h.mu.Lock()
+	before := h.statusLocked(c.userID)
+	c.away = away
+	after := h.statusLocked(c.userID)
+	h.mu.Unlock()
+	if before != after {
+		h.broadcastPresence(c.userID)
+	}
 }
 
 // presenceState is one person's status. A nil LastSeenAt means hidden or unknown.
@@ -79,22 +102,20 @@ func (h *Hub) presencePeers(userID string) []presencePeer {
 	return peers
 }
 
-// broadcastPresence tells the peers that userID came online or left.
-func (h *Hub) broadcastPresence(userID, status string) {
-	if status == "offline" {
+// broadcastPresence tells the peers where userID stands now.
+func (h *Hub) broadcastPresence(userID string) {
+	if h.statusOf(userID) == "offline" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		if err := h.queries.TouchLastSeen(ctx, userID); err != nil {
 			h.obs.Event(ctx, slog.LevelError, "ws.error", "error", "last_seen", "error", err.Error())
 		}
 	}
-	now := time.Now()
-	data := presenceFrame(userID, status, &now)
 	peers := h.presencePeers(userID)
-	// A reconnect may have overtaken the queries above; don't announce a stale leave.
-	if status == "offline" && h.isOnline(userID) {
-		return
-	}
+	// Read after the queries, so a reconnect that overtook them is not undone.
+	status := h.statusOf(userID)
+	now := time.Now().UTC()
+	data := presenceFrame(userID, status, &now)
 	for _, p := range peers {
 		if p.visible {
 			h.enqueueToUser(p.id, data)
@@ -104,12 +125,14 @@ func (h *Hub) broadcastPresence(userID, status string) {
 
 // stateOf is what one person may be told about a peer right now.
 func (h *Hub) stateOf(p presencePeer) (presenceState, bool) {
-	switch {
-	case !p.visible:
-	case h.isOnline(p.id):
+	if !p.visible {
+		return presenceState{}, false
+	}
+	if status := h.statusOf(p.id); status != "offline" {
 		now := time.Now().UTC()
-		return presenceState{UserID: p.id, Status: "online", LastSeenAt: &now}, true
-	case p.lastSeen != nil:
+		return presenceState{UserID: p.id, Status: status, LastSeenAt: &now}, true
+	}
+	if p.lastSeen != nil {
 		return presenceState{UserID: p.id, Status: "offline", LastSeenAt: p.lastSeen}, true
 	}
 	return presenceState{}, false
@@ -130,16 +153,16 @@ func (h *Hub) presenceSnapshot(userID string) []presenceState {
 // may see: a setting, an accepted chat or a block. userID gets the whole list in
 // one frame, so a long contact list can't overflow its send buffer.
 func (h *Hub) SyncPresence(userID string) {
-	online := h.isOnline(userID)
+	status := h.statusOf(userID)
 	mine := []presenceState{}
 	for _, p := range h.presencePeers(userID) {
 		if !p.visible {
 			h.enqueueToUser(p.id, presenceFrame(userID, "hidden", nil))
 			continue
 		}
-		if online {
+		if status != "offline" {
 			now := time.Now().UTC()
-			h.enqueueToUser(p.id, presenceFrame(userID, "online", &now))
+			h.enqueueToUser(p.id, presenceFrame(userID, status, &now))
 		}
 		if state, ok := h.stateOf(p); ok {
 			mine = append(mine, state)

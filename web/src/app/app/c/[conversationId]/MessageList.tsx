@@ -136,7 +136,7 @@ export function MessageList({
             {item.messages.map((m) => (
               <Fragment key={m.clientMessageId}>
                 <div className="msg-row">
-                  <p className={`msg msg--${m.deliveryStatus}`} title={formatFullTimestamp(m.createdAt)}>
+                  <p className={`msg msg--${m.deliveryStatus}`} title={formatFullTimestamp(m.createdAt)} tabIndex={plain ? undefined : 0}>
                     <span className="sr-only">{item.mine ? "You: " : ""}</span>
                     {!plain && <ReplyQuote conversationId={m.conversationId} message={m} messages={messages} />}
                     {plain ? m.content : <MessageText conversationId={m.conversationId} message={m} />}

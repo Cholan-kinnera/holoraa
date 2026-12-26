@@ -6149,3 +6149,28 @@ html:has(.thread) body {
 .composer__reply {
   grid-column: 1 / -1;
 }
+
+.people-row__ring--away {
+  border-color: #f59e0b;
+}
+
+/* Three icons beside every bubble crowd a phone: show them for the tapped one. */
+@media (hover: none) {
+  .msg-row .msg-actions,
+  .msg-row .msg-delete {
+    display: none;
+  }
+
+  .msg-row:focus-within .msg-actions {
+    display: inline-flex;
+  }
+
+  .msg-row:focus-within .msg-delete {
+    display: inline-grid;
+  }
+
+  .msg-row:focus-within .msg-action,
+  .msg-row:focus-within .msg-delete {
+    opacity: 1;
+  }
+}

@@ -24,11 +24,16 @@ export function PeopleRow() {
         return (
           <li key={c.id}>
             <Link href={`/app/c/${c.id}`} className="people-row__item" aria-current={pathname === `/app/c/${c.id}` ? "page" : undefined}>
-              <span className={online(c.peer.id) ? "people-row__ring people-row__ring--online" : "people-row__ring"} aria-hidden="true">
+              <span
+                className={`people-row__ring${online(c.peer.id) ? " people-row__ring--online" : ""}${presence[c.peer.id]?.away ? " people-row__ring--away" : ""}`}
+                aria-hidden="true"
+              >
                 <Avatar src={c.peer.avatarUrl} alt={name} size="lg" />
               </span>
               <span className="people-row__name">{name.split(" ")[0]}</span>
-              {online(c.peer.id) === 1 && <span className="sr-only"> (online)</span>}
+              {(online(c.peer.id) === 1 || presence[c.peer.id]?.away) && (
+                <span className="sr-only"> ({presence[c.peer.id]?.away ? "away" : "online"})</span>
+              )}
             </Link>
           </li>
         );

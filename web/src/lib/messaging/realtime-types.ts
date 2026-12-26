@@ -162,6 +162,13 @@ export interface InboundSendFrame {
   };
 }
 
+export interface InboundPresenceFrame {
+  v: 1;
+  id: string;
+  type: "presence.set";
+  payload: { away: boolean };
+}
+
 export interface InboundTypingFrame {
   v: 1;
   id: string;
@@ -176,4 +183,5 @@ export type InboundFrame =
   | InboundDeliveredFrame
   | InboundReadFrame
   | InboundSendFrame
-  | InboundTypingFrame;
+  | InboundTypingFrame
+  | InboundPresenceFrame;
