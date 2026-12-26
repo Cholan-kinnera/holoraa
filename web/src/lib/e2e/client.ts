@@ -26,6 +26,7 @@ import {
   claimMessageId,
   deleteText,
   getPin,
+  pinOnce,
   getText,
   loadDevice,
   putText,
@@ -187,10 +188,7 @@ export async function encryptForConversation(
   if (peerKeysOf(devices, peerId).length === 0) devices = await load(true);
   const theirs = peerKeysOf(devices, peerId);
   if (theirs.length === 0) throw new NoPeerDevicesError();
-  const pin = await getPin(rec.userId, peerId);
-  if (pin === null) {
-    await setPin(rec.userId, peerId, theirs);
-  } else if (!allPinned(theirs, pin)) {
+  if (!allPinned(theirs, await pinOnce(rec.userId, peerId, theirs))) {
     keyChange.forEach((l) => l(conversationId));
     throw new KeyChangedError();
   }
@@ -271,8 +269,7 @@ export async function trustsPeerKey(userId: string, conversationId: string, peer
     const devices = await conversationDevices(conversationId, true).catch(() => null);
     const keys = devices ? peerKeysOf(devices, peerId) : [];
     if (keys.length === 0) return false;
-    await setPin(userId, peerId, keys);
-    pinned = keys;
+    pinned = await pinOnce(userId, peerId, keys);
   }
   return pinned.some((k) => sameKey(k, identityKey));
 }
@@ -352,8 +349,7 @@ export async function peerKeys(conversationId: string, peerId: string): Promise<
   const samePeer = await bindPeer(rec.userId, conversationId, peerId);
   const mine = peerKeysOf(devices, rec.userId);
   const theirs = peerKeysOf(devices, peerId);
-  const pinned = await getPin(rec.userId, peerId);
-  if (pinned === null && theirs.length > 0) await setPin(rec.userId, peerId, theirs);
+  const pinned = theirs.length > 0 ? await pinOnce(rec.userId, peerId, theirs) : await getPin(rec.userId, peerId);
   const changed = !samePeer || (pinned !== null && !allPinned(theirs, pinned));
   return { safetyNumber: await safetyNumber(mine, theirs), theirKeys: theirs, changed, peerDeviceCount: theirs.length };
 }

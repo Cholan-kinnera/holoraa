@@ -4,12 +4,12 @@ import { getConversationDevicesAction } from "@/app/app/messages/actions";
 import { toB64u } from "@/lib/e2e/bytes";
 import { trustsPeerKey } from "@/lib/e2e/client";
 import { generateDevice, type PublicDevice } from "@/lib/e2e/envelope";
-import { bindPeer, getPin, setPin } from "@/lib/e2e/keystore";
+import { bindPeer, getPin, pinOnce } from "@/lib/e2e/keystore";
 
 import { openDescription, sealDescription, type CallContext } from "./signature";
 
 vi.mock("@/app/app/messages/actions", () => ({ getConversationDevicesAction: vi.fn() }));
-vi.mock("@/lib/e2e/keystore", () => ({ bindPeer: vi.fn(), getPin: vi.fn(), setPin: vi.fn() }));
+vi.mock("@/lib/e2e/keystore", () => ({ bindPeer: vi.fn(), getPin: vi.fn(), pinOnce: vi.fn() }));
 
 const SDP = "v=0\r\na=fingerprint:sha-256 BB:BB\r\nm=audio 9\r\na=fingerprint:sha-256 AA:AA\r\n";
 const yes = async () => true;
@@ -73,12 +73,18 @@ describe("trustsPeerKey (the rules messages use)", () => {
     vi.mocked(getConversationDevicesAction).mockResolvedValue({ ok: true, devices: [listed] });
     vi.mocked(bindPeer).mockResolvedValue(true);
     vi.mocked(getPin).mockResolvedValue(null);
+    vi.mocked(pinOnce).mockImplementation(async (_u, _p, keys) => keys);
   });
 
   it("pins on first use and refuses when it can't check", async () => {
     await expect(trustsPeerKey("me", "conv", "peer", key)).resolves.toBe(true);
-    expect(setPin).toHaveBeenCalledWith("me", "peer", [key]);
+    expect(pinOnce).toHaveBeenCalledWith("me", "peer", [key]);
     vi.mocked(getConversationDevicesAction).mockResolvedValue({ ok: false, message: "no" });
+    await expect(trustsPeerKey("me", "conv", "peer", key)).resolves.toBe(false);
+  });
+
+  it("keeps what another check pinned a moment earlier", async () => {
+    vi.mocked(pinOnce).mockResolvedValue([toB64u(new Uint8Array(32))]);
     await expect(trustsPeerKey("me", "conv", "peer", key)).resolves.toBe(false);
   });
 
