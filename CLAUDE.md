@@ -62,3 +62,12 @@ Report real command output only. Never say a check passed unless it ran.
 - MCP: Playwright (`.mcp.json`) for checking UI in a browser, context7 (plugin) for current library docs.
 - Skill `holoraa-gates`: pre-commit checklist. Use it before proposing a commit.
 - Language servers (`gopls`, `typescript-language-server`) must be installed locally for the LSP plugins to work.
+
+## Agents (`.claude/agents/`)
+
+Default to no agents: each one starts cold and costs tokens.
+
+- Small task: do it in the main session. Unknown location: `scout`.
+- Large backend + web feature: edit `contracts/` first, then `go-builder` and `web-builder` in parallel. Give each only the goal, exact files and acceptance test.
+- Gates: run only what changed, output to a log, `tail -40` on failure.
+- `reviewer` once before commit, only for auth, E2E crypto, migrations, realtime, `contracts/` or large diffs. Then `holoraa-gates`.

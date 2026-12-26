@@ -34,7 +34,7 @@ Versions are **candidates until verified and approved** at the milestone that ne
 | Web package manager | Open | **Pending M5.** Decided by an ADR after reviewing options |
 | Cache / pub-sub | Redis | **Deferred** until a feature needs it |
 | AI / moderation / analytics | FastAPI | **Deferred** until a real workload needs it |
-| Calls | LiveKit | **Deferred** (post-MVP) |
+| Calls | Browser WebRTC for 1:1; LiveKit for group calls | 1:1 **planned** (M16, M17). LiveKit **deferred** |
 | Local infrastructure | Docker Compose (Postgres only at foundation); native Go and Node also acceptable | Decided; project name, volumes, and host port set at M7 |
 
 Rules:
@@ -76,7 +76,7 @@ docs/           architecture, ADRs, runbooks
 
 ## Security and privacy (non-negotiable)
 
-- Authentication and authorization are not implemented until the owner approves the design. Placeholder token checks must never be presented as authentication.
+- Changes to the authentication or authorization design need owner approval. Placeholder token checks must never be presented as authentication.
 - Protected routes and sockets fail closed.
 - WebSocket origin is checked against an allowlist before upgrade. Never disable origin verification.
 - Every external input has a size limit and is validated at the boundary.
@@ -102,9 +102,8 @@ docs/           architecture, ADRs, runbooks
 ## Scope boundaries
 
 - The active milestone is stated in the task. Work outside it is out of scope.
-- Prerequisite before M0 implementation starts (not an M0 deliverable): milestone gates for M0 to M8 are written into `docs/` and approved by the owner.
-- **M0 is strictly limited to:** the Go module skeleton, the version entry point, its tests, a Makefile with `check`, `build`, and `clean` targets, and a freshly written `.gitignore`. No router, database, web app, contracts, or documentation changes belong to M0.
-- Out of scope until approved: Redis, FastAPI, realtime chat features, authentication, messaging, groups, communities, media, notifications, moderation, LiveKit calls, feeds, stories, recommendations, mobile apps.
+- Shipped work and the approved order of what comes next are in `docs/product/ROADMAP.md`. Calls, media, groups, notifications and nearby people are planned there; each starts only when its milestone does.
+- Out of scope until approved: Redis, FastAPI, communities, feeds, stories, recommendations, native mobile apps.
 
 ---
 
