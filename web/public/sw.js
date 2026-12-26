@@ -1,5 +1,5 @@
 // Push notifications and an offline page. Nothing with user data is ever cached.
-const CACHE = "holoraa-offline-v1";
+const CACHE = "holoraa-offline-v2";
 const ICON = "/icons/icon-192.png";
 const OFFLINE = "/offline.html";
 
