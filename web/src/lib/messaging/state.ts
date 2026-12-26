@@ -543,6 +543,7 @@ export function messagingReducer(
                   lastMessage: {
                     id: newestFromFetch.id,
                     senderId: newestFromFetch.senderId,
+              clientMessageId: newestFromFetch.clientMessageId,
                     content: newestFromFetch.content,
                     createdAt: newestFromFetch.createdAt,
                   },
@@ -583,6 +584,7 @@ export function messagingReducer(
             lastMessage: {
               id: action.optimisticMessage.id,
               senderId: action.optimisticMessage.senderId,
+              clientMessageId: action.optimisticMessage.clientMessageId,
               content: action.optimisticMessage.content,
               createdAt: action.optimisticMessage.createdAt,
             },
@@ -625,6 +627,7 @@ export function messagingReducer(
                   lastMessage: {
                     id: confirmed.id,
                     senderId: confirmed.senderId,
+              clientMessageId: confirmed.clientMessageId,
                     content: confirmed.content,
                     createdAt: confirmed.createdAt,
                   },
@@ -722,6 +725,7 @@ export function messagingReducer(
               lastMessage: {
                 id: p.messageId,
                 senderId: p.senderId,
+                clientMessageId: p.clientMessageId,
                 content: p.content,
                 createdAt: p.createdAt,
               },

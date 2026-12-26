@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 
 import { signOutAction } from "@/app/app/actions";
+import { wipeDevice } from "@/lib/e2e/client";
 import { Search } from "@/components/ui/Icons";
 import { SearchOverlay } from "@/components/workspace/SearchOverlay";
 import { UserProfileModal } from "@/components/workspace/UserProfileModal";
@@ -65,7 +66,16 @@ export function AppShell({
             <ConversationList onStartSearch={() => setIsSearchOpen(true)} />
           </>
         }
-        account={<ProfileMenu user={user} signOut={signOutAction} />}
+        account={
+          <ProfileMenu
+            user={user}
+            signOut={async () => {
+              // Signing out removes this browser's keys, here and on the server.
+              await wipeDevice(user.id, true);
+              await signOutAction();
+            }}
+          />
+        }
       >
         {children}
       </ShellFrame>

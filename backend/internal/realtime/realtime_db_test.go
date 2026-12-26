@@ -793,13 +793,13 @@ func TestReadAndDeliveryPrivacyAndWSSendIdempotency(t *testing.T) {
 	// 1. Alice sends via WS; duplicate clientMessageId returns identical ack without second message.created.
 	cid := messaging.NewUUID()
 	writeFrame(t, aConn, "message.send", map[string]string{
-		"conversationId": conv.ID, "clientMessageId": cid, "content": "Hello WS",
+		"conversationId": conv.ID, "clientMessageId": cid, "content": "e2e1.Hello-WS",
 	})
 	ack1 := nextFrameOfType(t, aCh, "message.ack", 2*time.Second)
 	msgID := ack1.Payload["messageId"].(string)
 
 	writeFrame(t, aConn, "message.send", map[string]string{
-		"conversationId": conv.ID, "clientMessageId": cid, "content": "Hello WS",
+		"conversationId": conv.ID, "clientMessageId": cid, "content": "e2e1.Hello-WS",
 	})
 	ack2 := nextFrameOfType(t, aCh, "message.ack", 2*time.Second)
 	if ack2.Payload["messageId"] != msgID || ack2.Payload["sequenceNum"] != ack1.Payload["sequenceNum"] {
@@ -1932,7 +1932,7 @@ func TestWebSocketMessageSendRateLimiting(t *testing.T) {
 		writeFrame(t, conn, "message.send", map[string]interface{}{
 			"conversationId":  conv.ID,
 			"clientMessageId": cid,
-			"content":         fmt.Sprintf("msg %d", i),
+			"content":         fmt.Sprintf("e2e1.msg-%d", i),
 		})
 		_ = nextFrameOfType(t, aFrames, "message.ack", 2*time.Second)
 	}
@@ -1942,7 +1942,7 @@ func TestWebSocketMessageSendRateLimiting(t *testing.T) {
 	writeFrame(t, conn, "message.send", map[string]interface{}{
 		"conversationId":  conv.ID,
 		"clientMessageId": exceededCID,
-		"content":         "exceeded msg",
+		"content":         "e2e1.exceeded",
 	})
 	errFrame := nextFrameOfType(t, aFrames, "error", 2*time.Second)
 	if errFrame.Payload["code"] != "RATE_LIMITED" {
@@ -2008,7 +2008,7 @@ func TestWebSocketMalformedEnvelopesAndUnknownEvents(t *testing.T) {
 	writeFrame(t, conn, "message.send", map[string]interface{}{
 		"conversationId":  messaging.NewUUID(),
 		"clientMessageId": messaging.NewUUID(),
-		"content":         "unauthorized",
+		"content":         "e2e1.unauthorized",
 	})
 	f4 := nextFrameOfType(t, aFrames, "error", 2*time.Second)
 	if f4.Payload["code"] != "FORBIDDEN" {

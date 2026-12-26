@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { PreviewText } from "@/components/app/MessageText";
 import { Avatar } from "@/components/ui/Avatar";
 import { SkeletonAvatar, SkeletonText } from "@/components/ui/Skeleton";
 import type { Conversation } from "@/lib/messaging/flows";
@@ -143,7 +144,17 @@ function ConversationRow({
             </time>
           </span>
           <span className="conv-row__bottom">
-            <span className="conv-row__preview">{preview}</span>
+            <span className="conv-row__preview">
+              {c.lastMessage ? (
+                <PreviewText
+                  conversationId={c.id}
+                  message={c.lastMessage}
+                  prefix={currentUserId !== null && c.lastMessage.senderId === currentUserId ? "You: " : ""}
+                />
+              ) : (
+                preview
+              )}
+            </span>
             {unread > 0 && (
               <span className="conv-row__badge">
                 {unread > 99 ? "99+" : unread}
@@ -157,11 +168,8 @@ function ConversationRow({
   );
 }
 
+/** Preview when there is no last message to decrypt. */
 function previewText(c: Conversation, currentUserId: string | null): string {
-  if (c.lastMessage) {
-    const own = currentUserId !== null && c.lastMessage.senderId === currentUserId;
-    return own ? `You: ${c.lastMessage.content}` : c.lastMessage.content;
-  }
   if (c.status === "pending") {
     return c.initiatedBy === currentUserId ? "Request sent" : "Wants to message you";
   }

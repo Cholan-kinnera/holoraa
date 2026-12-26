@@ -897,6 +897,108 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/devices:
+    put:
+      operationId: publishDevice
+      summary: Publish this device's encryption keys
+      description: |
+        Registers the calling browser's public keys, or refreshes them. A newer
+        signed encryption key (higher encKeyId) replaces the old one. A user keeps
+        at most 10 devices; the least recently seen is removed first.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishDeviceRequest"
+      responses:
+        "200":
+          description: The stored device.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [device]
+                properties:
+                  device:
+                    $ref: "#/components/schemas/Device"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/devices/{deviceId}:
+    delete:
+      operationId: deleteDevice
+      summary: Remove one of your own devices
+      description: Removes the device's public keys so nobody encrypts to it. Used on sign out.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: The device was removed.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/conversations/{id}/devices:
+    get:
+      operationId: listConversationDevices
+      summary: Public keys of both people in a conversation
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Every device of both members.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [devices]
+                properties:
+                  devices:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Device"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/realtime/ticket:
     post:
       operationId: issueRealtimeTicket
@@ -1210,7 +1312,10 @@ components:
         content:
           type: string
           minLength: 1
-          maxLength: 4000
+          maxLength: 32768
+          description: |
+            An end-to-end encrypted envelope ("e2e1." prefix, ADR 0011) that the
+            server cannot read. Messages sent before encryption hold plain text.
         sequenceNum:
           type: integer
           minimum: 1
@@ -1226,7 +1331,7 @@ components:
     MessageSnippet:
       type: object
       additionalProperties: false
-      required: [id, senderId, content, createdAt]
+      required: [id, senderId, clientMessageId, content, createdAt]
       properties:
         id:
           type: string
@@ -1234,11 +1339,55 @@ components:
         senderId:
           type: string
           format: uuid
+        clientMessageId:
+          type: string
+          format: uuid
         content:
           type: string
         createdAt:
           type: string
           format: date-time
+    Device:
+      type: object
+      additionalProperties: false
+      required: [id, userId, identityKey, encKey, encKeyId, encKeySig]
+      description: One browser's public keys (ADR 0011). Keys are base64url without padding.
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        identityKey:
+          type: string
+          description: Ed25519 public key, 32 bytes.
+        encKey:
+          type: string
+          description: X25519 public key, 32 bytes.
+        encKeyId:
+          type: integer
+          minimum: 1
+        encKeySig:
+          type: string
+          description: Ed25519 signature by identityKey over "holoraa/e2e/v1/enc-key" || u32be(encKeyId) || encKey.
+    PublishDeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [identityKey, encKey, encKeyId, encKeySig]
+      properties:
+        identityKey:
+          type: string
+          maxLength: 64
+        encKey:
+          type: string
+          maxLength: 64
+        encKeyId:
+          type: integer
+          minimum: 1
+        encKeySig:
+          type: string
+          maxLength: 128
     CreateDirectConversationRequest:
       type: object
       additionalProperties: false
@@ -1257,8 +1406,10 @@ components:
           format: uuid
         content:
           type: string
-          minLength: 1
-          maxLength: 4000
+          minLength: 6
+          maxLength: 32768
+          pattern: "^e2e1\\.[A-Za-z0-9_.-]+$"
+          description: An end-to-end encrypted envelope (ADR 0011). Plain text is refused.
     MarkReadRequest:
       type: object
       additionalProperties: false

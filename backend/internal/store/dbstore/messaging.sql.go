@@ -539,12 +539,13 @@ SELECT
     COALESCE(lm.id::text, '')::text AS last_message_id,
     COALESCE(lm.sender_id::text, '')::text AS last_message_sender_id,
     COALESCE(lm.content, '')::text AS last_message_content,
+    COALESCE(lm.client_message_id::text, '')::text AS last_message_client_id,
     lm.created_at AS last_message_created_at
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = $1::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, content, created_at
+    SELECT id, sender_id, client_message_id, content, created_at
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC
@@ -577,6 +578,7 @@ type GetConversationForUserRow struct {
 	LastMessageID        string             `json:"last_message_id"`
 	LastMessageSenderID  string             `json:"last_message_sender_id"`
 	LastMessageContent   string             `json:"last_message_content"`
+	LastMessageClientID  string             `json:"last_message_client_id"`
 	LastMessageCreatedAt pgtype.Timestamptz `json:"last_message_created_at"`
 }
 
@@ -602,6 +604,7 @@ func (q *Queries) GetConversationForUser(ctx context.Context, arg GetConversatio
 		&i.LastMessageID,
 		&i.LastMessageSenderID,
 		&i.LastMessageContent,
+		&i.LastMessageClientID,
 		&i.LastMessageCreatedAt,
 	)
 	return i, err
@@ -1148,12 +1151,13 @@ SELECT
     COALESCE(lm.id::text, '')::text AS last_message_id,
     COALESCE(lm.sender_id::text, '')::text AS last_message_sender_id,
     COALESCE(lm.content, '')::text AS last_message_content,
+    COALESCE(lm.client_message_id::text, '')::text AS last_message_client_id,
     lm.created_at AS last_message_created_at
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = $1::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, content, created_at
+    SELECT id, sender_id, client_message_id, content, created_at
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC
@@ -1181,6 +1185,7 @@ type ListConversationsForUserRow struct {
 	LastMessageID        string             `json:"last_message_id"`
 	LastMessageSenderID  string             `json:"last_message_sender_id"`
 	LastMessageContent   string             `json:"last_message_content"`
+	LastMessageClientID  string             `json:"last_message_client_id"`
 	LastMessageCreatedAt pgtype.Timestamptz `json:"last_message_created_at"`
 }
 
@@ -1212,6 +1217,7 @@ func (q *Queries) ListConversationsForUser(ctx context.Context, userID string) (
 			&i.LastMessageID,
 			&i.LastMessageSenderID,
 			&i.LastMessageContent,
+			&i.LastMessageClientID,
 			&i.LastMessageCreatedAt,
 		); err != nil {
 			return nil, err

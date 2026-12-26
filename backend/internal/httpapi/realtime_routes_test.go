@@ -273,7 +273,7 @@ func TestRealtimeRoutesDisconnectReconnectCatchup(t *testing.T) {
 	_, _, _ = bConn1.Read(ctx) // connection.ready
 
 	rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages",
-		fmt.Sprintf(`{"clientMessageId":"%s","content":"Msg 1 online"}`, messaging.NewUUID()), aliceHeaders, aliceCookie)
+		fmt.Sprintf(`{"clientMessageId":"%s","content":"e2e1.Msg-1-online"}`, messaging.NewUUID()), aliceHeaders, aliceCookie)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("send msg 1: %d", rec.Code)
 	}
@@ -293,12 +293,12 @@ func TestRealtimeRoutesDisconnectReconnectCatchup(t *testing.T) {
 
 	// Alice sends msg 2 & msg 3 while Bob is disconnected.
 	rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages",
-		fmt.Sprintf(`{"clientMessageId":"%s","content":"Msg 2 offline"}`, messaging.NewUUID()), aliceHeaders, aliceCookie)
+		fmt.Sprintf(`{"clientMessageId":"%s","content":"e2e1.Msg-2-offline"}`, messaging.NewUUID()), aliceHeaders, aliceCookie)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("send msg 2: %d", rec.Code)
 	}
 	rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages",
-		fmt.Sprintf(`{"clientMessageId":"%s","content":"Msg 3 offline"}`, messaging.NewUUID()), aliceHeaders, aliceCookie)
+		fmt.Sprintf(`{"clientMessageId":"%s","content":"e2e1.Msg-3-offline"}`, messaging.NewUUID()), aliceHeaders, aliceCookie)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("send msg 3: %d", rec.Code)
 	}
@@ -527,7 +527,7 @@ func TestRealtimeLogoutClosesOnlyLoggedOutSessionWith4401(t *testing.T) {
 
 	// Session 2 stays connected and continues receiving live messages from Bob.
 	rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages",
-		fmt.Sprintf(`{"clientMessageId":"%s","content":"Still alive on session 2"}`, messaging.NewUUID()), hBob, bobCookie)
+		fmt.Sprintf(`{"clientMessageId":"%s","content":"e2e1.Still-alive-on-session-2"}`, messaging.NewUUID()), hBob, bobCookie)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("bob send msg: %d %s", rec.Code, rec.Body.String())
 	}

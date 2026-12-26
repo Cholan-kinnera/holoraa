@@ -101,8 +101,8 @@ export function HoloraaApp() {
               Being built next
             </h2>
             <p className="lp-section__lede">
-              None of these are available yet. Each arrives when it is ready. Today, messages are encrypted in transit but
-              not end to end. <Link href="/privacy">How we handle your data</Link>.
+              None of these are available yet. Each arrives when it is ready. Direct messages are already end-to-end
+              encrypted. <Link href="/privacy">How we handle your data</Link>.
             </p>
           </div>
           <ul className="lp-planned">
