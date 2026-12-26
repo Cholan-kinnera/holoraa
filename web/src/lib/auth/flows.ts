@@ -1,5 +1,5 @@
 import type { ApiClient } from "@/lib/api/client";
-import type { components } from "@/lib/api/schema";
+import type { components, paths } from "@/lib/api/schema";
 
 import { parseSetCookie, type AppliedCookie } from "./cookies";
 
@@ -442,6 +442,56 @@ export async function getPublicProfile(
     }
     if (response.status === 401) {
       return { ok: false, message: MESSAGES.profile.expired, expired: true };
+    }
+    if (response.status === 404) {
+      return { ok: false, message: "No profile has this username." };
+    }
+    return { ok: false, message: GENERIC };
+  });
+}
+
+export type FollowPerson =
+  paths["/v1/me/people"]["get"]["responses"][200]["content"]["application/json"]["people"][number];
+
+export async function listFollowPeople(
+  client: ApiClient,
+  cookieHeader: string | null,
+): Promise<FlowResult<{ people: FollowPerson[] }>> {
+  return attempt(async (): Promise<FlowResult<{ people: FollowPerson[] }>> => {
+    const { data, response } = await client.GET("/v1/me/people", {
+      headers: cookieHeader ? { cookie: cookieHeader } : {},
+    });
+    if (response.status === 200 && data) {
+      return { ok: true, people: data.people };
+    }
+    if (response.status === 401) {
+      return { ok: false, message: MESSAGES.profile.expired, expired: true };
+    }
+    return { ok: false, message: GENERIC };
+  });
+}
+
+export async function removeFollower(
+  client: ApiClient,
+  input: { origin: string; cookieHeader: string | null; username: string },
+): Promise<FlowResult> {
+  return attempt(async (): Promise<FlowResult> => {
+    const session = await loadSession(client, input.cookieHeader);
+    if (session.state !== "signed-in") {
+      return { ok: false, message: MESSAGES.profile.expired, expired: true };
+    }
+    const { response } = await client.DELETE("/v1/me/followers/{username}", {
+      headers: requestHeaders(input.origin, input.cookieHeader, session.csrfToken),
+      params: { path: { username: input.username } },
+    });
+    if (response.status === 204) {
+      return { ok: true };
+    }
+    if (response.status === 401) {
+      return { ok: false, message: MESSAGES.profile.expired, expired: true };
+    }
+    if (response.status === 403) {
+      return { ok: false, message: REFUSED };
     }
     if (response.status === 404) {
       return { ok: false, message: "No profile has this username." };

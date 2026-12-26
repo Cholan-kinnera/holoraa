@@ -35,6 +35,8 @@ func (d Deps) registerProfileRoutes(v1 chi.Router) {
 	v1.With(d.requireSession).Get("/users/{username}", d.getPublicProfile)
 	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Post("/users/{username}/follow", d.followUser)
 	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Delete("/users/{username}/follow", d.unfollowUser)
+	v1.With(d.requireSession).Get("/me/people", d.listFollowPeople)
+	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Delete("/me/followers/{username}", d.removeFollower)
 }
 
 type meResponse struct {
@@ -411,6 +413,40 @@ func (d Deps) unfollowUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d Deps) listFollowPeople(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	people, err := d.Profiles.FollowPeople(r.Context(), sess.UserID)
+	if err != nil {
+		d.profileProblem(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"people": people})
+}
+
+func (d Deps) removeFollower(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	if d.FollowLimiter != nil {
+		if allowed, retryAfter := d.FollowLimiter.Allow(sess.ID); !allowed {
+			setRetryAfter(w, int64(math.Ceil(retryAfter.Seconds())))
+			d.writeProblem(w, r, http.StatusTooManyRequests, "Too many follow requests. Try again later.")
+			return
+		}
+	}
+	if err := d.Profiles.RemoveFollower(r.Context(), sess.UserID, chi.URLParam(r, "username")); err != nil {
+		d.profileProblem(w, r, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

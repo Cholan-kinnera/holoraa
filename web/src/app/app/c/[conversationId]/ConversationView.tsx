@@ -244,6 +244,7 @@ export function ConversationView({
               {typing[conversationId] ? "typing…" : presenceLabel(presence[peer.id]) ?? `@${peer.username}`}
             </span>
           </span>
+          <span className="sr-only">, view profile</span>
         </button>
         <div className="thread__aside">
           {conversation.status !== "accepted" && (
