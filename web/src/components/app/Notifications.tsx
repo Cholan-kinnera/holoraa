@@ -11,7 +11,7 @@ import { formatRelativeTime } from "@/lib/time";
 import { useOpenProfile } from "./OpenProfile";
 
 const TEXT: Record<Notification["kind"], string> = {
-  follow: "started following you",
+  follow: "is now in your orbit",
   request: "sent you a message request",
   accepted: "accepted your message request",
 };
@@ -53,7 +53,7 @@ export function Notifications() {
       ) : items === null ? (
         <p className="muted">Loading…</p>
       ) : items.length === 0 ? (
-        <p className="muted">Nothing yet. New followers and requests show up here.</p>
+        <p className="muted">Nothing yet. People new to your orbit and requests show up here.</p>
       ) : (
         <ul className="page__list">
           {items.map((n) => {

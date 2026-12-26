@@ -91,8 +91,10 @@ export function AppShell({
                 <kbd className="shell__search-kbd">⌘K</kbd>
               </button>
             </div>
-            <PeopleRow />
-            <ConversationList onStartSearch={openSearch} />
+            <div className="list-scroll">
+              <PeopleRow />
+              <ConversationList onStartSearch={openSearch} />
+            </div>
           </>
         }
       >

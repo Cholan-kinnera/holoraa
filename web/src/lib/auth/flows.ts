@@ -518,7 +518,7 @@ export async function followUser(
       return { ok: true };
     }
     if (response.status === 400) {
-      return { ok: false, message: "You cannot follow yourself." };
+      return { ok: false, message: "You cannot add yourself to your orbit." };
     }
     if (response.status === 401) {
       return { ok: false, message: MESSAGES.profile.expired, expired: true };
@@ -530,7 +530,7 @@ export async function followUser(
       return { ok: false, message: "No profile has this username." };
     }
     if (response.status === 429) {
-      return { ok: false, message: "Too many follow requests. Wait a minute and try again." };
+      return { ok: false, message: "Too many orbit changes. Wait a minute and try again." };
     }
     return { ok: false, message: GENERIC };
   });
@@ -563,7 +563,7 @@ export async function unfollowUser(
       return { ok: false, message: "No profile has this username." };
     }
     if (response.status === 429) {
-      return { ok: false, message: "Too many follow requests. Wait a minute and try again." };
+      return { ok: false, message: "Too many orbit changes. Wait a minute and try again." };
     }
     return { ok: false, message: GENERIC };
   });

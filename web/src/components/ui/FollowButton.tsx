@@ -33,7 +33,7 @@ export function FollowButton({
       aria-pressed={isFollowing}
       className={`btn-follow ${sizeClass} ${stateClass} ${className}`}
     >
-      <span>{isFollowing ? 'Following' : 'Follow'}</span>
+      <span>{isFollowing ? 'You orbit' : 'Add to orbit'}</span>
     </button>
   );
 }

@@ -62,7 +62,7 @@ export function AppNav({ account }: { account?: ReactNode }) {
       <nav className="app-nav" aria-label="Main">
         {/* Inside the app the symbol alone carries the brand. */}
         <Link href="/app" className="app-nav__brand" aria-label="Holoraa home">
-          <BrandMark size={32} />
+          <BrandMark size={26} />
         </Link>
         {ITEMS.map((item) => {
           const current =

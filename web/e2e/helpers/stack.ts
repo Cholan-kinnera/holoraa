@@ -208,8 +208,14 @@ export class LocalTestStack {
   /** Shifts recent OTP send timestamps back 2h so local/E2E runs avoid 60s email & 20/h loopback rate limits. */
   clearOtpRateLimits(): void {
     const dbUrl = this.envVars.HOLORAA_DATABASE_URL!;
-    const sql =
-      "UPDATE auth_events SET created_at = created_at - interval '2 hours' WHERE kind = 'otp_sent' AND created_at > now() - interval '2 hours';";
+    this.sql(
+      "UPDATE auth_events SET created_at = created_at - interval '2 hours' WHERE kind = 'otp_sent' AND created_at > now() - interval '2 hours';",
+    );
+  }
+
+  /** Runs SQL on the test database, to seed what would be too slow to make through the app. */
+  sql(sql: string): void {
+    const dbUrl = this.envVars.HOLORAA_DATABASE_URL!;
 
     // Direct psql connects to any target URL (CI PostgreSQL service containers or local PG).
     try {
