@@ -3,6 +3,7 @@
 import { Fragment, useMemo, useState } from "react";
 
 import { MessageNote, MessageText, ReplyQuote } from "@/components/app/MessageText";
+import { peek } from "@/lib/e2e/client";
 import { isEnvelope } from "@/lib/e2e/envelope";
 import { targetKey } from "@/lib/messaging/reply";
 import type { MessageDeliveryStatus, UiMessage } from "@/lib/messaging/state";
@@ -74,6 +75,7 @@ export function MessageList({
   onDelete,
   onReply,
   onReact,
+  onKeep,
   reactions,
   plain = false,
 }: {
@@ -87,6 +89,7 @@ export function MessageList({
   /** Sets my reaction, or removes it when emoji is null. */
   onReact?: (message: UiMessage, emoji: string | null) => void;
   reactions?: ReactionsByMessage;
+  onKeep?: (message: UiMessage) => void;
   /** Show `content` as is, without decryption (the landing page demo). */
   plain?: boolean;
 }) {
@@ -94,6 +97,8 @@ export function MessageList({
   // The message whose menu is open.
   const [menu, setMenu] = useState<string | null>(null);
 
+  // Temporary and unreadable messages can't be kept.
+  const keepable = (m: UiMessage) => !m.temporary && (peek(m)?.kind ?? "unavailable") !== "unavailable";
   const usable = (m: UiMessage) => !m.isOptimistic && m.sequenceNum > 0;
   const gestures = useMessageGestures({
     onReply,
@@ -181,6 +186,7 @@ export function MessageList({
                     onClose={() => setMenu(null)}
                     onReply={onReply && (() => onReply(m))}
                     onReact={onReact && ((emoji) => onReact(m, emoji))}
+                    onKeep={onKeep && keepable(m) ? () => onKeep(m) : undefined}
                     onDelete={item.mine && onDelete ? () => onDelete(m.id) : undefined}
                   />
                 )}

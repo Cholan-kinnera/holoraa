@@ -10,11 +10,14 @@ export function MessageMenu({
   onClose,
   onReply,
   onReact,
+  onKeep,
   onDelete,
 }: {
   onClose: () => void;
   onReply?: () => void;
   onReact?: (emoji: string) => void;
+  /** Keeps it in Our Holorie. */
+  onKeep?: () => void;
   /** Deletes for everyone; asked for twice. */
   onDelete?: () => Promise<{ ok: boolean; error?: string }>;
 }) {
@@ -72,6 +75,11 @@ export function MessageMenu({
           >
             Copy
           </button>
+          {onKeep && (
+            <button type="button" onClick={act(onKeep)}>
+              Keep in Our Holorie
+            </button>
+          )}
           {onDelete && (
             <button type="button" className="popover__danger" onClick={() => setConfirming(true)}>
               Delete for everyone

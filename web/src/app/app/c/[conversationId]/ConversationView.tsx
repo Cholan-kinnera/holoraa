@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ChatPreferenceItems } from "@/components/app/ChatPreferenceItems";
 import { MessageText } from "@/components/app/MessageText";
-import { setTempChatAction } from "@/app/app/messages/actions";
+import { keepMessageAction, setTempChatAction } from "@/app/app/messages/actions";
 import { useNotes } from "@/components/app/Notes";
 import { playSound } from "@/lib/sounds";
 import { useOpenProfile } from "@/components/app/OpenProfile";
@@ -85,7 +85,14 @@ export function ConversationView({
   const router = useRouter();
   const { notes, answering, answer } = useNotes();
   const [tempBusy, setTempBusy] = useState(false);
-  const [reactError, setReactError] = useState<{ chat: string; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ chat: string; text: string } | null>(null);
+  // The chat where a message was just kept.
+  const [kept, setKept] = useState<string | null>(null);
+  useEffect(() => {
+    if (!kept) return;
+    const timer = window.setTimeout(() => setKept(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [kept]);
   const [replyTo, setReplyTo] = useState<{ chat: string; message: UiMessage } | null>(null);
   // A deleted message can no longer be answered.
   const replying =
@@ -205,12 +212,12 @@ export function ConversationView({
   const toggleTemp = () => {
     if (tempBusy) return;
     setTempBusy(true);
-    setReactError(null);
+    setNotice(null);
     void setTempChatAction(conversationId, !conversation.tempOn)
       .catch(() => ({ ok: false as const, message: "Couldn’t change temp chat." }))
       .then((res) => {
         setTempBusy(false);
-        if (!res.ok) setReactError({ chat: conversationId, text: res.message });
+        if (!res.ok) setNotice({ chat: conversationId, text: res.message });
       });
   };
   const pull = usePullUp(conversation.status === "accepted", toggleTemp);
@@ -291,6 +298,9 @@ export function ConversationView({
                       {conversation.tempOn ? "Turn temp chat off" : "Turn temp chat on"}
                     </button>
                   )}
+                  {conversation.status === "accepted" && (
+                    <Link href={`/app/c/${conversationId}/holorie`}>Our Holorie</Link>
+                  )}
                   <ChatPreferenceItems conversation={conversation} onDone={() => setMenuFor(null)} />
                 </Popover>
               )}
@@ -365,11 +375,21 @@ export function ConversationView({
                 reactions={reactions[conversationId]}
                 {...(conversation.status === "accepted"
                   ? {
+                      onKeep: (message: UiMessage) => {
+                        setNotice(null);
+                        setKept(null);
+                        void keepMessageAction(conversationId, message.id)
+                          .catch(() => ({ ok: false as const, message: "Couldn’t keep this message." }))
+                          .then((res) => {
+                            if (res.ok) setKept(conversationId);
+                            else setNotice({ chat: conversationId, text: res.message });
+                          });
+                      },
                       onReply: (message: UiMessage) => setReplyTo({ chat: conversationId, message }),
                       onReact: (message: UiMessage, emoji: string | null) => {
-                        setReactError(null);
+                        setNotice(null);
                         void react(conversationId, peer.id, message, emoji).then((res) => {
-                          if (!res.ok) setReactError({ chat: conversationId, text: res.message });
+                          if (!res.ok) setNotice({ chat: conversationId, text: res.message });
                         });
                       },
                     }
@@ -394,9 +414,12 @@ export function ConversationView({
           </span>
         </div>
       )}
-      {reactError?.chat === conversationId && (
+      <p className={kept === conversationId ? "composer__note kept-note" : "sr-only"} role="status">
+        {kept === conversationId ? "Kept" : ""}
+      </p>
+      {notice?.chat === conversationId && (
         <p className="composer__note composer__note--error" role="alert">
-          {reactError.text}
+          {notice.text}
         </p>
       )}
       {!atBottom && (

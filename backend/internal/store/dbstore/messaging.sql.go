@@ -1213,6 +1213,22 @@ func (q *Queries) IsSessionActiveForUser(ctx context.Context, arg IsSessionActiv
 	return column_1, err
 }
 
+const keepMessage = `-- name: KeepMessage :exec
+INSERT INTO kept_messages (message_id, conversation_id)
+VALUES ($1::uuid, $2::uuid)
+ON CONFLICT (message_id) DO NOTHING
+`
+
+type KeepMessageParams struct {
+	MessageID      string `json:"message_id"`
+	ConversationID string `json:"conversation_id"`
+}
+
+func (q *Queries) KeepMessage(ctx context.Context, arg KeepMessageParams) error {
+	_, err := q.db.Exec(ctx, keepMessage, arg.MessageID, arg.ConversationID)
+	return err
+}
+
 const listActiveConversationIDsForUser = `-- name: ListActiveConversationIDsForUser :many
 SELECT c.id
 FROM conversations c
@@ -1431,6 +1447,47 @@ func (q *Queries) ListConversationsForUser(ctx context.Context, userID string) (
 			&i.LastMessageSequenceNum,
 			&i.LastMessageDeliveredAt,
 			&i.LastMessageReadAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listKeptMessages = `-- name: ListKeptMessages :many
+SELECT m.id, m.conversation_id, m.sender_id, m.client_message_id, m.content, m.sequence_num, m.created_at, m.delivered_at, m.read_at, m.deleted_at, m.temporary
+FROM kept_messages k
+JOIN messages m ON m.id = k.message_id
+WHERE k.conversation_id = $1::uuid AND m.deleted_at IS NULL
+ORDER BY m.sequence_num DESC
+LIMIT 500
+`
+
+func (q *Queries) ListKeptMessages(ctx context.Context, conversationID string) ([]Message, error) {
+	rows, err := q.db.Query(ctx, listKeptMessages, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Message{}
+	for rows.Next() {
+		var i Message
+		if err := rows.Scan(
+			&i.ID,
+			&i.ConversationID,
+			&i.SenderID,
+			&i.ClientMessageID,
+			&i.Content,
+			&i.SequenceNum,
+			&i.CreatedAt,
+			&i.DeliveredAt,
+			&i.ReadAt,
+			&i.DeletedAt,
+			&i.Temporary,
 		); err != nil {
 			return nil, err
 		}
@@ -2060,6 +2117,21 @@ UPDATE users SET last_seen_at = now() WHERE id = $1::uuid
 
 func (q *Queries) TouchLastSeen(ctx context.Context, userID string) error {
 	_, err := q.db.Exec(ctx, touchLastSeen, userID)
+	return err
+}
+
+const unkeepMessage = `-- name: UnkeepMessage :exec
+DELETE FROM kept_messages
+WHERE message_id = $1::uuid AND conversation_id = $2::uuid
+`
+
+type UnkeepMessageParams struct {
+	MessageID      string `json:"message_id"`
+	ConversationID string `json:"conversation_id"`
+}
+
+func (q *Queries) UnkeepMessage(ctx context.Context, arg UnkeepMessageParams) error {
+	_, err := q.db.Exec(ctx, unkeepMessage, arg.MessageID, arg.ConversationID)
 	return err
 }
 

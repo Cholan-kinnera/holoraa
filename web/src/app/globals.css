@@ -6544,7 +6544,8 @@ html:has(.thread) body {
   box-shadow: var(--shadow-2);
 }
 
-.popover button {
+.popover button,
+.popover a {
   min-height: 2.5rem;
   padding: 0 var(--space-3);
   border: 0;
@@ -6557,8 +6558,16 @@ html:has(.thread) body {
   cursor: pointer;
 }
 
+.popover a {
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+}
+
 .popover button:hover,
-.popover button:focus-visible {
+.popover button:focus-visible,
+.popover a:hover,
+.popover a:focus-visible {
   background: var(--bg-oled-hover);
 }
 
@@ -6857,4 +6866,51 @@ html:has(.thread) body {
   to {
     translate: 0 -0.375rem;
   }
+}
+
+/* Our Holorie: messages two people keep. */
+.kept-note {
+  padding: 0 var(--space-5);
+  text-align: center;
+}
+
+.kept-page {
+  overflow-wrap: anywhere;
+}
+
+.kept-page h1,
+.kept-page h2 {
+  margin: 0;
+}
+
+.kept-page h2 {
+  font-size: 0.8125rem;
+  color: var(--paper-muted);
+}
+
+.kept {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.kept p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.kept__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  font-size: 0.875rem;
+}
+
+/* The name belongs to the title above it. */
+.kept-page .page__title + .muted {
+  margin-top: calc(-1 * var(--space-4));
 }

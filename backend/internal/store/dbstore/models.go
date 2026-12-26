@@ -95,6 +95,11 @@ type Follow struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type KeptMessage struct {
+	MessageID      string `json:"message_id"`
+	ConversationID string `json:"conversation_id"`
+}
+
 type Message struct {
 	ID              string             `json:"id"`
 	ConversationID  string             `json:"conversation_id"`

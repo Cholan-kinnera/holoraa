@@ -9,7 +9,9 @@ import {
   getConversation,
   getMessages,
   getMySettings,
+  getKept,
   getOrCreateDirectConversation,
+  setKept,
   issueRealtimeTicket,
   listConversations,
   markConversationDelivered,
@@ -615,5 +617,24 @@ describe("getMySettings & updateMySettings flows", () => {
       readReceiptsEnabled: false,
     });
     expect(res).toEqual({ ok: true, settings: { readReceiptsEnabled: false } });
+  });
+});
+
+describe("Our Holorie", () => {
+  const input = { origin: "http://web", cookieHeader: "s=1", csrfToken: "t", conversationId: "c", messageId: "m" };
+  const path = "/v1/conversations/c/messages/m/keep";
+
+  it("keeps with PUT, removes with DELETE, and fails closed on 404", async () => {
+    const calls: Recorded[] = [];
+    const client = fakeClient({ [`PUT ${path}`]: { status: 204 }, [`DELETE ${path}`]: { status: 404 } }, calls);
+    expect(await setKept(client, { ...input, kept: true })).toEqual({ ok: true });
+    expect((await setKept(client, { ...input, kept: false })).ok).toBe(false);
+    expect(calls.map((c) => c.method)).toEqual(["PUT", "DELETE"]);
+    expect(calls[0]!.headers["X-CSRF-Token"]).toBe("t");
+  });
+
+  it("reports an ended session when listing", async () => {
+    const client = fakeClient({ "GET /v1/conversations/c/kept": { status: 401 } });
+    expect(await getKept(client, { cookieHeader: null, conversationId: "c" })).toMatchObject({ expired: true });
   });
 });
