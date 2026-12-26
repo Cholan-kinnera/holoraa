@@ -42,6 +42,7 @@ type contractPathItem struct {
 	Get    *contractOperation `yaml:"get"`
 	Post   *contractOperation `yaml:"post"`
 	Patch  *contractOperation `yaml:"patch"`
+	Put    *contractOperation `yaml:"put"`
 	Delete *contractOperation `yaml:"delete"`
 }
 
@@ -306,6 +307,8 @@ func exchange(t *testing.T, doc contractDoc, method, template, path string, h ht
 		op = item.Post
 	case http.MethodPatch:
 		op = item.Patch
+	case http.MethodPut:
+		op = item.Put
 	case http.MethodDelete:
 		op = item.Delete
 	default:

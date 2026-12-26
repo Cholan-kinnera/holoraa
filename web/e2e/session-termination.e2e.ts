@@ -58,7 +58,7 @@ test.describe("P0.3 Slice B: Session-bound WebSocket termination", () => {
     // 1. Alice signs in on Session 1 (ctxA1) and Session 2 (ctxA2); Bob signs in on ctxB.
     await signInAndOnboard(stack, pageA1, userA);
     stack.clearOtpRateLimits();
-    await signInExisting(stack, pageA2, userA.email);
+    await signInExisting(pageA2, userA.email);
     await signInAndOnboard(stack, pageB, userB);
 
     const conversationId = await createAcceptedConversation(stack, ctxA1, ctxB, userA.username, userB.username);

@@ -64,4 +64,12 @@ func TestRuntimeRoleCanDoWhatTheCodeDoes(t *testing.T) {
 		SELECT 'x', user_id, id FROM sessions WHERE false
 		ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, session_id = EXCLUDED.session_id, created_at = now()`)
 	exec("DELETE FROM push_subscriptions p USING sessions s WHERE s.id = p.session_id AND false")
+	exec(`INSERT INTO passwords (user_id, hash) SELECT id, 'x' FROM users WHERE false
+		ON CONFLICT (user_id) DO UPDATE SET hash = EXCLUDED.hash, updated_at = now()`)
+	exec("SELECT 1 FROM passwords WHERE false FOR SHARE")
+	exec("UPDATE sessions SET via_code = false WHERE false")
+	exec(`INSERT INTO sessions (user_id, token_hash, idle_expires_at, absolute_expires_at, via_code)
+		SELECT id, ''::bytea, now(), now(), true FROM users WHERE false`)
+	exec(`INSERT INTO auth_events (kind, ip_hash) VALUES ('password_failed', decode(repeat('00', 32), 'hex'))`)
+	exec("DELETE FROM auth_events WHERE kind = 'password_failed'")
 }

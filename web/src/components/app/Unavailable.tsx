@@ -6,7 +6,7 @@ import { BrandMark } from "@/components/ui/Brand";
 export function Unavailable() {
   return (
     <main className="auth">
-      <div className="auth__card glass" role="status">
+      <div className="auth__card auth__card--center" role="status">
         <BrandMark size={36} />
         <p className="eyebrow">Holoraa</p>
         <h1 className="auth__title">Holoraa cannot be reached right now</h1>

@@ -42,3 +42,20 @@ export function validateBio(raw: string): string | null {
   }
   return null;
 }
+
+export const PASSWORD_HINT = "10 to 128 characters, not your username or email.";
+
+export function validateIdentifier(raw: string): string | null {
+  const identifier = raw.trim();
+  return identifier.length < 3 || identifier.length > 254 ? "Enter your username or email." : null;
+}
+
+/** A new password. Passwords are never trimmed; forbidden holds the username and email. */
+export function validatePassword(password: string, ...forbidden: string[]): string | null {
+  const length = [...password].length;
+  const lower = password.toLowerCase();
+  if (length < 10 || length > 128 || forbidden.some((value) => value.toLowerCase() === lower)) {
+    return `Use a password of ${PASSWORD_HINT}`;
+  }
+  return null;
+}

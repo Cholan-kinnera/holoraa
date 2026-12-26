@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useEffect, useId, useState } from "react";
 
 import {
+  passwordSignInAction,
   sendCodeAction,
   verifyCodeAction,
   resendCodeAction,
@@ -10,17 +12,76 @@ import {
   type SendCodeState,
   type VerifyCodeState,
 } from "./actions";
+import { PasswordField } from "@/components/ui/PasswordField";
 
+const INITIAL_PASSWORD = { identifier: "", error: null };
 const INITIAL_SEND: SendCodeState = { challenge: null, error: null };
 const INITIAL_VERIFY: VerifyCodeState = { error: null };
 const INITIAL_RESEND: ResendCodeState = { challengeId: null, error: null, success: false };
 
+export type SignInMode = "password" | "signup" | "reset";
+
 /**
- * Two-step authentication: email address entry followed by six-digit OTP verification.
- * Follows DEC-M2-02 F1 design tokens, accessible field validation, 60s cooldown timer,
- * and seamless resend capabilities without losing the active challenge.
+ * Password sign-in by default. Creating an account and resetting a password go
+ * through an emailed six-digit code, with a 60s resend cooldown.
  */
-export function SignInForm({ expired }: { expired: boolean }) {
+export function SignInForm({ expired, mode = "password" }: { expired: boolean; mode?: SignInMode }) {
+  return mode === "password" ? <PasswordStep expired={expired} /> : <CodeFlow mode={mode} />;
+}
+
+function PasswordStep({ expired }: { expired: boolean }) {
+  const [state, action, pending] = useActionState(passwordSignInAction, INITIAL_PASSWORD);
+  const id = useId();
+  return (
+    <>
+      <form action={action} className="form">
+        {expired ? (
+          <p className="notice" role="status">
+            Your session has ended. Sign in again.
+          </p>
+        ) : null}
+        <label className="field">
+          <span className="field__label">Username or email</span>
+          <input
+            className="input"
+            name="identifier"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            minLength={3}
+            maxLength={254}
+            defaultValue={state.identifier}
+            disabled={pending}
+          />
+        </label>
+        <PasswordField label="Password" name="password" disabled={pending} />
+        {state.error !== null ? (
+          <p id={`${id}-error`} className="alert" role="alert">
+            {state.error}
+          </p>
+        ) : null}
+        <button className="btn btn--primary btn--full" type="submit" disabled={pending}>
+          {pending ? (
+            <span className="btn__content">
+              <span className="spinner" aria-hidden="true" />
+              <span>Signing in…</span>
+            </span>
+          ) : (
+            <span>Sign in</span>
+          )}
+        </button>
+      </form>
+      <nav className="auth__links" aria-label="Account">
+        <Link href="/sign-in?code=signup">Create account</Link>
+        <Link href="/sign-in?code=reset">Forgot password?</Link>
+      </nav>
+      <p className="auth__note">Had an account before passwords? Use “Forgot password?” to set one.</p>
+    </>
+  );
+}
+
+function CodeFlow({ mode }: { mode: "signup" | "reset" }) {
   const [sent, sendAction, sending] = useActionState(sendCodeAction, INITIAL_SEND);
   const [dismissedId, setDismissedId] = useState<string | null>(null);
 
@@ -37,13 +98,17 @@ export function SignInForm({ expired }: { expired: boolean }) {
   }
 
   return (
-    <EmailStep
-      action={sendAction}
-      pending={sending}
-      error={sent.error}
-      defaultEmail={challenge?.email ?? ""}
-      expired={expired}
-    />
+    <>
+      <p className="auth__note">
+        {mode === "signup"
+          ? "We email you a six-digit code to check the address is yours."
+          : "We email you a six-digit code, then you choose a new password."}
+      </p>
+      <EmailStep action={sendAction} pending={sending} error={sent.error} defaultEmail={challenge?.email ?? ""} />
+      <nav className="auth__links" aria-label="Account">
+        <Link href="/sign-in">Back to sign in</Link>
+      </nav>
+    </>
   );
 }
 
@@ -52,22 +117,15 @@ function EmailStep({
   pending,
   error,
   defaultEmail,
-  expired,
 }: {
   action: (payload: FormData) => void;
   pending: boolean;
   error: string | null;
   defaultEmail: string;
-  expired: boolean;
 }) {
   const id = useId();
   return (
     <form action={action} className="form">
-      {expired ? (
-        <p className="notice" role="status">
-          Your session has ended. Sign in again.
-        </p>
-      ) : null}
       <label className="field">
         <span className="field__label">Email address</span>
         <input
@@ -182,10 +240,10 @@ function CodeStep({
           {verifying ? (
             <span className="btn__content">
               <span className="spinner" aria-hidden="true" />
-              <span>Signing in…</span>
+              <span>Checking…</span>
             </span>
           ) : (
-            <span>Sign in</span>
+            <span>Continue</span>
           )}
         </button>
       </form>

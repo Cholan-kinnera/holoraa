@@ -10,6 +10,7 @@ import {
   saveProfile,
   searchUsers,
   sendCode,
+  setPassword,
   signOut,
   unfollowUser,
   verifyCode,
@@ -68,6 +69,7 @@ function fakeClient(replies: Record<string, Reply | Error>, calls: Recorded[] = 
   return {
     GET: (path: string, init?: object) => handle("GET", path, init),
     POST: (path: string, init?: object) => handle("POST", path, init),
+    PUT: (path: string, init?: object) => handle("PUT", path, init),
     PATCH: (path: string, init?: object) => handle("PATCH", path, init),
     DELETE: (path: string, init?: object) => handle("DELETE", path, init),
   } as unknown as ApiClient;
@@ -91,11 +93,13 @@ describe("loadSession", () => {
   });
 
   it("returns the user and CSRF token for a valid session", async () => {
-    const client = fakeClient({ "GET /v1/auth/session": { status: 200, body: { user, csrfToken: "csrf-1" } } });
+    const client = fakeClient({ "GET /v1/auth/session": { status: 200, body: { user, csrfToken: "csrf-1", hasPassword: true, canSetPassword: false } } });
     expect(await loadSession(client, "holoraa_session=tok")).toEqual({
       state: "signed-in",
       user,
       csrfToken: "csrf-1",
+      hasPassword: true,
+      canSetPassword: false,
     });
   });
 
@@ -321,5 +325,22 @@ describe("followUser and unfollowUser", () => {
     });
     const res = await unfollowUser(client, { origin: "http://127.0.0.1:3000", cookieHeader: "holoraa_session=t", username: "bob" });
     expect(res).toEqual({ ok: true });
+  });
+});
+
+describe("setPassword", () => {
+  const session = { status: 200, body: { user, csrfToken: "csrf-1", hasPassword: true, canSetPassword: false } };
+  const input = { origin: "http://127.0.0.1:3000", cookieHeader: "holoraa_session=tok", password: "a new password" };
+
+  it("sends the CSRF token and succeeds on 204", async () => {
+    const calls: Recorded[] = [];
+    const client = fakeClient({ "GET /v1/auth/session": session, "PUT /v1/me/password": { status: 204 } }, calls);
+    expect(await setPassword(client, input)).toEqual({ ok: true });
+    expect(calls[1]?.headers["X-CSRF-Token"]).toBe("csrf-1");
+  });
+
+  it("offers a new code sign-in on 403", async () => {
+    const client = fakeClient({ "GET /v1/auth/session": session, "PUT /v1/me/password": { status: 403 } });
+    expect(await setPassword(client, input)).toEqual({ ok: false, message: MESSAGES.setPassword[403], reauth: true });
   });
 });

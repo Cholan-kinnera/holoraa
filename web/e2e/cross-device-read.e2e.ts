@@ -61,7 +61,7 @@ test.describe("P0.3 Slice E: Cross-device read synchronization", () => {
     // 1. Alice signs in on two devices (two sessions); Bob on his own.
     await signInAndOnboard(stack, laptop, alice);
     stack.clearOtpRateLimits();
-    await signInExisting(stack, phone, alice.email);
+    await signInExisting(phone, alice.email);
     await signInAndOnboard(stack, bobPage, bob);
 
     const conversationId = await createAcceptedConversation(stack, ctxLaptop, ctxBob, alice.username, bob.username);

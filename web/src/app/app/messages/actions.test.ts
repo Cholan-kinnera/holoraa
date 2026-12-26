@@ -224,6 +224,8 @@ describe("Messaging Server Actions", () => {
       });
       vi.spyOn(authServer, "getSession").mockResolvedValue({
         state: "signed-in",
+        hasPassword: true,
+        canSetPassword: false,
         csrfToken: "csrf-val",
         user: { id: "u1", email: "a@b.com", username: "alice", displayName: null, bio: null, avatarUrl: null, profileComplete: true },
       });
@@ -253,6 +255,8 @@ describe("Messaging Server Actions", () => {
       vi.spyOn(authServer, "currentCookieHeader").mockResolvedValue("sess=123");
       vi.spyOn(authServer, "getSession").mockResolvedValue({
         state: "signed-in",
+        hasPassword: true,
+        canSetPassword: false,
         csrfToken: "csrf-val",
         user: { id: "u1", email: "a@b.com", username: "alice", displayName: null, bio: null, avatarUrl: null, profileComplete: true },
       });

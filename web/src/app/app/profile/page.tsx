@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { AvatarPicker } from "@/components/app/AvatarPicker";
@@ -46,9 +47,14 @@ export default async function ProfilePage({
       )}
       <div id="edit" className="profile__edit">
         <AvatarPicker user={session.user} />
-        <ProfileForm user={session.user} isSetup={needsSetup} />
+        <ProfileForm user={session.user} isSetup={needsSetup} needsPassword={needsSetup && !session.hasPassword} />
       </div>
       {needsSetup ? null : <ChatSettings userId={session.user.id} />}
+      {needsSetup ? null : (
+        <Link href="/app/password" className="btn btn--ghost">
+          Change password
+        </Link>
+      )}
       <InstallApp />
       <SignOutButton userId={session.user.id} />
       {!needsSetup && session.user.username ? <DeleteAccount username={session.user.username} userId={session.user.id} /> : null}

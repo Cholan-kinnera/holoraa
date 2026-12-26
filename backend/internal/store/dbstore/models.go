@@ -138,6 +138,12 @@ type OutboxEvent struct {
 	PublishedAt    pgtype.Timestamptz `json:"published_at"`
 }
 
+type Password struct {
+	UserID    string             `json:"user_id"`
+	Hash      string             `json:"hash"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type PushSubscription struct {
 	Endpoint  string             `json:"endpoint"`
 	UserID    string             `json:"user_id"`
@@ -154,6 +160,7 @@ type Session struct {
 	IdleExpiresAt     pgtype.Timestamptz `json:"idle_expires_at"`
 	AbsoluteExpiresAt pgtype.Timestamptz `json:"absolute_expires_at"`
 	RevokedAt         pgtype.Timestamptz `json:"revoked_at"`
+	ViaCode           bool               `json:"via_code"`
 }
 
 type User struct {

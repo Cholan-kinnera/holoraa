@@ -1,13 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useId } from "react";
 
 import { updateProfileAction, type ProfileState } from "@/app/app/actions";
+import { PasswordField } from "@/components/ui/PasswordField";
 import type { User } from "@/lib/auth/flows";
 
 const INITIAL: ProfileState = { status: "idle", message: null };
 
-export function ProfileForm({ user, isSetup = false }: { user: User; isSetup?: boolean }) {
+export function ProfileForm({
+  user,
+  isSetup = false,
+  needsPassword = false,
+}: {
+  user: User;
+  isSetup?: boolean;
+  needsPassword?: boolean;
+}) {
   const [state, action, saving] = useActionState(updateProfileAction, INITIAL);
   const id = useId();
   const messageId = `${id}-message`;
@@ -48,6 +58,10 @@ export function ProfileForm({ user, isSetup = false }: { user: User; isSetup?: b
         <span className="field__hint">Up to 160 characters. Leave empty to clear it.</span>
       </label>
 
+      {needsPassword ? (
+        // The username field above is what password managers save this against.
+        <PasswordField label="Password" name="password" isNew email={user.email} />
+      ) : null}
 
       {state.message !== null ? (
         <p
@@ -58,6 +72,8 @@ export function ProfileForm({ user, isSetup = false }: { user: User; isSetup?: b
           {state.message}
         </p>
       ) : null}
+
+      {state.reauth ? <Link href="/sign-in?code=reset">Sign in with a code again</Link> : null}
 
       <div className="form__actions">
         <button className="btn btn--primary" type="submit" disabled={saving}>

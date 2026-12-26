@@ -87,6 +87,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/password/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with a username or email and a password
+         * @description Starts a session and sets the session cookie, revoking any session the
+         *     request carries. An unknown account, an account without a password and a
+         *     wrong password are the same 401. Requires an allowed Origin header.
+         */
+        post: operations["signInWithPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or change the caller's password
+         * @description Needs the current password, or a session started with an email code in the
+         *     last 15 minutes (first password and reset). Signs out every other session.
+         */
+        put: operations["setPassword"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/session": {
         parameters: {
             query?: never;
@@ -826,6 +869,16 @@ export interface components {
             /** @description Six digits. */
             code: string;
         };
+        PasswordSignInRequest: {
+            /** @description A username or an email address. */
+            identifier: string;
+            password: string;
+        };
+        SetPasswordRequest: {
+            /** @description Must differ from the username and email. */
+            password: string;
+            currentPassword?: string;
+        };
         /** @description The signed-in user's own profile. */
         User: {
             /** Format: uuid */
@@ -843,6 +896,9 @@ export interface components {
             user: components["schemas"]["User"];
         };
         CurrentSessionResponse: {
+            hasPassword: boolean;
+            /** @description A password can be set now without the current one. */
+            canSetPassword: boolean;
             user: components["schemas"]["User"];
             csrfToken: string;
         };
@@ -1192,6 +1248,80 @@ export interface operations {
             403: components["responses"]["Problem"];
             415: components["responses"]["Problem"];
             /** @description Too many failed attempts from this client. Retry-After gives the wait in seconds. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    signInWithPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordSignInRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in. The session cookie is set. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            415: components["responses"]["Problem"];
+            /** @description Too many wrong passwords. Retry-After gives the wait in seconds. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            415: components["responses"]["Problem"];
+            /** @description Too many wrong passwords. Retry-After gives the wait in seconds. */
             429: {
                 headers: {
                     [name: string]: unknown;

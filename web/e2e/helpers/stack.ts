@@ -282,20 +282,14 @@ export class LocalTestStack {
   }
 }
 
-export async function signInExisting(
-  stack: LocalTestStack,
-  page: Page,
-  email: string,
-): Promise<void> {
-  const startedAt = Date.now();
-  await page.goto("/sign-in");
-  await page.locator('input[name="email"]').fill(email);
-  await page.getByRole("button", { name: "Send code" }).click();
+export const E2E_PASSWORD = "correct horse battery";
 
-  await page.locator('input[name="code"]').waitFor({ state: "visible" });
-  const otp = await stack.readLatestOtpFor(email, startedAt);
-  await page.locator('input[name="code"]').fill(otp);
-  await page.getByRole("button", { name: "Sign in" }).click();
+/** Signs in an account made by signInAndOnboard, as on a second device. */
+export async function signInExisting(page: Page, email: string): Promise<void> {
+  await page.goto("/sign-in");
+  await page.locator('input[name="identifier"]').fill(email);
+  await page.locator('input[name="password"]').fill(E2E_PASSWORD);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
   await page.waitForURL(/\/app$/);
 }
@@ -307,17 +301,19 @@ export async function signInAndOnboard(
 ): Promise<void> {
   const startedAt = Date.now();
   await page.goto("/sign-in");
+  await page.getByRole("link", { name: "Create account" }).click();
   await page.locator('input[name="email"]').fill(user.email);
   await page.getByRole("button", { name: "Send code" }).click();
 
   await page.locator('input[name="code"]').waitFor({ state: "visible" });
   const otp = await stack.readLatestOtpFor(user.email, startedAt);
   await page.locator('input[name="code"]').fill(otp);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
 
   await page.waitForURL(/\/app\/profile\?setup=1/);
   await page.locator('input[name="username"]').fill(user.username);
   await page.locator('input[name="displayName"]').fill(user.displayName);
+  await page.locator('input[name="password"]').fill(E2E_PASSWORD);
   await page.getByRole("button", { name: "Complete profile" }).click();
 
   await page.waitForURL(/\/app$/);
