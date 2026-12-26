@@ -765,7 +765,7 @@ export interface paths {
         post?: never;
         /**
          * Take a message off the shared page
-         * @description Either person may. Idempotent. The message itself stays.
+         * @description Either person may, except one the other has blocked. Idempotent. The message itself stays.
          */
         delete: operations["unkeepMessage"];
         options?: never;

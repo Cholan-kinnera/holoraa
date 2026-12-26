@@ -50,10 +50,23 @@ func (s *Service) Keep(ctx context.Context, callerID, convID, messageID string) 
 	return nil
 }
 
-// Unkeep takes a message off the shared page; either person may.
+// Unkeep takes a message off the shared page; either person may, except one the
+// other has blocked: they no longer change what the blocker sees.
 func (s *Service) Unkeep(ctx context.Context, callerID, convID, messageID string) error {
-	if _, err := s.memberConversation(ctx, callerID, convID); err != nil {
+	conv, err := s.memberConversation(ctx, callerID, convID)
+	if err != nil {
 		return err
+	}
+	peerID := conv.UserAID
+	if peerID == callerID {
+		peerID = conv.UserBID
+	}
+	block, err := s.queries.GetBlockRelationship(ctx, dbstore.GetBlockRelationshipParams{CallerID: callerID, PeerID: peerID})
+	if err != nil {
+		return fmt.Errorf("check block: %w", err)
+	}
+	if block.PeerBlockedCaller {
+		return ErrNotFound
 	}
 	if !IsValidUUID(messageID) {
 		return &ValidationError{Field: "messageId", Reason: "must be a valid UUID"}

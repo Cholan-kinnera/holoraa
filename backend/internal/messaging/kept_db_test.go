@@ -78,10 +78,20 @@ func TestKeptMessages(t *testing.T) {
 		t.Fatalf("keep temporary: %v", err)
 	}
 	last := send()
+	if err := svc.Keep(ctx, alice, conv.ID, last.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := svc.BlockUser(ctx, bob, "alice_kept"); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.Keep(ctx, alice, conv.ID, last.ID); !errors.Is(err, messaging.ErrNotFound) {
 		t.Fatalf("keep while blocked: %v", err)
+	}
+	// Alice is the blocked one: she cannot take things off Bob's page, he can.
+	if err := svc.Unkeep(ctx, alice, conv.ID, last.ID); !errors.Is(err, messaging.ErrNotFound) {
+		t.Fatalf("unkeep while blocked: %v", err)
+	}
+	if err := svc.Unkeep(ctx, bob, conv.ID, last.ID); err != nil {
+		t.Fatal(err)
 	}
 }
