@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 
 import { HoloraaApp } from "@/components/HoloraaApp";
 import { MotionRoot } from "@/components/ui/MotionRoot";
@@ -11,6 +11,9 @@ export const metadata: Metadata = {
 // Dynamic so every request gets its own CSP nonce. A prerendered page would have
 // inline scripts without a nonce, and the strict script-src would block them.
 export const dynamic = "force-dynamic";
+
+// The landing page is always dark, whatever theme the app uses.
+export const viewport: Viewport = { themeColor: "#0b0d17" };
 
 export default function LandingPage() {
   return (

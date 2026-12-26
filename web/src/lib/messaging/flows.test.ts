@@ -17,6 +17,7 @@ import {
   markMessageDelivered,
   sendMessage,
   unblockUser,
+  getBlockedUsers,
   updateMySettings,
   MESSAGES,
   type Conversation,
@@ -470,6 +471,14 @@ describe("markConversationRead & markMessageDelivered flows", () => {
 });
 
 describe("blockUser & unblockUser flows", () => {
+  it("lists blocked users, and reports an ended session", async () => {
+    const users = [{ username: "charlie", displayName: "Charlie", avatarUrl: null }];
+    const ok = fakeClient({ "GET /v1/me/blocks": { status: 200, body: { users } } });
+    expect(await getBlockedUsers(ok, { cookieHeader: "sess=abc" })).toEqual({ ok: true, users });
+    const gone = fakeClient({ "GET /v1/me/blocks": { status: 401 } });
+    expect(await getBlockedUsers(gone, { cookieHeader: null })).toMatchObject({ ok: false, expired: true });
+  });
+
   it("blocks user on 204", async () => {
     const client = fakeClient({
       "POST /v1/users/charlie/block": { status: 204 },

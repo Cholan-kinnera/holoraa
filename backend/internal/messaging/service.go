@@ -1512,3 +1512,12 @@ func buildPage(rows []dbstore.Message, limit int) MessagesPage {
 	}
 	return MessagesPage{Messages: msgs, HasMore: more}
 }
+
+// ListBlocked returns the people userID has blocked, newest first.
+func (s *Service) ListBlocked(ctx context.Context, userID string) ([]dbstore.ListBlockedUsersRow, error) {
+	rows, err := s.queries.ListBlockedUsers(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list blocked: %w", err)
+	}
+	return rows, nil
+}

@@ -174,6 +174,12 @@ func TestMessagingRoutesConversationsAndMessages(t *testing.T) {
 		t.Fatalf("POST /v1/users/{username}/block: %d", rec.Code)
 	}
 
+	// The blocker sees who they blocked; the blocked person's list stays empty.
+	rec = f.do(http.MethodGet, "/v1/me/blocks", "", nil, aliceCookie)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"username":"bob_http"`) {
+		t.Fatalf("GET /v1/me/blocks: %d %s", rec.Code, rec.Body.String())
+	}
+
 	rec = f.do(http.MethodDelete, "/v1/users/bob_http/block", "", aliceHeaders, aliceCookie)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("DELETE /v1/users/{username}/block: %d", rec.Code)
@@ -195,6 +201,7 @@ func TestMessagingRoutesSecurityAndValidation(t *testing.T) {
 		{http.MethodGet, "/v1/conversations/00000000-0000-0000-0000-000000000001/messages"},
 		{http.MethodPost, "/v1/conversations/00000000-0000-0000-0000-000000000001/read"},
 		{http.MethodGet, "/v1/me/settings"},
+		{http.MethodGet, "/v1/me/blocks"},
 		{http.MethodPatch, "/v1/me/settings"},
 		{http.MethodPost, "/v1/users/someone/block"},
 		{http.MethodDelete, "/v1/users/someone/block"},

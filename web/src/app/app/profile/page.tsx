@@ -1,9 +1,6 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { AvatarPicker } from "@/components/app/AvatarPicker";
-import { ChatSettings } from "@/components/app/ChatSettings";
-import { DeleteAccount } from "@/components/app/DeleteAccount";
 import { InstallApp } from "@/components/app/DeviceSettings";
 import { ProfileForm } from "@/components/app/ProfileForm";
 import { ProfileHeader } from "@/components/app/ProfileHeader";
@@ -45,19 +42,16 @@ export default async function ProfilePage({
       ) : (
         <ProfileHeader user={session.user} counts={me?.ok ? me.profile : null} />
       )}
-      <div id="edit" className="profile__edit">
-        <AvatarPicker user={session.user} />
-        <ProfileForm user={session.user} isSetup={needsSetup} needsPassword={needsSetup && !session.hasPassword} />
-      </div>
-      {needsSetup ? null : <ChatSettings userId={session.user.id} />}
-      {needsSetup ? null : (
-        <Link href="/app/password" className="btn btn--ghost">
-          Change password
-        </Link>
-      )}
-      <InstallApp />
-      <SignOutButton userId={session.user.id} />
-      {!needsSetup && session.user.username ? <DeleteAccount username={session.user.username} userId={session.user.id} /> : null}
+      {needsSetup ? (
+        <>
+          <div className="profile__edit">
+            <AvatarPicker user={session.user} />
+            <ProfileForm user={session.user} isSetup needsPassword={!session.hasPassword} />
+          </div>
+          <InstallApp />
+          <SignOutButton userId={session.user.id} />
+        </>
+      ) : null}
     </section>
   );
 }

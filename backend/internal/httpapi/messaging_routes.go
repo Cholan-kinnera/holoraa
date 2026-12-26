@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Cholan-kinnera/holoraa/backend/internal/messaging"
+	"github.com/Cholan-kinnera/holoraa/backend/internal/profile"
 )
 
 // registerMessagingRoutes adds the messaging endpoints under /v1.
@@ -43,6 +44,8 @@ func (d Deps) registerMessagingRoutes(v1 chi.Router) {
 	// Blocking.
 	v1.With(origin, session, csrf).Post("/users/{username}/block", d.blockUser)
 	v1.With(origin, session, csrf).Delete("/users/{username}/block", d.unblockUser)
+
+	v1.With(session).Get("/me/blocks", d.listBlocked)
 
 	// Settings.
 	v1.With(session).Get("/me/settings", d.getMySettings)
@@ -395,6 +398,29 @@ func (d Deps) unblockUser(w http.ResponseWriter, r *http.Request) {
 	}
 	d.syncPresenceWith(r.Context(), sess.UserID, chi.URLParam(r, "username"))
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d Deps) listBlocked(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	rows, err := d.Messaging.ListBlocked(r.Context(), sess.UserID)
+	if err != nil {
+		d.messagingProblem(w, r, err)
+		return
+	}
+	users := make([]profile.UserSummary, 0, len(rows))
+	for _, row := range rows {
+		if row.Username == nil {
+			continue
+		}
+		users = append(users, profile.UserSummary{
+			ID: row.ID, Username: *row.Username, DisplayName: row.DisplayName, Bio: row.Bio, AvatarURL: row.AvatarUrl,
+		})
+	}
+	writeJSON(w, r, http.StatusOK, searchUsersResponse{Users: users})
 }
 
 // syncPresenceWith refreshes what two people can see of each other after a

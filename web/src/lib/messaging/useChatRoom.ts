@@ -4,6 +4,13 @@ import { useEffect } from "react";
 
 import type { UseRealtimeSocketReturn } from "./useRealtimeSocket";
 
+// A reloaded page left its chat, but the closing page's "leave" is not reliably
+// sent. The new page says it instead, once. Only for reloads: opening a chat
+// fresh, say from a notification, must not delete what is waiting there.
+let reloaded =
+  typeof performance !== "undefined" &&
+  (performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload";
+
 /**
  * Tells the server which chat is on screen, so temp chat knows when someone
  * leaves. Hiding the app is reported separately as "away".
@@ -15,7 +22,13 @@ export function useChatRoom(
 ) {
   useEffect(() => {
     if (!conversationId) return;
-    const enter = () => void sendChat("chat.enter", conversationId);
+    const enter = () => {
+      if (reloaded && sendChat("chat.enter", conversationId)) {
+        reloaded = false;
+        sendChat("chat.leave", conversationId); // the server only takes a leave for the chat it has open
+      }
+      sendChat("chat.enter", conversationId);
+    };
     const leave = () => void sendChat("chat.leave", conversationId);
     enter();
     const unsubscribe = subscribe("connection.ready", enter);

@@ -1242,6 +1242,48 @@ func (q *Queries) ListActiveSessionIDs(ctx context.Context, sessionIds []string)
 	return items, nil
 }
 
+const listBlockedUsers = `-- name: ListBlockedUsers :many
+SELECT u.id, u.username, u.display_name, u.bio, u.avatar_url
+FROM blocks b JOIN users u ON u.id = b.blocked_id
+WHERE b.blocker_id = $1 AND u.username IS NOT NULL
+ORDER BY b.created_at DESC
+LIMIT 500
+`
+
+type ListBlockedUsersRow struct {
+	ID          string  `json:"id"`
+	Username    *string `json:"username"`
+	DisplayName *string `json:"display_name"`
+	Bio         *string `json:"bio"`
+	AvatarUrl   *string `json:"avatar_url"`
+}
+
+func (q *Queries) ListBlockedUsers(ctx context.Context, blockerID string) ([]ListBlockedUsersRow, error) {
+	rows, err := q.db.Query(ctx, listBlockedUsers, blockerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBlockedUsersRow{}
+	for rows.Next() {
+		var i ListBlockedUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.DisplayName,
+			&i.Bio,
+			&i.AvatarUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConversationsForUser = `-- name: ListConversationsForUser :many
 SELECT
     c.id,

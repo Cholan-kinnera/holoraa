@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
 import { Avatar } from "@/components/ui/Avatar";
@@ -36,12 +37,15 @@ export function ProfileHeader({ user, counts }: { user: User; counts: UserSummar
             </span>
           </p>
         )}
-        {user.bio && <p className="profile-head__bio">{user.bio}</p>}
       </div>
+      {user.bio && <p className="profile-head__bio">{user.bio}</p>}
       <div className="profile-head__actions">
-        <a href="#edit" className="btn btn--ghost btn--sm">
+        <Link href="/app/settings/account" className="btn btn--ghost btn--sm">
           Edit profile
-        </a>
+        </Link>
+        <Link href="/app/settings" className="btn btn--ghost btn--sm">
+          Settings
+        </Link>
         <button type="button" className="btn btn--ghost btn--sm" onClick={() => void share()}>
           {copied ? "Username copied" : "Share profile"}
         </button>

@@ -38,7 +38,7 @@ export default function PrivacyPage() {
           </li>
           <li>Your messages and conversations, so they can be delivered to the people you talk to.</li>
           <li>
-            When you were last connected, so the people you chat with can see it. You can turn that off in your profile,
+            When you were last connected, so the people you chat with can see it. You can turn that off in Settings,
             and then you can&apos;t see theirs either.
           </li>
           <li>
@@ -99,7 +99,7 @@ export default function PrivacyPage() {
             You can delete any message you sent, for both people. It is removed from our database, not hidden.
           </li>
           <li>
-            You can delete your account from your profile. That removes your profile, email address, sessions, and every
+            You can delete your account from Settings. That removes your profile, email address, sessions, and every
             conversation you are part of, for both people.
           </li>
           <li>Delivery records that can contain message text are removed within an hour of delivery.</li>
