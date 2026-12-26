@@ -181,12 +181,16 @@ Scope: make one-to-one messaging reliable across reconnects, devices, and sessio
 
 ## M10: Chat polish and profile pictures
 
-Approved by the owner in chat on 2026-12-26. It allows profile pictures only; other media stays out of scope.
+Approved by the owner in chat on 2026-12-26 and merged in PR #22. It allows profile pictures only; other media stays out of scope.
 
 - **Scope:** navy colour refresh; end-to-end encryption notice at the start of a chat; profile pictures as built-in characters or an uploaded photo ([ADR 0012](adr/0012-profile-pictures.md)).
 - **Prerequisites:** ADR 0011 (encryption) merged. PostgreSQL 17 via `make db-up`.
 - **Gates:** `make check-all` passes; migration 00009 runs up, down and up; uploads are checked for CSRF, size and type by database-backed tests; before and after screenshots of the chat.
 - **Out of scope:** typing indicators, replies, reactions, per-chat themes, disappearing messages, attachments.
+
+## M11 to M20
+
+The owner approved the order on 2026-12-26; it is in [ROADMAP.md](product/ROADMAP.md). Gates for each are written here, and approved, before its code starts. Every one needs `make check-all`, the two-browser tests, database tests for new routes (access, blocks, limits) and, for UI, desktop and phone screenshots.
 
 ## Out of scope for every gate
 

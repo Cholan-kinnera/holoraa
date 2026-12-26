@@ -4,11 +4,7 @@
 - **Owner:** Product Lead & Lead Architect
 - **Status:** Approved for Foundation & Phase 1/2 Architecture Alignment.
 - **Last Updated:** 2026-10-30
-- **Implementation Status:**
-  - **Implemented:** M0 Go foundation, M1/M2 health and configuration, M9 Slice 1 (email OTP sign-in, session rotation, profiles backend).
-  - **Documented & Planned:** Realtime WebSocket gateway (M6), Direct Messaging with quoted thoughts & attachments (Phase 1), Spaces & Channels (Phase 2), Personal Rooms (Phase 3).
-  - **Prototype-Only (Client):** Client-side Prefix Trie + Trigram search, 2-hop BFS graph traversal, mock conversation threads, and mock knock approval flows in `web/public/prototype.html`.
-  - **Deferred:** LiveKit WebRTC SFU (post-MVP), Redis pub/sub (until multi-instance fan-out is required), FastAPI AI/moderation service.
+- **Implementation Status:** see [ROADMAP.md](ROADMAP.md) for what is shipped and what is planned.
 
 ---
 
