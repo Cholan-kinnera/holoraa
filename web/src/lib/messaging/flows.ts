@@ -300,6 +300,8 @@ export async function sendMessage(
     conversationId: string;
     clientMessageId: string;
     content: string;
+    /** The sender's screen showed temp chat on. */
+    temporary?: boolean;
   },
 ): Promise<FlowResult<{ message: Message }>> {
   const conversationId = input.conversationId.trim();
@@ -310,7 +312,7 @@ export async function sendMessage(
     const { data, error, response } = await client.POST("/v1/conversations/{id}/messages", {
       headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
       params: { path: { id: conversationId } },
-      body: { clientMessageId, content },
+      body: { clientMessageId, content, ...(input.temporary ? { temporary: true } : {}) },
     });
 
     if (response.status === 201 && data) {

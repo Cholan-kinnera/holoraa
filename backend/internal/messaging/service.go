@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -595,7 +596,10 @@ func (s *Service) DeclineConversation(ctx context.Context, callerID, convID stri
 // ---------- Messaging ----------
 
 // SendMessage commits a new message with per-conversation monotonic sequence allocation.
-func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessageID, content string) (Message, error) {
+//
+// showedTemporary says the sender's screen showed temp chat on. The message is
+// then temporary even if the other person switched it off meanwhile.
+func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessageID, content string, showedTemporary ...bool) (Message, error) {
 	if !IsValidUUID(convID) {
 		return Message{}, &ValidationError{Field: "id", Reason: "must be a valid UUID"}
 	}
@@ -695,7 +699,7 @@ func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessa
 	msgID := NewUUID()
 	created, err := qtx.CreateMessage(ctx, dbstore.CreateMessageParams{
 		ID: msgID, ConversationID: convID, SenderID: callerID,
-		ClientMessageID: clientMessageID, Content: content, SequenceNum: nextSeq, Temporary: conv.TempOn,
+		ClientMessageID: clientMessageID, Content: content, SequenceNum: nextSeq, Temporary: conv.TempOn || slices.Contains(showedTemporary, true),
 	})
 	if err != nil {
 		return Message{}, fmt.Errorf("insert message: %w", err)

@@ -218,6 +218,7 @@ export async function sendMessageAction(
   conversationId: string,
   clientMessageId: string,
   content: string,
+  temporary?: boolean,
 ): Promise<FlowResult<{ message: Message }>> {
   const convUuidError = validateUuid(conversationId, "conversation ID");
   if (convUuidError) {
@@ -251,6 +252,7 @@ export async function sendMessageAction(
     conversationId,
     clientMessageId,
     content,
+    temporary: temporary === true,
   });
 }
 

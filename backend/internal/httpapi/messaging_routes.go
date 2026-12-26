@@ -157,6 +157,7 @@ func (d Deps) declineConversation(w http.ResponseWriter, r *http.Request) {
 type sendMessageReq struct {
 	ClientMessageID string `json:"clientMessageId"`
 	Content         string `json:"content"`
+	Temporary       bool   `json:"temporary"`
 }
 
 func (d Deps) sendMessage(w http.ResponseWriter, r *http.Request) {
@@ -185,7 +186,7 @@ func (d Deps) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	msg, err := d.Messaging.SendMessage(r.Context(), sess.UserID, chi.URLParam(r, "id"), body.ClientMessageID, body.Content)
+	msg, err := d.Messaging.SendMessage(r.Context(), sess.UserID, chi.URLParam(r, "id"), body.ClientMessageID, body.Content, body.Temporary)
 	if err != nil {
 		d.messagingProblem(w, r, err)
 		return

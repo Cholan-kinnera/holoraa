@@ -1,0 +1,63 @@
+package store_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/Cholan-kinnera/holoraa/backend/internal/testdb"
+)
+
+// The runtime role has column-level grants, so a new column can work for the
+// owner and fail in production. Everything happens in one rolled-back
+// transaction, so the role never outlives the test.
+func TestRuntimeRoleCanDoWhatTheCodeDoes(t *testing.T) {
+	pool := testdb.Pool(t)
+	ctx := context.Background()
+	files, err := filepath.Glob("../../db/migrations/*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("migrations: %v", err)
+	}
+	blocks := regexp.MustCompile(`(?s)-- \+goose StatementBegin\s*(DO \$\$.*?\$\$;)`)
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, sql); err != nil {
+			t.Fatalf("%v\n%s", err, sql)
+		}
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'holoraa_app')").Scan(&exists); err != nil {
+		t.Fatal(err)
+	}
+	if !exists {
+		exec("CREATE ROLE holoraa_app NOLOGIN")
+	}
+	exec("GRANT USAGE ON SCHEMA public TO holoraa_app")
+	for _, file := range files {
+		sql, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _, _ := strings.Cut(string(sql), "-- +goose Down")
+		for _, block := range blocks.FindAllStringSubmatch(body, -1) {
+			if regexp.MustCompile(`holoraa_app`).MatchString(block[1]) {
+				exec(block[1])
+			}
+		}
+	}
+	exec("SET LOCAL ROLE holoraa_app")
+	exec("UPDATE conversations SET temp_on = true WHERE false")
+	exec("UPDATE conversations SET status = 'accepted', accepted_at = now(), updated_at = now() WHERE false")
+	exec("UPDATE users SET last_seen_at = now() WHERE false")
+	exec("SELECT 1 FROM conversation_members WHERE false FOR UPDATE")
+	exec("DELETE FROM messages WHERE false")
+}

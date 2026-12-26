@@ -1754,6 +1754,9 @@ components:
       additionalProperties: false
       required: [clientMessageId, content]
       properties:
+        temporary:
+          type: boolean
+          description: The sender's screen showed temp chat on; keep the message temporary even if it was since switched off.
         clientMessageId:
           type: string
           format: uuid

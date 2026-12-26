@@ -950,6 +950,8 @@ export interface components {
             targetUsername: string;
         };
         SendMessageRequest: {
+            /** @description The sender's screen showed temp chat on; keep the message temporary even if it was since switched off. */
+            temporary?: boolean;
             /** Format: uuid */
             clientMessageId: string;
             /** @description An end-to-end encrypted envelope (ADR 0011). Plain text is refused. */

@@ -147,6 +147,18 @@ func TestTempChatDeletesOnLeave(t *testing.T) {
 	waitFor(1)
 	msgSvc.SetRealtimeHooks(nil, nil)
 
+	// Sent from a screen that showed temp chat on, just after it was switched off.
+	if err := msgSvc.SetTemporary(ctx, bob, conv.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	late, err := msgSvc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "private", true)
+	if err != nil || !late.Temporary {
+		t.Fatalf("message sent as temporary was stored for good: %v", err)
+	}
+	if err := msgSvc.SetTemporary(ctx, bob, conv.ID, true); err != nil {
+		t.Fatal(err)
+	}
+
 	// A restart clears what is left.
 	send()
 	if err := msgSvc.PurgeAllTemporary(ctx); err != nil {

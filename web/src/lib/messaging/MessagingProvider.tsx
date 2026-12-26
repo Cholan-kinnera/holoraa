@@ -718,6 +718,8 @@ export function MessagingProvider({
         createdAt: now,
         deliveryStatus: "sending",
         isOptimistic: true,
+        // What the screen showed when it was written; retries keep it.
+        temporary: !!stateRef.current.conversations.find((c) => c.id === conversationId)?.tempOn,
       };
 
       dispatch({
@@ -731,7 +733,7 @@ export function MessagingProvider({
         return { ok: false, clientMessageId, error: "Not encrypted, not sent." };
       }
       try {
-        const res = await sendMessageAction(conversationId, clientMessageId, envelope);
+        const res = await sendMessageAction(conversationId, clientMessageId, envelope, optimisticMsg.temporary);
         if (res.ok) {
           await rememberDecrypted(conversationId, res.message.id, clientMessageId, trimmed, res.message.temporary);
           dispatch({
@@ -788,7 +790,7 @@ export function MessagingProvider({
       const envelope = await encryptOrFail(conversationId, clientMessageId, target.content);
       if (envelope === null) return;
       try {
-        const res = await sendMessageAction(conversationId, clientMessageId, envelope);
+        const res = await sendMessageAction(conversationId, clientMessageId, envelope, target.temporary);
         if (res.ok) {
           await rememberDecrypted(conversationId, res.message.id, clientMessageId, target.content, res.message.temporary);
           dispatch({
