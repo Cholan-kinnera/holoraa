@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
@@ -25,6 +26,8 @@ func (d Deps) registerProfileRoutes(v1 chi.Router) {
 	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Delete("/me", d.deleteMe)
 	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Put("/me/avatar", d.putAvatar)
 	v1.With(d.requireSession).Get("/avatars/{id}", d.getAvatar)
+	v1.With(d.requireSession).Get("/notifications", d.listNotifications)
+	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Post("/notifications/seen", d.seenNotifications)
 	v1.With(d.requireSession).Get("/users", d.searchUsers)
 	v1.With(d.requireSession).Get("/users/{username}", d.getPublicProfile)
 	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Post("/users/{username}/follow", d.followUser)
@@ -169,16 +172,64 @@ func (d Deps) getAvatar(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+type notificationsResponse struct {
+	Notifications []profile.Notification `json:"notifications"`
+}
+
+func (d Deps) listNotifications(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	items, err := d.Profiles.Notifications(r.Context(), sess.UserID)
+	if err != nil {
+		d.profileProblem(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, notificationsResponse{Notifications: items})
+}
+
+func (d Deps) seenNotifications(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	var body struct {
+		Through time.Time `json:"through"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		d.writeDecodeProblem(w, r, err)
+		return
+	}
+	if body.Through.IsZero() {
+		d.writeProblem(w, r, http.StatusBadRequest, "through is required.")
+		return
+	}
+	if err := d.Profiles.MarkNotificationsSeen(r.Context(), sess.UserID, body.Through); err != nil {
+		d.profileProblem(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 type publicProfileBody struct {
 	ID          string  `json:"id"`
 	Username    string  `json:"username"`
 	DisplayName *string `json:"displayName"`
 	Bio         *string `json:"bio"`
 	AvatarURL   *string `json:"avatarUrl"`
+	IsFollowing bool    `json:"isFollowing"`
 }
 
 func (d Deps) getPublicProfile(w http.ResponseWriter, r *http.Request) {
-	p, err := d.Profiles.Public(r.Context(), chi.URLParam(r, "username"))
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	p, err := d.Profiles.PublicWithRelationship(r.Context(), sess.UserID, chi.URLParam(r, "username"))
 	if err != nil {
 		d.profileProblem(w, r, err)
 		return
@@ -189,6 +240,7 @@ func (d Deps) getPublicProfile(w http.ResponseWriter, r *http.Request) {
 		DisplayName: p.DisplayName,
 		Bio:         p.Bio,
 		AvatarURL:   p.AvatarURL,
+		IsFollowing: p.IsFollowing,
 	})
 }
 

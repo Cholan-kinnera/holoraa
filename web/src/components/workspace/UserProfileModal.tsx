@@ -66,6 +66,7 @@ function UserProfileModalContent({
         if (!isMounted) return;
         if (res.ok) {
           setProfile(res.profile);
+          setIsFollowing(res.profile.isFollowing);
         } else {
           setErrorMessage(res.message);
         }

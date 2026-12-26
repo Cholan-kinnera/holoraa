@@ -6,6 +6,8 @@ import { revalidatePath } from "next/cache";
 import {
   deleteAccount,
   followUser,
+  getNotifications,
+  markNotificationsSeen,
   getPublicProfile,
   saveProfile,
   searchUsers,
@@ -13,7 +15,7 @@ import {
   unfollowUser,
   uploadAvatar,
   type FlowResult,
-  type PublicProfile,
+  type Notification,
   type UserSummary,
 } from "@/lib/auth/flows";
 import { applyCookies, clearSessionCookies, currentCookieHeader, readOnlyContext, requestContext } from "@/lib/auth/server";
@@ -175,6 +177,29 @@ export async function chooseAvatarAction(avatarUrl: string | null): Promise<Flow
   return { ok: true };
 }
 
+export async function getNotificationsAction(): Promise<FlowResult<{ notifications: Notification[] }>> {
+  const context = await readOnlyContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  return getNotifications(context.client, await currentCookieHeader());
+}
+
+export async function markNotificationsSeenAction(through: string): Promise<FlowResult> {
+  if (through.length > 40 || Number.isNaN(Date.parse(through))) {
+    return { ok: false, message: "Something went wrong. Try again." };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  return markNotificationsSeen(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    through,
+  });
+}
+
 /** Authenticated user discovery search action. */
 export async function searchUsersAction(
   query: string,
@@ -194,7 +219,7 @@ export async function searchUsersAction(
 /** Fetches a public user profile by username. */
 export async function getPublicProfileAction(
   username: string,
-): Promise<FlowResult<{ profile: PublicProfile }>> {
+): Promise<FlowResult<{ profile: UserSummary }>> {
   const context = await readOnlyContext();
   if (!context.ok) {
     return { ok: false, message: context.message };

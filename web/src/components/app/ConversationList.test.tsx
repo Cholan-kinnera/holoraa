@@ -147,17 +147,15 @@ describe("ConversationList", () => {
     expect(active[0]?.classList.contains("conv-row--active")).toBe(true);
   });
 
-  it("lists incoming requests above chats and hides declined conversations", async () => {
+  it("leaves incoming requests and declined conversations out of the chat list", async () => {
     const request = conv(1, { status: "pending", initiatedBy: "22222221-2222-4222-8222-222222222222" });
     const outgoing = conv(2, { status: "pending" });
     const declined = conv(3, { status: "declined" });
     await render([request, outgoing, declined]);
 
-    const sections = Array.from(container.querySelectorAll("section"));
-    expect(sections[0]?.querySelector("h2")?.textContent).toContain("Requests");
-    expect(sections[0]?.textContent).toContain("Wants to message you");
-    expect(sections[1]?.querySelector("h2")?.textContent).toBe("Chats");
-    expect(sections[1]?.textContent).toContain("Request sent");
+    expect(rows()).toHaveLength(1);
+    expect(container.textContent).toContain("Request sent");
+    expect(container.textContent).not.toContain("Peer 1");
     expect(container.textContent).not.toContain("Peer 3");
   });
 

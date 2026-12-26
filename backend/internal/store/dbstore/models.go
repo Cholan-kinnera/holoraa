@@ -39,6 +39,7 @@ type Conversation struct {
 	LastMessageSequence int64              `json:"last_message_sequence"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	AcceptedAt          pgtype.Timestamptz `json:"accepted_at"`
 }
 
 type ConversationMember struct {
@@ -133,13 +134,14 @@ type Session struct {
 }
 
 type User struct {
-	ID          string             `json:"id"`
-	Username    *string            `json:"username"`
-	DisplayName *string            `json:"display_name"`
-	Bio         *string            `json:"bio"`
-	AvatarUrl   *string            `json:"avatar_url"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	ID                  string             `json:"id"`
+	Username            *string            `json:"username"`
+	DisplayName         *string            `json:"display_name"`
+	Bio                 *string            `json:"bio"`
+	AvatarUrl           *string            `json:"avatar_url"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	NotificationsSeenAt pgtype.Timestamptz `json:"notifications_seen_at"`
 }
 
 type UserSetting struct {

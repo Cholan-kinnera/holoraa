@@ -823,7 +823,7 @@ select:focus-visible {
   width: 100%;
   height: 12rem;
   overflow: hidden;
-  background: #000;
+  background: var(--ink-950);
 }
 
 .memory-photo-img {
@@ -2895,30 +2895,6 @@ html:has(.thread) body {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .shell__sidebar {
-    display: none;
-    position: fixed;
-    left: var(--space-3);
-    right: var(--space-3);
-    top: 5.5rem;
-    z-index: 45;
-    max-height: calc(100vh - 7rem);
-    overflow-y: auto;
-  }
-
-  .shell--nav-open .shell__sidebar {
-    display: grid;
-  }
-
-  .shell--nav-open .shell__scrim {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 44;
-    border: 0;
-    background: rgb(0 0 0 / 0.5);
-  }
-
   .shell__header {
     margin-left: var(--space-2);
     margin-right: var(--space-2);
@@ -2953,8 +2929,8 @@ html:has(.thread) body {
 /* HOLORAA OLED WORKSPACE & PITCH-BLACK STAGE UTILITIES                     */
 /* ========================================================================= */
 
-.bg-oled-black { background-color: #000000; }
-.bg-oled-sidebar { background-color: #060608; }
+.bg-oled-black { background-color: var(--ink-950); }
+.bg-oled-sidebar { background-color: var(--ink-950); }
 .bg-oled-surface { background-color: #0A0A0D; }
 .bg-oled-elevated { background-color: #121216; }
 .bg-oled-bubble { background-color: #16161B; }
@@ -3836,7 +3812,7 @@ html:has(.thread) body {
 
 .hero-preview-window {
   border-radius: 1.75rem;
-  background: #060608;
+  background: var(--ink-950);
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
   overflow: hidden;
@@ -3846,7 +3822,7 @@ html:has(.thread) body {
 .hero-window-header {
   height: 2.75rem;
   padding: 0 var(--space-4);
-  background: #000000;
+  background: var(--ink-950);
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   display: flex;
   align-items: center;
@@ -3878,7 +3854,7 @@ html:has(.thread) body {
   display: grid;
   grid-template-columns: 20rem 1fr;
   min-height: 27.5rem;
-  background: #000000;
+  background: var(--ink-950);
 }
 
 .hero-mini-drawer {
@@ -3886,7 +3862,7 @@ html:has(.thread) body {
   flex-direction: column;
   justify-content: space-between;
   border-right: 1px solid rgba(255, 255, 255, 0.07);
-  background: #060608;
+  background: var(--ink-950);
   padding: var(--space-4);
 }
 
@@ -3895,7 +3871,7 @@ html:has(.thread) body {
   flex-direction: column;
   justify-content: space-between;
   padding: var(--space-5);
-  background: #000000;
+  background: var(--ink-950);
 }
 
 .tab-pill-active {
@@ -4228,7 +4204,7 @@ html:has(.thread) body {
 .search-playground-card {
   padding: var(--space-7);
   border-radius: 2rem;
-  background: #060608;
+  background: var(--ink-950);
   border: 1px solid rgba(255, 255, 255, 0.07);
   overflow: hidden;
   box-sizing: border-box;
@@ -4320,7 +4296,7 @@ html:has(.thread) body {
 .search-result-card {
   padding: 0.875rem 1rem;
   border-radius: 1rem;
-  background: #000000;
+  background: var(--ink-950);
   border: 1px solid rgba(255, 255, 255, 0.07);
   display: flex;
   align-items: center;
@@ -4624,7 +4600,7 @@ html:has(.thread) body {
   --gutter: clamp(1.25rem, 5vw, 3rem);
   --wide: 76rem;
   min-height: 100vh;
-  background: #000;
+  background: var(--ink-950);
   color: var(--paper);
   font-family: var(--font-text);
   overflow-x: clip;
@@ -4713,7 +4689,7 @@ html:has(.thread) body {
   margin: 0;
   padding: var(--space-5) var(--gutter);
   border: 0;
-  background: #000;
+  background: var(--ink-950);
   color: var(--paper);
 }
 
@@ -4960,7 +4936,7 @@ html:has(.thread) body {
   padding: 0 var(--space-4);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-pill);
-  background: #000;
+  background: var(--ink-950);
   color: var(--paper);
   font: inherit;
   font-size: 0.9375rem;
@@ -5306,7 +5282,7 @@ html:has(.thread) body {
   width: 100%;
   padding: var(--space-2);
   border: 1px solid var(--line-strong);
-  background: #000;
+  background: var(--ink-950);
 }
 
 .mo-device--phone {
@@ -5696,3 +5672,160 @@ html:has(.thread) body {
 .e2e__panel { right: var(--space-3); }
 
 .menu__toggle > [aria-hidden] { display: flex; }
+
+/* M11: main navigation, requests and notifications. */
+.shell__body {
+  grid-template-columns: auto minmax(14rem, 18rem) minmax(0, 1fr);
+}
+
+.app-nav {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-lg);
+}
+
+.app-nav__item {
+  display: grid;
+  justify-items: center;
+  gap: 0.125rem;
+  min-width: 4.75rem;
+  padding: var(--space-2) 0.25rem;
+  border-radius: var(--radius-md);
+  color: var(--paper-muted);
+  font-size: 0.6875rem;
+}
+
+.app-nav__item:hover {
+  background: var(--bg-oled-hover);
+}
+
+.app-nav__item[aria-current="page"] {
+  background: var(--bg-oled-elevated);
+  color: var(--paper);
+}
+
+.app-nav__icon {
+  position: relative;
+  line-height: 0;
+}
+
+.app-nav__dot {
+  position: absolute;
+  top: -1px;
+  right: -3px;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--accent-pink);
+}
+
+.page {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  width: 100%;
+  max-width: 40rem;
+  margin: 0 auto;
+}
+
+.page__title {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.page__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.person {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+}
+
+.person--unread {
+  background: var(--bg-oled-elevated);
+}
+
+.person__who,
+.thread__peer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.person__name,
+.person__note {
+  display: block;
+}
+
+.person__name {
+  font-weight: 600;
+}
+
+.person__note {
+  color: var(--paper-muted);
+  font-size: 0.8125rem;
+}
+
+.person__actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+@media (max-width: 47.99rem) {
+  .shell__body {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    padding-bottom: 5.5rem;
+  }
+
+  .app-nav {
+    position: fixed;
+    z-index: 45;
+    left: var(--space-2);
+    right: var(--space-2);
+    bottom: var(--space-2);
+    flex-direction: row;
+    justify-content: space-around;
+  }
+
+  .shell__sidebar,
+  .shell--home .shell__main {
+    display: none;
+  }
+
+  .shell--home .shell__sidebar {
+    display: grid;
+  }
+
+  /* An open chat gets the whole screen; its back arrow returns to the list. */
+  .shell:has(.thread) .app-nav {
+    display: none;
+  }
+
+  .shell:has(.thread) .shell__body {
+    align-content: stretch;
+    padding-bottom: var(--space-3);
+  }
+}
+
+.person .btn {
+  text-decoration: none;
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { signOutAction } from "@/app/app/actions";
 import { wipeDevice } from "@/lib/e2e/client";
@@ -10,7 +10,9 @@ import { UserProfileModal } from "@/components/workspace/UserProfileModal";
 import type { User, UserSummary } from "@/lib/auth/flows";
 import type { Conversation } from "@/lib/messaging/flows";
 
+import { AppNav } from "./AppNav";
 import { ConversationList } from "./ConversationList";
+import { OpenProfileContext } from "./OpenProfile";
 import { ProfileMenu } from "./ProfileMenu";
 import { ShellFrame } from "./ShellFrame";
 import { MessagingProvider } from "@/lib/messaging/MessagingProvider";
@@ -32,6 +34,10 @@ export function AppShell({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<UserSummary | null>(null);
 
+  // A person opened by name alone, from a chat, a request or a notification.
+  const [profileName, setProfileName] = useState<string | null>(null);
+  const openProfile = useCallback((username: string) => setProfileName(username), []);
+
   // Global keyboard shortcut: Cmd+K / Ctrl+K opens search
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -46,7 +52,9 @@ export function AppShell({
 
   return (
     <MessagingProvider user={user} initialConversations={initialConversations}>
+      <OpenProfileContext.Provider value={openProfile}>
       <ShellFrame
+        nav={<AppNav />}
         sidebar={
           <>
             <div className="shell__search-container">
@@ -79,6 +87,7 @@ export function AppShell({
       >
         {children}
       </ShellFrame>
+      </OpenProfileContext.Provider>
 
       <SearchOverlay
         isOpen={isSearchOpen}
@@ -91,6 +100,14 @@ export function AppShell({
         isOpen={selectedUser !== null}
         onClose={() => setSelectedUser(null)}
         isCurrentUser={selectedUser?.username === user.username}
+      />
+
+      <UserProfileModal
+        user={null}
+        username={profileName}
+        isOpen={profileName !== null}
+        onClose={() => setProfileName(null)}
+        isCurrentUser={profileName === user.username}
       />
     </MessagingProvider>
   );
