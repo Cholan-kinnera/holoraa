@@ -8,9 +8,9 @@ import { decode, peek, subscribe, type Decoded, type MessageRef } from "./client
 export function useDecrypted(conversationId: string, m: MessageRef): Decoded | null {
   const snapshot = () => peek(m);
   const decoded = useSyncExternalStore(subscribe, snapshot, snapshot);
-  const { id, senderId, content, clientMessageId, isOptimistic } = m;
+  const { id, senderId, content, clientMessageId, isOptimistic, temporary } = m;
   useEffect(() => {
-    void decode(conversationId, { id, senderId, content, clientMessageId, isOptimistic });
-  }, [conversationId, id, senderId, content, clientMessageId, isOptimistic]);
+    void decode(conversationId, { id, senderId, content, clientMessageId, isOptimistic, temporary });
+  }, [conversationId, id, senderId, content, clientMessageId, isOptimistic, temporary]);
   return decoded;
 }

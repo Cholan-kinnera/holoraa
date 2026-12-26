@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { MessageText } from "@/components/app/MessageText";
+import { setTempChatAction } from "@/app/app/messages/actions";
 import { useNotes } from "@/components/app/Notes";
 import { playSound } from "@/lib/sounds";
 import { useOpenProfile } from "@/components/app/OpenProfile";
@@ -79,6 +80,7 @@ export function ConversationView({
 
   const router = useRouter();
   const { notes, answering, answer } = useNotes();
+  const [tempBusy, setTempBusy] = useState(false);
   const [reactError, setReactError] = useState<{ chat: string; text: string } | null>(null);
   const [replyTo, setReplyTo] = useState<{ chat: string; message: UiMessage } | null>(null);
   const replying = replyTo?.chat === conversationId ? replyTo.message : null;
@@ -227,6 +229,31 @@ export function ConversationView({
               {conversation.status === "pending" ? "Request" : "Declined"}
             </span>
           )}
+          {conversation.status === "accepted" && (
+            <button
+              type="button"
+              className={conversation.tempOn ? "temp-toggle temp-toggle--on" : "temp-toggle"}
+              aria-pressed={!!conversation.tempOn}
+              aria-label="Temp chat"
+              title={conversation.tempOn ? "Turn temp chat off" : "Turn temp chat on"}
+              disabled={tempBusy}
+              onClick={() => {
+                setTempBusy(true);
+                setReactError(null);
+                void setTempChatAction(conversationId, !conversation.tempOn)
+                  .catch(() => ({ ok: false as const, message: "Couldn’t change temp chat." }))
+                  .then((res) => {
+                    setTempBusy(false);
+                    if (!res.ok) setReactError({ chat: conversationId, text: res.message });
+                  });
+              }}
+            >
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+                <circle cx="8" cy="9" r="5.25" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                <path d="M8 6.5V9l1.8 1.2M6 1.5h4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+            </button>
+          )}
           <Encryption
             conversationId={conversationId}
             peerId={peer.id}
@@ -242,6 +269,13 @@ export function ConversationView({
           )}
         </div>
       </header>
+
+      {conversation.tempOn && (
+        <p className="temp-banner" role="status">
+          Temp chat is on. New messages are deleted for both of you when either of you leaves. Screenshots can’t be
+          prevented.
+        </p>
+      )}
 
       <div className="thread__viewport">
       <div className="thread__scroll" ref={scrollRef} onScroll={onScroll}>

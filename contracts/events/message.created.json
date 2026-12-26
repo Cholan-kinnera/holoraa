@@ -65,6 +65,10 @@
         "createdAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "temporary": {
+          "type": "boolean",
+          "description": "Deleted when either person leaves the chat."
         }
       }
     }

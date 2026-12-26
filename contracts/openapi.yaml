@@ -386,6 +386,42 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/conversations/{id}/temp:
+    put:
+      operationId: setTempChat
+      summary: Switch temp chat on or off
+      description: While on, new messages are deleted for both people when either leaves the chat. Accepted chats only.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "204":
+          description: Saved.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/conversations/{id}/reactions:
     get:
       operationId: listReactions
@@ -1574,6 +1610,8 @@ components:
       additionalProperties: false
       required: [id, type, status, initiatedBy, lastMessageSequence, peer, unreadCount, updatedAt, createdAt]
       properties:
+        tempOn:
+          type: boolean
         id:
           type: string
           format: uuid
@@ -1608,6 +1646,8 @@ components:
       additionalProperties: false
       required: [id, conversationId, senderId, clientMessageId, content, sequenceNum, createdAt]
       properties:
+        temporary:
+          type: boolean
         id:
           type: string
           format: uuid
@@ -1644,6 +1684,8 @@ components:
       additionalProperties: false
       required: [id, senderId, clientMessageId, content, createdAt]
       properties:
+        temporary:
+          type: boolean
         id:
           type: string
           format: uuid

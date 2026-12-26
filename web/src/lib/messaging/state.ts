@@ -22,6 +22,8 @@ export interface UiMessage {
   deliveryStatus: MessageDeliveryStatus;
   isOptimistic?: boolean;
   error?: string;
+  /** Deleted when either person leaves the chat. */
+  temporary?: boolean;
 }
 
 export interface PaginationState {
@@ -36,6 +38,8 @@ export interface PaginationState {
 
 export interface MessagingState {
   currentUserId: string | null;
+  /** Messages deleted this session, so a late response can't bring one back. */
+  deletedIds?: ReadonlySet<string>;
   conversations: Conversation[];
   conversationsLoading: boolean;
   conversationsError: string | null;
@@ -145,6 +149,7 @@ export function toUiMessage(
     content: msg.content,
     sequenceNum: msg.sequenceNum,
     createdAt: msg.createdAt,
+    temporary: msg.temporary,
     deliveryStatus,
     isOptimistic: false,
   };
@@ -317,6 +322,9 @@ export type MessagingAction =
       type: "REALTIME_MESSAGE_DELIVERED";
       payload: MessageDeliveredPayload;
     }
+  | { type: "TEMP_UPDATED"; conversationId: string; enabled: boolean }
+  /** After a reconnect: temporary messages may have been deleted unseen. */
+  | { type: "FORGET_TEMP_CHATS"; conversationIds: string[] }
   | {
       type: "MESSAGE_DELETED";
       payload: MessageDeletedPayload;
@@ -339,7 +347,33 @@ export type MessagingAction =
       error: string | null;
     };
 
-export function messagingReducer(
+export function messagingReducer(state: MessagingState, action: MessagingAction): MessagingState {
+  let next = reduce(state, action);
+  if (action.type === "MESSAGE_DELETED") {
+    const { conversationId, messageId } = action.payload;
+    next = { ...next, deletedIds: new Set(next.deletedIds).add(messageId) };
+    const pag = next.pagination[conversationId];
+    if (pag?.oldestCursor === messageId) {
+      // Older pages are asked for from a message that still exists.
+      const oldest = next.messages[conversationId]?.find((m) => !m.isOptimistic)?.id;
+      const updated = { ...pag };
+      if (oldest) updated.oldestCursor = oldest;
+      else delete updated.oldestCursor;
+      next = { ...next, pagination: { ...next.pagination, [conversationId]: updated } };
+    }
+  }
+  const gone = next.deletedIds;
+  if (!gone || next.messages === state.messages) return next;
+  let messages = next.messages;
+  for (const [id, list] of Object.entries(messages)) {
+    if (list !== state.messages[id] && list.some((m) => gone.has(m.id))) {
+      messages = { ...messages, [id]: list.filter((m) => !gone.has(m.id)) };
+    }
+  }
+  return messages === next.messages ? next : { ...next, messages };
+}
+
+function reduce(
   state: MessagingState,
   action: MessagingAction,
 ): MessagingState {
@@ -545,6 +579,7 @@ export function messagingReducer(
                     senderId: newestFromFetch.senderId,
               clientMessageId: newestFromFetch.clientMessageId,
                     content: newestFromFetch.content,
+                    temporary: newestFromFetch.temporary,
                     createdAt: newestFromFetch.createdAt,
                   },
                 }
@@ -586,6 +621,7 @@ export function messagingReducer(
               senderId: action.optimisticMessage.senderId,
               clientMessageId: action.optimisticMessage.clientMessageId,
               content: action.optimisticMessage.content,
+              temporary: action.optimisticMessage.temporary ?? false,
               createdAt: action.optimisticMessage.createdAt,
             },
           };
@@ -629,6 +665,7 @@ export function messagingReducer(
                     senderId: confirmed.senderId,
               clientMessageId: confirmed.clientMessageId,
                     content: confirmed.content,
+                    temporary: confirmed.temporary ?? false,
                     createdAt: confirmed.createdAt,
                   },
                 }
@@ -678,6 +715,7 @@ export function messagingReducer(
         senderId: p.senderId,
         clientMessageId: p.clientMessageId,
         content: p.content,
+      temporary: p.temporary,
         sequenceNum: p.sequenceNum,
         createdAt: p.createdAt,
         deliveryStatus: isSelf ? "sent" : "delivered",
@@ -727,6 +765,7 @@ export function messagingReducer(
                 senderId: p.senderId,
                 clientMessageId: p.clientMessageId,
                 content: p.content,
+                temporary: p.temporary,
                 createdAt: p.createdAt,
               },
             }
@@ -770,6 +809,25 @@ export function messagingReducer(
         peerAcks,
         messages: { ...state.messages, [conversationId]: updated },
       };
+    }
+
+    case "TEMP_UPDATED":
+      return {
+        ...state,
+        conversations: state.conversations.map((c) =>
+          c.id === action.conversationId ? { ...c, tempOn: action.enabled } : c,
+        ),
+      };
+
+    case "FORGET_TEMP_CHATS": {
+      // Keep what hasn't been sent; the rest is loaded again from the server.
+      const messages = { ...state.messages };
+      const pagination = { ...state.pagination };
+      for (const id of action.conversationIds) {
+        messages[id] = (messages[id] ?? []).filter((m) => m.isOptimistic);
+        delete pagination[id];
+      }
+      return { ...state, conversationsStale: true, messages, pagination };
     }
 
     case "MESSAGE_DELETED": {

@@ -239,6 +239,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/conversations/{id}/temp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Switch temp chat on or off
+         * @description While on, new messages are deleted for both people when either leaves the chat. Accepted chats only.
+         */
+        put: operations["setTempChat"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/conversations/{id}/reactions": {
         parameters: {
             query?: never;
@@ -852,6 +872,7 @@ export interface components {
             instance?: string;
         };
         Conversation: {
+            tempOn?: boolean;
             /** Format: uuid */
             id: string;
             /** @enum {string} */
@@ -871,6 +892,7 @@ export interface components {
             createdAt: string;
         };
         Message: {
+            temporary?: boolean;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -893,6 +915,7 @@ export interface components {
             readAt?: string | null;
         };
         MessageSnippet: {
+            temporary?: boolean;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -1372,6 +1395,37 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             415: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setTempChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

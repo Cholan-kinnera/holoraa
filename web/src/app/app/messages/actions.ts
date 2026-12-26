@@ -13,6 +13,7 @@ import {
   deleteMessage,
   getReactions,
   setReaction,
+  setTempChat,
   type ServerReaction,
   getConversation,
   getConversationDevices,
@@ -638,4 +639,26 @@ export async function putReactionAction(
 
 export async function deleteReactionAction(conversationId: string, messageId: string): Promise<FlowResult> {
   return writeReaction(conversationId, messageId, null);
+}
+
+export async function setTempChatAction(conversationId: string, enabled: boolean): Promise<FlowResult> {
+  const invalid = validateUuid(conversationId, "conversation ID");
+  if (invalid || typeof enabled !== "boolean") {
+    return { ok: false, message: invalid ?? "Temp chat is either on or off." };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  const session = await getSession();
+  if (session.state !== "signed-in") {
+    return { ok: false, message: "Your session has ended. Sign in again to continue.", expired: true };
+  }
+  return setTempChat(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    csrfToken: session.csrfToken,
+    conversationId,
+    enabled,
+  });
 }

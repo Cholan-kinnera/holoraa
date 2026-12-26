@@ -268,7 +268,7 @@ INSERT INTO conversations (
 VALUES (
     $1, 'direct', $2, LEAST($3::uuid, $4::uuid), GREATEST($3::uuid, $4::uuid), $5::uuid
 )
-RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
+RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
 `
 
 type CreateDirectConversationParams struct {
@@ -299,18 +299,19 @@ func (q *Queries) CreateDirectConversation(ctx context.Context, arg CreateDirect
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AcceptedAt,
+		&i.TempOn,
 	)
 	return i, err
 }
 
 const createMessage = `-- name: CreateMessage :one
 INSERT INTO messages (
-    id, conversation_id, sender_id, client_message_id, content, sequence_num
+    id, conversation_id, sender_id, client_message_id, content, sequence_num, temporary
 )
 VALUES (
-    $1, $2, $3, $4, $5, $6
+    $1, $2, $3, $4, $5, $6, $7
 )
-RETURNING id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at
+RETURNING id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
 `
 
 type CreateMessageParams struct {
@@ -320,6 +321,7 @@ type CreateMessageParams struct {
 	ClientMessageID string `json:"client_message_id"`
 	Content         string `json:"content"`
 	SequenceNum     int64  `json:"sequence_num"`
+	Temporary       bool   `json:"temporary"`
 }
 
 // Messages
@@ -331,6 +333,7 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 		arg.ClientMessageID,
 		arg.Content,
 		arg.SequenceNum,
+		arg.Temporary,
 	)
 	var i Message
 	err := row.Scan(
@@ -344,6 +347,7 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 		&i.DeliveredAt,
 		&i.ReadAt,
 		&i.DeletedAt,
+		&i.Temporary,
 	)
 	return i, err
 }
@@ -380,6 +384,29 @@ func (q *Queries) CreateWSTicket(ctx context.Context, arg CreateWSTicketParams) 
 	return result.RowsAffected(), nil
 }
 
+const deleteAllTemporaryMessages = `-- name: DeleteAllTemporaryMessages :execrows
+DELETE FROM messages WHERE temporary
+`
+
+func (q *Queries) DeleteAllTemporaryMessages(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAllTemporaryMessages)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteAllTemporaryOutboxEvents = `-- name: DeleteAllTemporaryOutboxEvents :exec
+DELETE FROM outbox_events o
+USING messages m
+WHERE m.temporary AND o.payload -> 'payload' ->> 'messageId' = m.id::text
+`
+
+func (q *Queries) DeleteAllTemporaryOutboxEvents(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteAllTemporaryOutboxEvents)
+	return err
+}
+
 const deleteBlock = `-- name: DeleteBlock :execrows
 DELETE FROM blocks
 WHERE blocker_id = $1 AND blocked_id = $2
@@ -412,6 +439,22 @@ type DeleteOutboxEventsForMessageParams struct {
 // Removes queued or published events that still carry a deleted message.
 func (q *Queries) DeleteOutboxEventsForMessage(ctx context.Context, arg DeleteOutboxEventsForMessageParams) error {
 	_, err := q.db.Exec(ctx, deleteOutboxEventsForMessage, arg.ConversationID, arg.MessageID)
+	return err
+}
+
+const deleteOutboxEventsForMessages = `-- name: DeleteOutboxEventsForMessages :exec
+DELETE FROM outbox_events
+WHERE conversation_id = $1::uuid
+  AND payload -> 'payload' ->> 'messageId' = ANY($2::text[])
+`
+
+type DeleteOutboxEventsForMessagesParams struct {
+	ConversationID string   `json:"conversation_id"`
+	MessageIds     []string `json:"message_ids"`
+}
+
+func (q *Queries) DeleteOutboxEventsForMessages(ctx context.Context, arg DeleteOutboxEventsForMessagesParams) error {
+	_, err := q.db.Exec(ctx, deleteOutboxEventsForMessages, arg.ConversationID, arg.MessageIds)
 	return err
 }
 
@@ -459,6 +502,38 @@ func (q *Queries) DeleteReaction(ctx context.Context, arg DeleteReactionParams) 
 	return result.RowsAffected(), nil
 }
 
+const deleteTemporaryMessages = `-- name: DeleteTemporaryMessages :many
+DELETE FROM messages
+WHERE conversation_id = $1::uuid AND temporary
+RETURNING id, sequence_num
+`
+
+type DeleteTemporaryMessagesRow struct {
+	ID          string `json:"id"`
+	SequenceNum int64  `json:"sequence_num"`
+}
+
+// Hard delete, like DeleteOwnMessage.
+func (q *Queries) DeleteTemporaryMessages(ctx context.Context, conversationID string) ([]DeleteTemporaryMessagesRow, error) {
+	rows, err := q.db.Query(ctx, deleteTemporaryMessages, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeleteTemporaryMessagesRow{}
+	for rows.Next() {
+		var i DeleteTemporaryMessagesRow
+		if err := rows.Scan(&i.ID, &i.SequenceNum); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getBlockRelationship = `-- name: GetBlockRelationship :one
 SELECT
     EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $1::uuid AND blocked_id = $2::uuid) AS caller_blocked_peer,
@@ -483,7 +558,7 @@ func (q *Queries) GetBlockRelationship(ctx context.Context, arg GetBlockRelation
 }
 
 const getConversationByID = `-- name: GetConversationByID :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
 FROM conversations
 WHERE id = $1
 `
@@ -503,12 +578,13 @@ func (q *Queries) GetConversationByID(ctx context.Context, id string) (Conversat
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AcceptedAt,
+		&i.TempOn,
 	)
 	return i, err
 }
 
 const getConversationForUpdate = `-- name: GetConversationForUpdate :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
 FROM conversations
 WHERE id = $1
 FOR UPDATE
@@ -528,6 +604,7 @@ func (q *Queries) GetConversationForUpdate(ctx context.Context, id string) (Conv
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AcceptedAt,
+		&i.TempOn,
 	)
 	return i, err
 }
@@ -541,6 +618,7 @@ SELECT
     c.last_message_sequence,
     c.created_at,
     c.updated_at,
+    c.temp_on,
     cm.last_read_sequence,
     cm.receipt_sequence,
     (CASE WHEN c.user_a_id = $1::uuid THEN c.user_b_id ELSE c.user_a_id END)::uuid AS peer_id,
@@ -560,12 +638,13 @@ SELECT
     COALESCE(lm.sender_id::text, '')::text AS last_message_sender_id,
     COALESCE(lm.content, '')::text AS last_message_content,
     COALESCE(lm.client_message_id::text, '')::text AS last_message_client_id,
-    lm.created_at AS last_message_created_at
+    lm.created_at AS last_message_created_at,
+    COALESCE(lm.temporary, false)::boolean AS last_message_temporary
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = $1::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, client_message_id, content, created_at
+    SELECT id, sender_id, client_message_id, content, created_at, temporary
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC
@@ -587,6 +666,7 @@ type GetConversationForUserRow struct {
 	LastMessageSequence  int64              `json:"last_message_sequence"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	TempOn               bool               `json:"temp_on"`
 	LastReadSequence     int64              `json:"last_read_sequence"`
 	ReceiptSequence      int64              `json:"receipt_sequence"`
 	PeerID               string             `json:"peer_id"`
@@ -600,6 +680,7 @@ type GetConversationForUserRow struct {
 	LastMessageContent   string             `json:"last_message_content"`
 	LastMessageClientID  string             `json:"last_message_client_id"`
 	LastMessageCreatedAt pgtype.Timestamptz `json:"last_message_created_at"`
+	LastMessageTemporary bool               `json:"last_message_temporary"`
 }
 
 func (q *Queries) GetConversationForUser(ctx context.Context, arg GetConversationForUserParams) (GetConversationForUserRow, error) {
@@ -613,6 +694,7 @@ func (q *Queries) GetConversationForUser(ctx context.Context, arg GetConversatio
 		&i.LastMessageSequence,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TempOn,
 		&i.LastReadSequence,
 		&i.ReceiptSequence,
 		&i.PeerID,
@@ -626,6 +708,7 @@ func (q *Queries) GetConversationForUser(ctx context.Context, arg GetConversatio
 		&i.LastMessageContent,
 		&i.LastMessageClientID,
 		&i.LastMessageCreatedAt,
+		&i.LastMessageTemporary,
 	)
 	return i, err
 }
@@ -785,7 +868,7 @@ func (q *Queries) GetConversationMembers(ctx context.Context, conversationID str
 }
 
 const getDirectConversationByUsers = `-- name: GetDirectConversationByUsers :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
 FROM conversations
 WHERE user_a_id = LEAST($1::uuid, $2::uuid)
   AND user_b_id = GREATEST($1::uuid, $2::uuid)
@@ -810,12 +893,13 @@ func (q *Queries) GetDirectConversationByUsers(ctx context.Context, arg GetDirec
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AcceptedAt,
+		&i.TempOn,
 	)
 	return i, err
 }
 
 const getMessageByClientID = `-- name: GetMessageByClientID :one
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
 FROM messages
 WHERE conversation_id = $1 AND sender_id = $2 AND client_message_id = $3
 `
@@ -840,12 +924,13 @@ func (q *Queries) GetMessageByClientID(ctx context.Context, arg GetMessageByClie
 		&i.DeliveredAt,
 		&i.ReadAt,
 		&i.DeletedAt,
+		&i.Temporary,
 	)
 	return i, err
 }
 
 const getMessageByID = `-- name: GetMessageByID :one
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
 FROM messages
 WHERE id = $1
 `
@@ -864,12 +949,13 @@ func (q *Queries) GetMessageByID(ctx context.Context, id string) (Message, error
 		&i.DeliveredAt,
 		&i.ReadAt,
 		&i.DeletedAt,
+		&i.Temporary,
 	)
 	return i, err
 }
 
 const getMessageInConversation = `-- name: GetMessageInConversation :one
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
 FROM messages
 WHERE id = $1 AND conversation_id = $2
 `
@@ -893,6 +979,7 @@ func (q *Queries) GetMessageInConversation(ctx context.Context, arg GetMessageIn
 		&i.DeliveredAt,
 		&i.ReadAt,
 		&i.DeletedAt,
+		&i.Temporary,
 	)
 	return i, err
 }
@@ -1164,6 +1251,7 @@ SELECT
     c.last_message_sequence,
     c.created_at,
     c.updated_at,
+    c.temp_on,
     cm.last_read_sequence,
     cm.receipt_sequence,
     (CASE WHEN c.user_a_id = $1::uuid THEN c.user_b_id ELSE c.user_a_id END)::uuid AS peer_id,
@@ -1183,12 +1271,13 @@ SELECT
     COALESCE(lm.sender_id::text, '')::text AS last_message_sender_id,
     COALESCE(lm.content, '')::text AS last_message_content,
     COALESCE(lm.client_message_id::text, '')::text AS last_message_client_id,
-    lm.created_at AS last_message_created_at
+    lm.created_at AS last_message_created_at,
+    COALESCE(lm.temporary, false)::boolean AS last_message_temporary
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = $1::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, client_message_id, content, created_at
+    SELECT id, sender_id, client_message_id, content, created_at, temporary
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC
@@ -1205,6 +1294,7 @@ type ListConversationsForUserRow struct {
 	LastMessageSequence  int64              `json:"last_message_sequence"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	TempOn               bool               `json:"temp_on"`
 	LastReadSequence     int64              `json:"last_read_sequence"`
 	ReceiptSequence      int64              `json:"receipt_sequence"`
 	PeerID               string             `json:"peer_id"`
@@ -1218,6 +1308,7 @@ type ListConversationsForUserRow struct {
 	LastMessageContent   string             `json:"last_message_content"`
 	LastMessageClientID  string             `json:"last_message_client_id"`
 	LastMessageCreatedAt pgtype.Timestamptz `json:"last_message_created_at"`
+	LastMessageTemporary bool               `json:"last_message_temporary"`
 }
 
 func (q *Queries) ListConversationsForUser(ctx context.Context, userID string) ([]ListConversationsForUserRow, error) {
@@ -1237,6 +1328,7 @@ func (q *Queries) ListConversationsForUser(ctx context.Context, userID string) (
 			&i.LastMessageSequence,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TempOn,
 			&i.LastReadSequence,
 			&i.ReceiptSequence,
 			&i.PeerID,
@@ -1250,6 +1342,7 @@ func (q *Queries) ListConversationsForUser(ctx context.Context, userID string) (
 			&i.LastMessageContent,
 			&i.LastMessageClientID,
 			&i.LastMessageCreatedAt,
+			&i.LastMessageTemporary,
 		); err != nil {
 			return nil, err
 		}
@@ -1262,7 +1355,7 @@ func (q *Queries) ListConversationsForUser(ctx context.Context, userID string) (
 }
 
 const listMessagesAfter = `-- name: ListMessagesAfter :many
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
 FROM messages
 WHERE conversation_id = $1::uuid
   AND sequence_num > $2::bigint
@@ -1297,6 +1390,7 @@ func (q *Queries) ListMessagesAfter(ctx context.Context, arg ListMessagesAfterPa
 			&i.DeliveredAt,
 			&i.ReadAt,
 			&i.DeletedAt,
+			&i.Temporary,
 		); err != nil {
 			return nil, err
 		}
@@ -1309,7 +1403,7 @@ func (q *Queries) ListMessagesAfter(ctx context.Context, arg ListMessagesAfterPa
 }
 
 const listMessagesBefore = `-- name: ListMessagesBefore :many
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
 FROM messages
 WHERE conversation_id = $1::uuid
   AND sequence_num < $2::bigint
@@ -1344,6 +1438,7 @@ func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBefore
 			&i.DeliveredAt,
 			&i.ReadAt,
 			&i.DeletedAt,
+			&i.Temporary,
 		); err != nil {
 			return nil, err
 		}
@@ -1356,7 +1451,7 @@ func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBefore
 }
 
 const listMessagesLatest = `-- name: ListMessagesLatest :many
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
 FROM messages
 WHERE conversation_id = $1::uuid
   AND deleted_at IS NULL
@@ -1389,6 +1484,7 @@ func (q *Queries) ListMessagesLatest(ctx context.Context, arg ListMessagesLatest
 			&i.DeliveredAt,
 			&i.ReadAt,
 			&i.DeletedAt,
+			&i.Temporary,
 		); err != nil {
 			return nil, err
 		}
@@ -1486,6 +1582,15 @@ func (q *Queries) ListReactions(ctx context.Context, conversationID string) ([]L
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockConversationMembers = `-- name: LockConversationMembers :exec
+SELECT 1 FROM conversation_members WHERE conversation_id = $1::uuid ORDER BY user_id FOR UPDATE
+`
+
+func (q *Queries) LockConversationMembers(ctx context.Context, conversationID string) error {
+	_, err := q.db.Exec(ctx, lockConversationMembers, conversationID)
+	return err
 }
 
 const lockMessageInConversation = `-- name: LockMessageInConversation :one
@@ -1756,6 +1861,23 @@ func (q *Queries) RedactOutboxSnippetsForMessage(ctx context.Context, arg Redact
 	return err
 }
 
+const redactOutboxSnippetsForMessages = `-- name: RedactOutboxSnippetsForMessages :exec
+UPDATE outbox_events
+SET payload = payload #- '{payload,lastMessage}'
+WHERE conversation_id = $1::uuid
+  AND payload -> 'payload' -> 'lastMessage' ->> 'id' = ANY($2::text[])
+`
+
+type RedactOutboxSnippetsForMessagesParams struct {
+	ConversationID string   `json:"conversation_id"`
+	MessageIds     []string `json:"message_ids"`
+}
+
+func (q *Queries) RedactOutboxSnippetsForMessages(ctx context.Context, arg RedactOutboxSnippetsForMessagesParams) error {
+	_, err := q.db.Exec(ctx, redactOutboxSnippetsForMessages, arg.ConversationID, arg.MessageIds)
+	return err
+}
+
 const scheduleOutboxRetry = `-- name: ScheduleOutboxRetry :execrows
 UPDATE outbox_events
 SET status = 'processing',
@@ -1789,6 +1911,20 @@ func (q *Queries) ScheduleOutboxRetry(ctx context.Context, arg ScheduleOutboxRet
 	return result.RowsAffected(), nil
 }
 
+const setConversationTemp = `-- name: SetConversationTemp :exec
+UPDATE conversations SET temp_on = $1::boolean WHERE id = $2::uuid
+`
+
+type SetConversationTempParams struct {
+	TempOn         bool   `json:"temp_on"`
+	ConversationID string `json:"conversation_id"`
+}
+
+func (q *Queries) SetConversationTemp(ctx context.Context, arg SetConversationTempParams) error {
+	_, err := q.db.Exec(ctx, setConversationTemp, arg.TempOn, arg.ConversationID)
+	return err
+}
+
 const setShowLastSeen = `-- name: SetShowLastSeen :exec
 UPDATE user_settings SET show_last_seen = $1::boolean, updated_at = now() WHERE user_id = $2::uuid
 `
@@ -1817,7 +1953,7 @@ UPDATE conversations
 SET status = $2, updated_at = now(),
     accepted_at = CASE WHEN $2 = 'accepted' THEN now() ELSE accepted_at END
 WHERE id = $1
-RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
+RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
 `
 
 type UpdateConversationStatusParams struct {
@@ -1839,6 +1975,7 @@ func (q *Queries) UpdateConversationStatus(ctx context.Context, arg UpdateConver
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AcceptedAt,
+		&i.TempOn,
 	)
 	return i, err
 }

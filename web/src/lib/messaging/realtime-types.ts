@@ -37,6 +37,8 @@ export interface MessageCreatedPayload {
   content: string;
   sequenceNum: number;
   createdAt: string;
+  /** Deleted when either person leaves the chat. */
+  temporary?: boolean;
 }
 
 export interface MessageDeliveredPayload {
@@ -120,6 +122,7 @@ export interface RealtimeEventMap {
   "typing.stopped": TypingPayload;
   "reaction.updated": ReactionUpdatedPayload;
   "presence.snapshot": { presence: PresenceUpdatedPayload[] };
+  "temp.updated": { conversationId: string; enabled: boolean };
 }
 
 export type RealtimeEventType = keyof RealtimeEventMap;
@@ -169,6 +172,13 @@ export interface InboundPresenceFrame {
   payload: { away: boolean };
 }
 
+export interface InboundChatFrame {
+  v: 1;
+  id: string;
+  type: "chat.enter" | "chat.leave";
+  payload: { conversationId: string };
+}
+
 export interface InboundTypingFrame {
   v: 1;
   id: string;
@@ -184,4 +194,5 @@ export type InboundFrame =
   | InboundReadFrame
   | InboundSendFrame
   | InboundTypingFrame
-  | InboundPresenceFrame;
+  | InboundPresenceFrame
+  | InboundChatFrame;

@@ -220,6 +220,8 @@ export interface MessageRef {
   content: string;
   clientMessageId: string;
   isOptimistic?: boolean;
+  /** A temp chat message: its text is never stored in this browser. */
+  temporary?: boolean;
 }
 
 const keyOf = (m: MessageRef) => (m.isOptimistic ? `opt:${m.clientMessageId}:${m.content}` : m.id);
@@ -278,7 +280,7 @@ export async function decode(conversationId: string, m: MessageRef): Promise<voi
         throw new E2EError("invalid");
       }
       out = { kind: "text", text: d.text, verified };
-      if (verified) await putText(rec, ctx, d.text);
+      if (verified && !m.temporary) await putText(rec, ctx, d.text);
     }
   } catch (err) {
     out = { kind: "unavailable", reason: err instanceof E2EError ? err.code : "no-device" };
@@ -294,6 +296,7 @@ export async function remember(
   messageId: string,
   clientMessageId: string,
   text: string,
+  temporary = false,
 ): Promise<void> {
   const rec = await device().catch(() => null);
   if (!rec) return;
@@ -301,6 +304,7 @@ export async function remember(
   if (!(await claimMessageId(rec.userId, rec.userId, clientMessageId, messageId).catch(() => false))) return;
   results.set(messageId, { kind: "text", text, verified: true });
   emit();
+  if (temporary) return;
   await putText(rec, { conversationId, senderId: rec.userId, clientMessageId, messageId }, text).catch(() => {});
 }
 

@@ -37,6 +37,7 @@ import {
   type UseRealtimeSocketOptions,
 } from "./useRealtimeSocket";
 import { useMessageAlerts } from "./useMessageAlerts";
+import { useChatRoom } from "./useChatRoom";
 import { useChatFeel } from "./useChatFeel";
 import { encodeReply } from "./reply";
 import {
@@ -175,6 +176,8 @@ export function MessagingProvider({
   // is stable and never sees an empty list from a stale render. Optimistic messages
   // ("opt-" ids) are skipped: the server does not know them yet.
   const markAsRead = useCallback(async (conversationId: string, messageId?: string) => {
+    // Not read until the tab is in front; returning to it marks it.
+    if (document.hidden) return;
     const current = stateRef.current;
     const confirmed = (current.messages[conversationId] ?? []).filter((m) => !m.isOptimistic);
     const conv = current.conversations.find((c) => c.id === conversationId);
@@ -230,6 +233,7 @@ export function MessagingProvider({
   }, [realtime.state, realtime.error]);
 
   const feel = useChatFeel(realtime.subscribe, realtime.sendAway, user.id);
+  useChatRoom(realtime.subscribe, realtime.sendChat, state.activeConversationId);
   useMessageAlerts(
     realtime.subscribe,
     user.id,
@@ -269,6 +273,15 @@ export function MessagingProvider({
       dispatch({ type: "REALTIME_CONVERSATION_UPDATED", payload });
     });
 
+    const unsubTemp = subscribe("temp.updated", (payload) => {
+      dispatch({ type: "TEMP_UPDATED", ...payload });
+    });
+    const onShown = () => {
+      const active = stateRef.current.activeConversationId;
+      if (!document.hidden && active) void markAsRead(active);
+    };
+    document.addEventListener("visibilitychange", onShown);
+
     const unsubDeleted = subscribe("message.deleted", (payload) => {
       void forgetDecrypted(payload.messageId);
       dispatch({ type: "MESSAGE_DELETED", payload });
@@ -281,6 +294,8 @@ export function MessagingProvider({
       unsubReadSync();
       unsubUpdated();
       unsubDeleted();
+      unsubTemp();
+      document.removeEventListener("visibilitychange", onShown);
     };
   }, [subscribe, markAsRead, user.id]);
 
@@ -349,6 +364,7 @@ export function MessagingProvider({
   const catchUpQueuedRef = useRef<string | null>(null);
   const catchUpConversation = useCallback(async function runCatchUp(
     conversationId: string,
+    fromLatest = false,
   ): Promise<void> {
     if (!conversationId) return;
     if (catchUpInFlightRef.current !== null) {
@@ -360,8 +376,11 @@ export function MessagingProvider({
     try {
       const pag = stateRef.current.pagination[conversationId];
       const hint = newestCursorHintRef.current[conversationId];
-      let after =
-        hint && hint.seq > (pag?.newestSequence ?? -1) ? hint.id : pag?.newestCursor;
+      let after = fromLatest
+        ? undefined
+        : hint && hint.seq > (pag?.newestSequence ?? -1)
+          ? hint.id
+          : pag?.newestCursor;
 
       if (!after) {
         const latest = await getMessagesAction(conversationId, { limit: 50 });
@@ -485,6 +504,14 @@ export function MessagingProvider({
     }
   }, [acknowledgeDeliveredMessages]);
 
+  // Everything on screen was deleted, but older history remains: load it.
+  const shown = state.activeConversationId;
+  const emptied =
+    !!shown && state.messages[shown]?.length === 0 && !!state.pagination[shown]?.hasMoreOlder;
+  useEffect(() => {
+    if (emptied && shown) void catchUpConversation(shown, true);
+  }, [emptied, shown, catchUpConversation]);
+
   const hasConnectedRef = useRef(false);
   const wasInterruptedRef = useRef(false);
   useEffect(() => {
@@ -496,10 +523,18 @@ export function MessagingProvider({
 
     if (hasConnectedRef.current || wasInterruptedRef.current) {
       wasInterruptedRef.current = false;
+      const temp = Object.entries(stateRef.current.messages)
+        .filter(([, list]) => list.some((m) => m.temporary))
+        .map(([id]) => id);
+      if (temp.length > 0) {
+        for (const id of temp) delete newestCursorHintRef.current[id];
+        dispatch({ type: "FORGET_TEMP_CHATS", conversationIds: temp });
+      }
       void refreshConversations();
       const activeId = stateRef.current.activeConversationId;
       if (activeId) {
-        void catchUpConversation(activeId);
+        // A forgotten chat is loaded from the newest page, not from a cursor.
+        void catchUpConversation(activeId, temp.includes(activeId));
       }
     }
     hasConnectedRef.current = true;
@@ -698,7 +733,7 @@ export function MessagingProvider({
       try {
         const res = await sendMessageAction(conversationId, clientMessageId, envelope);
         if (res.ok) {
-          await rememberDecrypted(conversationId, res.message.id, clientMessageId, trimmed);
+          await rememberDecrypted(conversationId, res.message.id, clientMessageId, trimmed, res.message.temporary);
           dispatch({
             type: "OPTIMISTIC_MESSAGE_CONFIRMED",
             conversationId,
@@ -755,7 +790,7 @@ export function MessagingProvider({
       try {
         const res = await sendMessageAction(conversationId, clientMessageId, envelope);
         if (res.ok) {
-          await rememberDecrypted(conversationId, res.message.id, clientMessageId, target.content);
+          await rememberDecrypted(conversationId, res.message.id, clientMessageId, target.content, res.message.temporary);
           dispatch({
             type: "OPTIMISTIC_MESSAGE_CONFIRMED",
             conversationId,

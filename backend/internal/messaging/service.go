@@ -79,6 +79,7 @@ type MessageSnippet struct {
 	ClientMessageID string    `json:"clientMessageId"`
 	Content         string    `json:"content"`
 	CreatedAt       time.Time `json:"createdAt"`
+	Temporary       bool      `json:"temporary"`
 }
 
 // Conversation represents a 1:1 direct conversation between two users.
@@ -93,6 +94,8 @@ type Conversation struct {
 	UnreadCount         int64           `json:"unreadCount"`
 	UpdatedAt           time.Time       `json:"updatedAt"`
 	CreatedAt           time.Time       `json:"createdAt"`
+	// TempOn means new messages are deleted when either person leaves.
+	TempOn bool `json:"tempOn"`
 }
 
 // Message represents an immutable chat message.
@@ -106,6 +109,7 @@ type Message struct {
 	CreatedAt       time.Time  `json:"createdAt"`
 	DeliveredAt     *time.Time `json:"deliveredAt"`
 	ReadAt          *time.Time `json:"readAt"`
+	Temporary       bool       `json:"temporary"`
 }
 
 // MessagesPage contains a slice of paginated messages and pagination indicator.
@@ -217,6 +221,7 @@ type messageCreatedPayload struct {
 	Content         string `json:"content"`
 	SequenceNum     int64  `json:"sequenceNum"`
 	CreatedAt       string `json:"createdAt"`
+	Temporary       bool   `json:"temporary"`
 }
 
 type messageReadPayload struct {
@@ -410,7 +415,7 @@ func (s *Service) ListConversations(ctx context.Context, callerID string) ([]Con
 		if r.LastMessageID != "" {
 			snippet = &MessageSnippet{
 				ID: r.LastMessageID, SenderID: r.LastMessageSenderID, ClientMessageID: r.LastMessageClientID,
-				Content: r.LastMessageContent, CreatedAt: tsToTime(r.LastMessageCreatedAt),
+				Content: r.LastMessageContent, CreatedAt: tsToTime(r.LastMessageCreatedAt), Temporary: r.LastMessageTemporary,
 			}
 		}
 		peer := ""
@@ -420,6 +425,7 @@ func (s *Service) ListConversations(ctx context.Context, callerID string) ([]Con
 		out = append(out, Conversation{
 			ID: r.ID, Type: r.Type, Status: r.Status, InitiatedBy: r.InitiatedBy,
 			LastMessageSequence: r.LastMessageSequence,
+			TempOn:              r.TempOn,
 			Peer:                PeerProfile{ID: r.PeerID, Username: peer, DisplayName: r.PeerDisplayName, Bio: r.PeerBio, AvatarURL: r.PeerAvatarUrl},
 			LastMessage:         snippet, UnreadCount: r.UnreadCount,
 			UpdatedAt: tsToTime(r.UpdatedAt), CreatedAt: tsToTime(r.CreatedAt),
@@ -689,7 +695,7 @@ func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessa
 	msgID := NewUUID()
 	created, err := qtx.CreateMessage(ctx, dbstore.CreateMessageParams{
 		ID: msgID, ConversationID: convID, SenderID: callerID,
-		ClientMessageID: clientMessageID, Content: content, SequenceNum: nextSeq,
+		ClientMessageID: clientMessageID, Content: content, SequenceNum: nextSeq, Temporary: conv.TempOn,
 	})
 	if err != nil {
 		return Message{}, fmt.Errorf("insert message: %w", err)
@@ -728,6 +734,7 @@ func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessa
 			SenderID: created.SenderID, ClientMessageID: created.ClientMessageID,
 			Content: created.Content, SequenceNum: created.SequenceNum,
 			CreatedAt: tsToTime(created.CreatedAt).Format(time.RFC3339Nano),
+			Temporary: created.Temporary,
 		},
 	}
 	envBytes, err := json.Marshal(env)
@@ -744,6 +751,9 @@ func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessa
 		return Message{}, fmt.Errorf("commit: %w", err)
 	}
 	s.wakeRelay()
+	if created.Temporary {
+		s.notifyTemporary(callerID, convID)
+	}
 	return msgFromRow(created), nil
 }
 
@@ -1432,7 +1442,7 @@ func (s *Service) insertConvUpdatedEvent(
 	if full.LastMessageID != "" {
 		snippet = &MessageSnippet{
 			ID: full.LastMessageID, SenderID: full.LastMessageSenderID, ClientMessageID: full.LastMessageClientID,
-			Content: full.LastMessageContent, CreatedAt: tsToTime(full.LastMessageCreatedAt),
+			Content: full.LastMessageContent, CreatedAt: tsToTime(full.LastMessageCreatedAt), Temporary: full.LastMessageTemporary,
 		}
 	}
 	env := eventEnvelope{
@@ -1460,7 +1470,7 @@ func convFromRow(r dbstore.GetConversationForUserRow) Conversation {
 	if r.LastMessageID != "" {
 		snippet = &MessageSnippet{
 			ID: r.LastMessageID, SenderID: r.LastMessageSenderID, ClientMessageID: r.LastMessageClientID,
-			Content: r.LastMessageContent, CreatedAt: tsToTime(r.LastMessageCreatedAt),
+			Content: r.LastMessageContent, CreatedAt: tsToTime(r.LastMessageCreatedAt), Temporary: r.LastMessageTemporary,
 		}
 	}
 	peer := ""
@@ -1470,6 +1480,7 @@ func convFromRow(r dbstore.GetConversationForUserRow) Conversation {
 	return Conversation{
 		ID: r.ID, Type: r.Type, Status: r.Status, InitiatedBy: r.InitiatedBy,
 		LastMessageSequence: r.LastMessageSequence,
+		TempOn:              r.TempOn,
 		Peer:                PeerProfile{ID: r.PeerID, Username: peer, DisplayName: r.PeerDisplayName, Bio: r.PeerBio, AvatarURL: r.PeerAvatarUrl},
 		LastMessage:         snippet, UnreadCount: r.UnreadCount,
 		UpdatedAt: tsToTime(r.UpdatedAt), CreatedAt: tsToTime(r.CreatedAt),
@@ -1481,6 +1492,7 @@ func msgFromRow(m dbstore.Message) Message {
 		ID: m.ID, ConversationID: m.ConversationID, SenderID: m.SenderID,
 		ClientMessageID: m.ClientMessageID, Content: m.Content, SequenceNum: m.SequenceNum,
 		CreatedAt: tsToTime(m.CreatedAt), DeliveredAt: tsToTimePtr(m.DeliveredAt), ReadAt: tsToTimePtr(m.ReadAt),
+		Temporary: m.Temporary,
 	}
 }
 

@@ -155,7 +155,7 @@ export function MessageList({
               <Fragment key={m.clientMessageId}>
                 <div className="msg-row" data-message={m.id}>
                   <p
-                    className={`msg msg--${m.deliveryStatus}`}
+                    className={`msg msg--${m.deliveryStatus}${m.temporary ? " msg--temp" : ""}`}
                     title={formatFullTimestamp(m.createdAt)}
                     tabIndex={plain ? undefined : 0}
                     {...(!plain && usable(m) && (onReply || onReact) ? gestures(m) : {})}

@@ -6339,3 +6339,34 @@ html:has(.thread) body {
     transition: none !important;
   }
 }
+
+/* M13: temp chat. */
+.temp-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--paper-muted);
+  cursor: pointer;
+}
+
+.temp-toggle--on {
+  border-color: #f59e0b;
+  color: #f59e0b;
+}
+
+.temp-banner {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px dashed #f59e0b;
+  color: #fcd34d;
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.msg.msg--temp {
+  border: 1px dashed #f59e0b;
+}

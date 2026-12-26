@@ -715,6 +715,28 @@ export async function getReactions(
   });
 }
 
+export async function setTempChat(
+  client: ApiClient,
+  input: {
+    origin: string;
+    cookieHeader: string | null;
+    csrfToken: string;
+    conversationId: string;
+    enabled: boolean;
+  },
+): Promise<FlowResult> {
+  return attempt(async (): Promise<FlowResult> => {
+    const { error, response } = await client.PUT("/v1/conversations/{id}/temp", {
+      params: { path: { id: input.conversationId } },
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+      body: { enabled: input.enabled },
+    });
+    if (response.status === 204) return { ok: true };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
+  });
+}
+
 export async function setReaction(
   client: ApiClient,
   input: {

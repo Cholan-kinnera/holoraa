@@ -35,18 +35,18 @@ WHERE blocker_id = $1 AND blocked_id = $2;
 
 -- Conversations
 -- name: GetConversationByID :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
 FROM conversations
 WHERE id = $1;
 
 -- name: GetConversationForUpdate :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
 FROM conversations
 WHERE id = $1
 FOR UPDATE;
 
 -- name: GetDirectConversationByUsers :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
 FROM conversations
 WHERE user_a_id = LEAST(@user_a::uuid, @user_b::uuid)
   AND user_b_id = GREATEST(@user_a::uuid, @user_b::uuid);
@@ -58,14 +58,14 @@ INSERT INTO conversations (
 VALUES (
     $1, 'direct', $2, LEAST(@user_a::uuid, @user_b::uuid), GREATEST(@user_a::uuid, @user_b::uuid), @initiated_by::uuid
 )
-RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at;
+RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on;
 
 -- name: UpdateConversationStatus :one
 UPDATE conversations
 SET status = $2, updated_at = now(),
     accepted_at = CASE WHEN $2 = 'accepted' THEN now() ELSE accepted_at END
 WHERE id = $1
-RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at;
+RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on;
 
 -- name: IncrementConversationSequence :one
 UPDATE conversations
@@ -83,6 +83,7 @@ SELECT
     c.last_message_sequence,
     c.created_at,
     c.updated_at,
+    c.temp_on,
     cm.last_read_sequence,
     cm.receipt_sequence,
     (CASE WHEN c.user_a_id = @user_id::uuid THEN c.user_b_id ELSE c.user_a_id END)::uuid AS peer_id,
@@ -102,12 +103,13 @@ SELECT
     COALESCE(lm.sender_id::text, '')::text AS last_message_sender_id,
     COALESCE(lm.content, '')::text AS last_message_content,
     COALESCE(lm.client_message_id::text, '')::text AS last_message_client_id,
-    lm.created_at AS last_message_created_at
+    lm.created_at AS last_message_created_at,
+    COALESCE(lm.temporary, false)::boolean AS last_message_temporary
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = @user_id::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = @user_id::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, client_message_id, content, created_at
+    SELECT id, sender_id, client_message_id, content, created_at, temporary
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC
@@ -124,6 +126,7 @@ SELECT
     c.last_message_sequence,
     c.created_at,
     c.updated_at,
+    c.temp_on,
     cm.last_read_sequence,
     cm.receipt_sequence,
     (CASE WHEN c.user_a_id = @user_id::uuid THEN c.user_b_id ELSE c.user_a_id END)::uuid AS peer_id,
@@ -143,12 +146,13 @@ SELECT
     COALESCE(lm.sender_id::text, '')::text AS last_message_sender_id,
     COALESCE(lm.content, '')::text AS last_message_content,
     COALESCE(lm.client_message_id::text, '')::text AS last_message_client_id,
-    lm.created_at AS last_message_created_at
+    lm.created_at AS last_message_created_at,
+    COALESCE(lm.temporary, false)::boolean AS last_message_temporary
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = @user_id::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = @user_id::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, client_message_id, content, created_at
+    SELECT id, sender_id, client_message_id, content, created_at, temporary
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC
@@ -215,30 +219,30 @@ WHERE user_id = $1;
 -- Messages
 -- name: CreateMessage :one
 INSERT INTO messages (
-    id, conversation_id, sender_id, client_message_id, content, sequence_num
+    id, conversation_id, sender_id, client_message_id, content, sequence_num, temporary
 )
 VALUES (
-    $1, $2, $3, $4, $5, $6
+    $1, $2, $3, $4, $5, $6, $7
 )
-RETURNING id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at;
+RETURNING id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary;
 
 -- name: GetMessageByClientID :one
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
 FROM messages
 WHERE conversation_id = $1 AND sender_id = $2 AND client_message_id = $3;
 
 -- name: GetMessageByID :one
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
 FROM messages
 WHERE id = $1;
 
 -- name: GetMessageInConversation :one
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
 FROM messages
 WHERE id = $1 AND conversation_id = $2;
 
 -- name: ListMessagesBefore :many
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
 FROM messages
 WHERE conversation_id = @conversation_id::uuid
   AND sequence_num < @before_sequence::bigint
@@ -247,7 +251,7 @@ ORDER BY sequence_num DESC
 LIMIT @page_limit::int;
 
 -- name: ListMessagesAfter :many
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
 FROM messages
 WHERE conversation_id = @conversation_id::uuid
   AND sequence_num > @after_sequence::bigint
@@ -256,7 +260,7 @@ ORDER BY sequence_num ASC
 LIMIT @page_limit::int;
 
 -- name: ListMessagesLatest :many
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
 FROM messages
 WHERE conversation_id = @conversation_id::uuid
   AND deleted_at IS NULL
@@ -554,3 +558,34 @@ WHERE id = ANY(@session_ids::uuid[])
   AND revoked_at IS NULL
   AND now() < idle_expires_at
   AND now() < absolute_expires_at;
+
+-- name: SetConversationTemp :exec
+UPDATE conversations SET temp_on = @temp_on::boolean WHERE id = @conversation_id::uuid;
+
+-- name: DeleteTemporaryMessages :many
+-- Hard delete, like DeleteOwnMessage.
+DELETE FROM messages
+WHERE conversation_id = @conversation_id::uuid AND temporary
+RETURNING id, sequence_num;
+
+-- name: DeleteAllTemporaryOutboxEvents :exec
+DELETE FROM outbox_events o
+USING messages m
+WHERE m.temporary AND o.payload -> 'payload' ->> 'messageId' = m.id::text;
+
+-- name: DeleteAllTemporaryMessages :execrows
+DELETE FROM messages WHERE temporary;
+
+-- name: LockConversationMembers :exec
+SELECT 1 FROM conversation_members WHERE conversation_id = @conversation_id::uuid ORDER BY user_id FOR UPDATE;
+
+-- name: DeleteOutboxEventsForMessages :exec
+DELETE FROM outbox_events
+WHERE conversation_id = @conversation_id::uuid
+  AND payload -> 'payload' ->> 'messageId' = ANY(@message_ids::text[]);
+
+-- name: RedactOutboxSnippetsForMessages :exec
+UPDATE outbox_events
+SET payload = payload #- '{payload,lastMessage}'
+WHERE conversation_id = @conversation_id::uuid
+  AND payload -> 'payload' -> 'lastMessage' ->> 'id' = ANY(@message_ids::text[]);
