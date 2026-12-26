@@ -5,14 +5,50 @@ import { useState } from "react";
 import { Popover } from "@/components/ui/Popover";
 import { REACTIONS } from "@/lib/messaging/useChatFeel";
 
+/** "react" is the emoji bar alone, "menu" the actions alone, "all" both (hold, right-click, Enter). */
+export type MenuKind = "react" | "menu" | "all";
+
+const GAP = 4;
+
+/**
+ * Floats the menu by its bubble, inside the visible thread, so nothing in the
+ * thread moves. The emoji bar prefers to sit above, the menu below.
+ */
+function place(el: HTMLDivElement, mine: boolean, preferAbove: boolean) {
+  const row = el.closest<HTMLElement>(".msg-row");
+  const bubble = row?.querySelector(":scope > .msg");
+  if (!row || !bubble) return;
+  // ponytail: placed on open only; a resize while open is not followed.
+  const pane = (row.closest(".thread__scroll") ?? document.documentElement).getBoundingClientRect();
+  el.style.maxHeight = pane.height ? `${pane.height - 2 * GAP}px` : "";
+  const at = bubble.getBoundingClientRect();
+  const origin = row.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = el;
+  const above = at.top - height - GAP;
+  const below = at.bottom + GAP;
+  const fitsAbove = above >= pane.top;
+  const fitsBelow = below + height <= pane.bottom;
+  const wanted = preferAbove ? (fitsAbove || !fitsBelow ? above : below) : fitsBelow || !fitsAbove ? below : above;
+  const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(v, max));
+  const top = clamp(wanted, pane.top + GAP, pane.bottom - height - GAP);
+  const left = clamp(mine ? at.right - width : at.left, pane.left + GAP, pane.right - width - GAP);
+  el.style.top = `${top - origin.top}px`;
+  el.style.left = `${left - origin.left}px`;
+  el.style.bottom = "auto";
+}
+
 /** What can be done with one message: react, reply, copy, and delete my own. */
 export function MessageMenu({
+  kind,
+  mine,
   onClose,
   onReply,
   onReact,
   onKeep,
   onDelete,
 }: {
+  kind: MenuKind;
+  mine: boolean;
   onClose: () => void;
   onReply?: () => void;
   onReact?: (emoji: string) => void;
@@ -38,7 +74,12 @@ export function MessageMenu({
   };
 
   return (
-    <Popover label="Message options" className="msg-menu" onClose={onClose}>
+    <Popover
+      label={kind === "react" ? "Reactions" : "Message options"}
+      className={kind === "react" ? "msg-float msg-bar" : "msg-float msg-menu"}
+      onClose={onClose}
+      onPlace={(el) => place(el, mine, kind === "react")}
+    >
       {confirming ? (
         <div className="msg-menu__confirm" role="group" aria-label="Delete this message for everyone?">
           <p role="status">{error ?? "Delete for everyone?"}</p>
@@ -51,7 +92,7 @@ export function MessageMenu({
         </div>
       ) : (
         <>
-          {onReact && (
+          {onReact && kind !== "menu" && (
             <div className="msg-picker" role="group" aria-label="Choose a reaction">
               {REACTIONS.map((emoji) => (
                 <button key={emoji} type="button" onClick={act(() => onReact(emoji))}>
@@ -60,27 +101,29 @@ export function MessageMenu({
               ))}
             </div>
           )}
-          {onReply && (
+          {kind !== "react" && onReply && (
             <button type="button" onClick={act(onReply)}>
               Reply
             </button>
           )}
+          {kind !== "react" && (
           <button
             type="button"
             onClick={(e) => {
-              const row = e.currentTarget.closest(".popover")?.previousElementSibling;
+              const row = e.currentTarget.closest(".msg-row");
               void navigator.clipboard?.writeText(row?.querySelector("[data-body]")?.textContent ?? "");
               onClose();
             }}
           >
             Copy
           </button>
-          {onKeep && (
+          )}
+          {kind !== "react" && onKeep && (
             <button type="button" onClick={act(onKeep)}>
               Keep in Our Holorie
             </button>
           )}
-          {onDelete && (
+          {kind !== "react" && onDelete && (
             <button type="button" className="popover__danger" onClick={() => setConfirming(true)}>
               Delete for everyone
             </button>

@@ -22,6 +22,8 @@ export interface Reaction {
   userId: string;
   clientReactionId: string;
   content: string;
+  /** Set for a reaction of mine made here: shown as is, nothing to decrypt. */
+  emoji?: string;
 }
 
 /** Reactions by message ID, then by user ID. */
@@ -51,6 +53,43 @@ function applyReaction(all: ReactionsByMessage, p: ReactionUpdatedPayload): Reac
   return { ...all, [p.messageId]: onMessage };
 }
 
+/** A choice of mine that the server has not answered yet. */
+interface Pending {
+  conversationId: string;
+  messageId: string;
+  clientReactionId: string | null;
+  emoji: string | null;
+}
+
+/** What the screen shows: the server's reactions with my unanswered choices on top. */
+function withMine(
+  stored: Record<string, ReactionsByMessage>,
+  pending: Iterable<Pending>,
+  known: Map<string, string>,
+  userId: string,
+): Record<string, ReactionsByMessage> {
+  const view: Record<string, ReactionsByMessage> = {};
+  for (const [conversationId, byMessage] of Object.entries(stored)) {
+    view[conversationId] = {};
+    for (const [messageId, byUser] of Object.entries(byMessage)) {
+      const mine = byUser[userId];
+      const emoji = mine && known.get(mine.clientReactionId);
+      view[conversationId][messageId] = emoji ? { ...byUser, [userId]: { ...mine, emoji } } : byUser;
+    }
+  }
+  for (const p of pending) {
+    const byMessage = (view[p.conversationId] ??= {});
+    const byUser = { ...byMessage[p.messageId] };
+    if (p.emoji && p.clientReactionId) {
+      byUser[userId] = { userId, clientReactionId: p.clientReactionId, content: "", emoji: p.emoji };
+    } else {
+      delete byUser[userId];
+    }
+    byMessage[p.messageId] = byUser;
+  }
+  return view;
+}
+
 // The server stops "typing" itself after 5 seconds; this covers a lost frame.
 const TYPING_TIMEOUT_MS = 7000;
 
@@ -62,11 +101,19 @@ export function useChatFeel(
 ) {
   const [presence, setPresence] = useState<Record<string, Presence>>({});
   const [typing, setTyping] = useState<Record<string, boolean>>({});
-  // By conversation. The ref is current at once; the state is for rendering.
+  // By conversation. The ref is what the server has; the state is what is shown.
   const [reactions, setReactions] = useState<Record<string, ReactionsByMessage>>({});
   const stored = useRef<Record<string, ReactionsByMessage>>({});
   // Events that arrive while a list is loading, to replay over its older answer.
   const loading = useRef(new Set<ReactionUpdatedPayload[]>());
+  // My reactions by "conversation:message": the unanswered choice, the queue
+  // that keeps requests in order, and the server echoes still to come.
+  const pending = useRef(new Map<string, Pending>());
+  const queue = useRef(new Map<string, Promise<unknown>>());
+  const expected = useRef(new Map<string, (string | null)[]>());
+  const known = useRef(new Map<string, string>());
+  // My choices whose echo is already on screen.
+  const applied = useRef(new Set<string>());
   const timers = useRef(new Map<string, number>());
   const openChat = useRef<string | null>(null);
 
@@ -76,11 +123,16 @@ export function useChatFeel(
     setTyping((t) => (t[conversationId] ? { ...t, [conversationId]: false } : t));
   }, []);
 
+  const publish = useCallback(
+    () => setReactions(withMine(stored.current, pending.current.values(), known.current, userId)),
+    [userId],
+  );
+
   const storeReactions = useCallback((conversationId: string, next: ReactionsByMessage) => {
     forgetGone(stored.current[conversationId] ?? {}, next);
     stored.current = { ...stored.current, [conversationId]: next };
-    setReactions(stored.current);
-  }, []);
+    publish();
+  }, [publish]);
 
   const loadReactions = useCallback(
     async (conversationId: string) => {
@@ -91,7 +143,10 @@ export function useChatFeel(
       loading.current.delete(since);
       if (!res?.ok) return;
       let next: ReactionsByMessage = {};
-      for (const r of res.reactions) (next[r.messageId] ??= {})[r.userId] = r;
+      // Only these fields: an `emoji` sent by the server would skip decryption.
+      for (const { messageId, userId, clientReactionId, content } of res.reactions) {
+        (next[messageId] ??= {})[userId] = { userId, clientReactionId, content };
+      }
       for (const event of since) {
         if (event.conversationId === conversationId) next = applyReaction(next, event);
       }
@@ -115,6 +170,7 @@ export function useChatFeel(
       subscribe("connection.ready", (payload) => {
         setPresence({});
         setTyping({});
+        expected.current.clear(); // echoes lost with the old connection
         if (document.hidden) sendAway(true);
         for (const state of payload.presence ?? []) put(state);
         if (openChat.current) void loadReactions(openChat.current);
@@ -137,6 +193,13 @@ export function useChatFeel(
         for (const state of payload.presence) put(state);
       }),
       subscribe("reaction.updated", (p) => {
+        if (p.userId === userId) {
+          // The echo of a choice I have since replaced must not bring it back.
+          const echoes = expected.current.get(`${p.conversationId}:${p.messageId}`);
+          const i = echoes?.indexOf(p.clientReactionId) ?? -1;
+          if (i >= 0 && echoes!.splice(0, i + 1) && echoes!.length > 0) return;
+          if (p.clientReactionId) applied.current.add(p.clientReactionId);
+        }
         loading.current.forEach((since) => since.push(p));
         storeReactions(p.conversationId, applyReaction(stored.current[p.conversationId] ?? {}, p));
       }),
@@ -154,19 +217,59 @@ export function useChatFeel(
     };
   }, [subscribe, sendAway, userId, stopTyping, loadReactions, storeReactions]);
 
-  /** Adds, changes or (with null) removes my reaction. The screen updates from the server's event. */
+  /**
+   * Adds, changes or (with null) removes my reaction. It shows at once and is
+   * taken back if the request fails, unless a newer choice has replaced it.
+   */
   const react = useCallback(
-    async (conversationId: string, peerId: string, message: { id: string; senderId: string; clientMessageId: string }, emoji: string | null) => {
-      try {
-        if (emoji === null) return await deleteReactionAction(conversationId, message.id);
-        const id = generateUuid();
-        const content = await encryptForConversation(conversationId, peerId, id, encodeReaction(targetKey(message), emoji));
-        return await putReactionAction(conversationId, message.id, id, content);
-      } catch {
-        return { ok: false as const, message: "Couldn’t react. Try again." };
-      }
+    (conversationId: string, peerId: string, message: { id: string; senderId: string; clientMessageId: string }, emoji: string | null) => {
+      const key = `${conversationId}:${message.id}`;
+      const id = emoji === null ? null : generateUuid();
+      const choice: Pending = { conversationId, messageId: message.id, clientReactionId: id, emoji };
+      pending.current.set(key, choice);
+      if (id && emoji) known.current.set(id, emoji);
+      const echoes = expected.current.get(key) ?? [];
+      echoes.push(id);
+      expected.current.set(key, echoes);
+      publish();
+
+      const send = async () => {
+        let content: string | null = null;
+        let res;
+        try {
+          if (id === null || emoji === null) {
+            res = await deleteReactionAction(conversationId, message.id);
+          } else {
+            content = await encryptForConversation(conversationId, peerId, id, encodeReaction(targetKey(message), emoji));
+            res = await putReactionAction(conversationId, message.id, id, content);
+          }
+        } catch {
+          res = { ok: false as const, message: "Couldn’t react. Try again." };
+        }
+        const latest = pending.current.get(key) === choice;
+        if (latest) pending.current.delete(key);
+        if (res.ok) {
+          // A slow answer must not undo what arrived after its own echo.
+          if (id && applied.current.has(id)) {
+            publish();
+            return res;
+          }
+          const event = { conversationId, messageId: message.id, userId, clientReactionId: id, content };
+          loading.current.forEach((since) => since.push(event));
+          storeReactions(conversationId, applyReaction(stored.current[conversationId] ?? {}, event));
+          return res;
+        }
+        const i = echoes.lastIndexOf(id);
+        if (i >= 0) echoes.splice(i, 1);
+        publish();
+        return latest ? res : { ok: true as const };
+      };
+      // One at a time per message, so the server ends on the newest choice.
+      const result = (queue.current.get(key) ?? Promise.resolve()).then(send);
+      queue.current.set(key, result);
+      return result;
     },
-    [],
+    [userId, publish, storeReactions],
   );
 
   return useMemo(() => ({ presence, typing, reactions, loadReactions, react }), [presence, typing, reactions, loadReactions, react]);

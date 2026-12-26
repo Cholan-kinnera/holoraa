@@ -68,8 +68,9 @@ test.describe("M12b: chat feel", () => {
     await expect(b.locator('meta[name="viewport"]')).toHaveAttribute("content", /interactive-widget=resizes-content/);
 
     // On touch, the actions appear after tapping the message.
-    await expect(threadB.getByRole("button", { name: "Reply" })).toBeHidden();
+    await expect(threadB.getByRole("button", { name: "Message options" })).toBeHidden();
     await threadB.getByText("lunch tomorrow?").tap();
+    await threadB.getByRole("button", { name: "Message options" }).click();
     await threadB.getByRole("button", { name: "Reply" }).click();
     await threadB.getByRole("textbox").fill("yes, one o'clock");
     await threadB.getByRole("button", { name: "Send message" }).click();
@@ -78,7 +79,7 @@ test.describe("M12b: chat feel", () => {
     await expect(a.locator("a.conv-row .conv-row__preview")).toHaveText("yes, one o'clock");
 
     // Alice reacts to the reply; Bob sees it, Alice can take it back.
-    await threadA.locator(".msg-row", { hasText: "one o'clock" }).getByRole("button", { name: "Message options" }).click();
+    await threadA.locator(".msg-row", { hasText: "one o'clock" }).getByRole("button", { name: "React", exact: true }).click();
     await threadA.getByRole("button", { name: "👍" }).click();
     await expect(threadB.locator(".msg-reaction")).toHaveText("👍");
     await expect(threadA.locator(".msg-reaction")).toHaveText("👍");

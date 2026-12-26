@@ -74,7 +74,7 @@ export function Composer({
   const noteId = useId();
 
   useEffect(() => {
-    if (focusOn) inputRef.current?.focus();
+    if (focusOn) inputRef.current?.focus({ preventScroll: true });
   }, [focusOn]);
 
   // Saves as I type; sending empties the box, which removes it. Text typed in

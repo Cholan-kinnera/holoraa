@@ -22,15 +22,14 @@ export function Reactions({
   if (reactions.length === 0) return null;
   return (
     <div className="msg-reactions">
-      {reactions.map((r) => (
-        <ReactionChip
-          key={r.userId}
-          conversationId={conversationId}
-          target={target}
-          reaction={r}
-          onRemove={r.userId === currentUserId ? onRemove : undefined}
-        />
-      ))}
+      {reactions.map((r) => {
+        const remove = r.userId === currentUserId ? onRemove : undefined;
+        return r.emoji ? (
+          <Chip key={r.userId} emoji={r.emoji} onRemove={remove} />
+        ) : (
+          <ReactionChip key={r.userId} conversationId={conversationId} target={target} reaction={r} onRemove={remove} />
+        );
+      })}
     </div>
   );
 }
@@ -57,11 +56,16 @@ function ReactionChip({
   const sent = decodeReaction(d.text, target);
   const emoji = REACTIONS.find((e) => e === sent);
   if (!emoji) return null;
+  return <Chip emoji={emoji} onRemove={onRemove} />;
+}
+
+function Chip({ emoji, onRemove }: { emoji: string; onRemove?: () => void }) {
+  // Keyed by the emoji, so a change of mind pops again.
   return onRemove ? (
-    <button type="button" className="msg-reaction msg-reaction--mine" onClick={onRemove} aria-label={`Remove your ${emoji} reaction`}>
+    <button key={emoji} type="button" className="msg-reaction msg-reaction--mine" onClick={onRemove} aria-label={`Remove your ${emoji} reaction`}>
       {emoji}
     </button>
   ) : (
-    <span className="msg-reaction">{emoji}</span>
+    <span key={emoji} className="msg-reaction">{emoji}</span>
   );
 }
