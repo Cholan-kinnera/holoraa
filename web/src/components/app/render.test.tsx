@@ -39,8 +39,17 @@ describe("app render", () => {
     expect(html).not.toContain("conv-row");
   });
 
-  it("renders the sign-in email step with an accessible field and no inline styles", () => {
+  it("renders password sign-in by default", () => {
     const html = renderToStaticMarkup(<SignInForm expired={false} />);
+    expect(html).toContain('autoComplete="username"');
+    expect(html).toContain('autoComplete="current-password"');
+    expect(html).toContain("Create account");
+    expect(html).toContain("Forgot password?");
+    expect(html).not.toMatch(/\sstyle="/);
+  });
+
+  it("renders the sign-up email step with an accessible field and no inline styles", () => {
+    const html = renderToStaticMarkup(<SignInForm expired={false} mode="signup" />);
     expect(html).toContain('name="email"');
     expect(html).toContain("Send code");
     expect(html).not.toMatch(/\sstyle="/);

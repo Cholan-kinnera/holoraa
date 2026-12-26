@@ -244,6 +244,12 @@ Approved by the owner in chat on 2026-12-26 ("complete all phases step by step")
 - **Scope:** web app manifest and icons, service worker with an offline screen (no caching of pages or messages), Web Push notifications with no content, sent only to people not in front of Holoraa, ending with the session. Free hosting tier: the API can be slow to wake.
 - **Gates:** `make check-all` and the two-browser tests pass; database tests cover ownership, the host allowlist and sign-out; review before commit.
 
+## M15: Sign-in, settings, chat essentials and Holories
+
+Approved by the owner in chat on 2026-12-26 (plan: icon, password sign-in, settings and themes, chat essentials with pull-up temp chat, Holories, kept moments). One pull request each.
+
+- **Gates:** `make check-all` and the two-browser tests pass; phone and desktop screenshots inspected; review before commit for sign-in, migrations and contract changes.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

@@ -26,6 +26,8 @@ const validUser = {
 
 const signedInSession = {
   state: "signed-in" as const,
+  hasPassword: true,
+  canSetPassword: false,
   user: validUser,
   csrfToken: "mock-csrf-token",
 };

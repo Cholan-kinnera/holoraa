@@ -54,7 +54,7 @@ function useIsClient(): boolean {
   return useSyncExternalStore(noop, () => true, () => false);
 }
 
-const LABELS = ["Message requests first", "Read on every device", "Back in order after offline", "Code sign-in, no password"];
+const LABELS = ["Message requests first", "Read on every device", "Back in order after offline", "Email-verified accounts"];
 
 export function PhoneDemo() {
   const isClient = useIsClient();

@@ -13,6 +13,7 @@ import {
   getPublicProfile,
   saveProfile,
   searchUsers,
+  setPassword,
   signOut,
   unfollowUser,
   uploadAvatar,
@@ -21,10 +22,11 @@ import {
   type Notification,
   type UserSummary,
 } from "@/lib/auth/flows";
-import { applyCookies, clearSessionCookies, currentCookieHeader, readOnlyContext, requestContext } from "@/lib/auth/server";
+import { applyCookies, clearSessionCookies, currentCookieHeader, getSession, readOnlyContext, requestContext } from "@/lib/auth/server";
 import {
   validateBio,
   validateDisplayName,
+  validatePassword,
   validateUsername,
 } from "@/lib/auth/validation";
 import { AVATAR_MAX_BYTES, CHARACTERS, characterPath } from "@/lib/avatars";
@@ -32,6 +34,48 @@ import { AVATAR_MAX_BYTES, CHARACTERS, characterPath } from "@/lib/avatars";
 export interface ProfileState {
   status: "idle" | "saved" | "error";
   message: string | null;
+  /** The password was refused; signing in with a code again can get past it. */
+  reauth?: boolean;
+}
+
+export interface PasswordFormState {
+  error: string | null;
+  reauth?: boolean;
+}
+
+/** Sets or changes the password, then goes to the app. */
+export async function setPasswordAction(_previous: PasswordFormState, formData: FormData): Promise<PasswordFormState> {
+  const password = String(formData.get("password") ?? "");
+  const current = formData.get("currentPassword");
+  if (current !== null && (typeof current !== "string" || current.length < 1 || current.length > 128)) {
+    return { error: "Enter your current password." };
+  }
+  const session = await getSession();
+  if (session.state === "signed-out" || session.state === "expired") {
+    redirect("/sign-in?expired=1");
+  }
+  const forbidden = session.state === "signed-in" ? [session.user.username ?? "", session.user.email] : [];
+  const invalid = validatePassword(password, ...forbidden);
+  if (invalid !== null) {
+    return { error: invalid };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { error: context.message };
+  }
+  const result = await setPassword(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    password,
+    currentPassword: current ?? undefined,
+  });
+  if (!result.ok) {
+    if (result.expired === true) {
+      redirect("/sign-in?expired=1");
+    }
+    return { error: result.message, reauth: result.reauth };
+  }
+  redirect("/app");
 }
 
 /**
@@ -94,16 +138,22 @@ export async function deleteAccountAction(
   redirect("/?deleted=1");
 }
 
-/** Saves the profile. An empty bio is sent as null, which clears it. */
+/**
+ * Saves the profile. An empty bio is sent as null, which clears it. Setup also
+ * sends a password, saved after the profile.
+ */
 export async function updateProfileAction(_previous: ProfileState, formData: FormData): Promise<ProfileState> {
   const username = String(formData.get("username") ?? "").trim();
   const displayName = String(formData.get("displayName") ?? "").trim();
   const bio = String(formData.get("bio") ?? "").trim();
+  const isSetup = formData.get("isSetup") === "1";
+  const password = isSetup ? formData.get("password") : null;
 
   const problem = [
     validateUsername(username),
     validateDisplayName(displayName),
     validateBio(bio),
+    password === null ? null : validatePassword(String(password), username),
   ].find((message): message is string => message !== null);
   if (problem !== undefined) {
     return { status: "error", message: problem };
@@ -132,7 +182,20 @@ export async function updateProfileAction(_previous: ProfileState, formData: For
 
   // Refresh the layout so the setup banner and the menu show the saved profile.
   revalidatePath("/app", "layout");
-  if (formData.get("isSetup") === "1") {
+  if (password !== null) {
+    const saved = await setPassword(context.client, {
+      origin: context.origin,
+      cookieHeader: await currentCookieHeader(),
+      password: String(password),
+    });
+    if (!saved.ok) {
+      if (saved.expired === true) {
+        redirect("/sign-in?expired=1");
+      }
+      return { status: "error", message: saved.message, reauth: saved.reauth };
+    }
+  }
+  if (isSetup) {
     redirect("/app");
   }
   return { status: "saved", message: "Profile saved." };

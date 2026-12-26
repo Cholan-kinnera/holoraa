@@ -134,6 +134,79 @@ paths:
                 $ref: "#/components/schemas/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/auth/password/sign-in:
+    post:
+      operationId: signInWithPassword
+      summary: Sign in with a username or email and a password
+      description: |
+        Starts a session and sets the session cookie, revoking any session the
+        request carries. An unknown account, an account without a password and a
+        wrong password are the same 401. Requires an allowed Origin header.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordSignInRequest"
+      responses:
+        "200":
+          description: Signed in. The session cookie is set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+        "429":
+          description: Too many wrong passwords. Retry-After gives the wait in seconds.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/me/password:
+    put:
+      operationId: setPassword
+      summary: Set or change the caller's password
+      description: |
+        Needs the current password, or a session started with an email code in the
+        last 15 minutes (first password and reset). Signs out every other session.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPasswordRequest"
+      responses:
+        "204":
+          description: Saved.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+        "429":
+          description: Too many wrong passwords. Retry-After gives the wait in seconds.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/auth/session:
     get:
       operationId: getCurrentSession
@@ -1509,6 +1582,34 @@ components:
           type: string
           pattern: "^[0-9]{6}$"
           description: Six digits.
+    PasswordSignInRequest:
+      type: object
+      additionalProperties: false
+      required: [identifier, password]
+      properties:
+        identifier:
+          type: string
+          minLength: 3
+          maxLength: 254
+          description: A username or an email address.
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+    SetPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password:
+          type: string
+          minLength: 10
+          maxLength: 128
+          description: Must differ from the username and email.
+        currentPassword:
+          type: string
+          minLength: 1
+          maxLength: 128
     User:
       type: object
       additionalProperties: false
@@ -1547,8 +1648,13 @@ components:
     CurrentSessionResponse:
       type: object
       additionalProperties: false
-      required: [user, csrfToken]
+      required: [user, csrfToken, hasPassword, canSetPassword]
       properties:
+        hasPassword:
+          type: boolean
+        canSetPassword:
+          type: boolean
+          description: A password can be set now without the current one.
         user:
           $ref: "#/components/schemas/User"
         csrfToken:

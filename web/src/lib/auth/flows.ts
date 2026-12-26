@@ -12,7 +12,7 @@ import { parseSetCookie, type AppliedCookie } from "./cookies";
 export type User = components["schemas"]["User"];
 
 export type SessionState =
-  | { state: "signed-in"; user: User; csrfToken: string }
+  | { state: "signed-in"; user: User; csrfToken: string; hasPassword: boolean; canSetPassword: boolean }
   | { state: "signed-out" }
   | { state: "expired" }
   | { state: "unavailable" };
@@ -47,6 +47,17 @@ export const MESSAGES = {
     401: "That code is invalid or has expired. Request a new one.",
     403: REFUSED,
     429: "Too many wrong attempts from this connection. Wait a few minutes.",
+  },
+  password: {
+    400: "Enter your username or email and your password.",
+    401: "Wrong username, email or password.",
+    403: REFUSED,
+    429: "Too many wrong passwords. Wait 15 minutes, or use Forgot password.",
+  },
+  setPassword: {
+    400: "Use a password of 10 to 128 characters, not your username or email.",
+    403: "Enter your current password, or sign in with a code again.",
+    429: "Too many wrong passwords. Wait 15 minutes and try again.",
   },
   profile: {
     400: "Check the fields and try again.",
@@ -104,7 +115,8 @@ export async function loadSession(client: ApiClient, cookieHeader: string | null
       headers: { cookie: cookieHeader },
     });
     if (response.status === 200 && data) {
-      return { state: "signed-in", user: data.user, csrfToken: data.csrfToken };
+      const { user, csrfToken, hasPassword, canSetPassword } = data;
+      return { state: "signed-in", user, csrfToken, hasPassword, canSetPassword };
     }
     if (response.status === 401) {
       return { state: "expired" };
@@ -146,6 +158,57 @@ export async function verifyCode(
     }
     return { ok: false, message: messageFor(response.status, MESSAGES.verify) };
   });
+}
+
+export async function signInWithPassword(
+  client: ApiClient,
+  input: { origin: string; cookieHeader: string | null; identifier: string; password: string },
+): Promise<FlowResult<{ user: User; cookies: AppliedCookie[] }>> {
+  return attempt(async (): Promise<FlowResult<{ user: User; cookies: AppliedCookie[] }>> => {
+    const { data, response } = await client.POST("/v1/auth/password/sign-in", {
+      headers: requestHeaders(input.origin, input.cookieHeader),
+      body: { identifier: input.identifier, password: input.password },
+    });
+    if (response.status === 200 && data) {
+      return { ok: true, user: data.user, cookies: setCookiesOf(response) };
+    }
+    return { ok: false, message: messageFor(response.status, MESSAGES.password) };
+  });
+}
+
+/** reauth marks a refusal that signing in with a code again can get past. */
+export type SetPasswordResult = { ok: true } | (FlowFailure & { reauth?: boolean });
+
+export async function setPassword(
+  client: ApiClient,
+  input: { origin: string; cookieHeader: string | null; password: string; currentPassword?: string },
+): Promise<SetPasswordResult> {
+  try {
+    const session = await loadSession(client, input.cookieHeader);
+    if (session.state === "unavailable") {
+      return { ok: false, message: UNAVAILABLE };
+    }
+    if (session.state !== "signed-in") {
+      return { ok: false, message: MESSAGES.profile.expired, expired: true };
+    }
+    const { error, response } = await client.PUT("/v1/me/password", {
+      headers: requestHeaders(input.origin, input.cookieHeader, session.csrfToken),
+      body: { password: input.password, currentPassword: input.currentPassword },
+    });
+    if (response.status === 204) {
+      return { ok: true };
+    }
+    if (response.status === 401) {
+      return { ok: false, message: MESSAGES.profile.expired, expired: true };
+    }
+    if (response.status === 403) {
+      // The one place API text is shown: the problem detail says which proof is missing.
+      return { ok: false, message: error?.detail ?? MESSAGES.setPassword[403], reauth: true };
+    }
+    return { ok: false, message: messageFor(response.status, MESSAGES.setPassword) };
+  } catch {
+    return { ok: false, message: UNAVAILABLE };
+  }
 }
 
 /** Revokes the session. With no session there is nothing to revoke, so the call succeeds. */

@@ -38,8 +38,8 @@ const (
 	MaxSendsPerEmailPerHour  = 5
 	MaxSendsPerIPPerHour     = 20
 	MaxFailuresPerIPPer15Min = 30
-	SessionIdleTTL           = 14 * 24 * time.Hour
-	SessionAbsoluteTTL       = 30 * 24 * time.Hour
+	SessionIdleTTL           = 30 * 24 * time.Hour
+	SessionAbsoluteTTL       = 90 * 24 * time.Hour
 
 	// touchInterval limits how often a valid request writes last_seen_at.
 	touchInterval = 5 * time.Minute
@@ -78,12 +78,14 @@ type Service struct {
 	secret []byte
 	mail   mail.Sender
 	rnd    io.Reader
+	// iterations is the PBKDF2 work factor for new hashes; tests lower it.
+	iterations int
 }
 
 // New returns a Service. secret must be at least 32 bytes (checked by config).
 // rnd supplies randomness; production passes crypto/rand.Reader.
 func New(pool *pgxpool.Pool, secret []byte, sender mail.Sender, rnd io.Reader) *Service {
-	return &Service{pool: pool, secret: secret, mail: sender, rnd: rnd}
+	return &Service{pool: pool, secret: secret, mail: sender, rnd: rnd, iterations: passwordIterations}
 }
 
 // SendCode creates a challenge and emails the code. It returns the challenge
@@ -286,6 +288,18 @@ func (s *Service) VerifyCode(ctx context.Context, challengeID, code, clientIP, p
 		return VerifyResult{}, err
 	}
 
+	res, err := s.startSession(ctx, tx, userID, presentedToken, true)
+	if err != nil {
+		return VerifyResult{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return VerifyResult{}, fmt.Errorf("commit sign-in: %w", err)
+	}
+	return res, nil
+}
+
+// startSession revokes the presented session, if any, and inserts a new one.
+func (s *Service) startSession(ctx context.Context, tx pgx.Tx, userID, presentedToken string, viaCode bool) (VerifyResult, error) {
 	var revokedSessionID string
 	if presentedToken != "" {
 		err := tx.QueryRow(ctx,
@@ -303,13 +317,10 @@ func (s *Service) VerifyCode(ctx context.Context, challengeID, code, clientIP, p
 		return VerifyResult{}, fmt.Errorf("new token: %w", err)
 	}
 	if _, err := tx.Exec(ctx,
-		`INSERT INTO sessions (user_id, token_hash, idle_expires_at, absolute_expires_at)
-		 VALUES ($1, $2, now() + make_interval(secs => $3), now() + make_interval(secs => $4))`,
-		userID, tokenHash(token), SessionIdleTTL.Seconds(), SessionAbsoluteTTL.Seconds()); err != nil {
+		`INSERT INTO sessions (user_id, token_hash, idle_expires_at, absolute_expires_at, via_code)
+		 VALUES ($1, $2, now() + make_interval(secs => $3), now() + make_interval(secs => $4), $5)`,
+		userID, tokenHash(token), SessionIdleTTL.Seconds(), SessionAbsoluteTTL.Seconds(), viaCode); err != nil {
 		return VerifyResult{}, fmt.Errorf("insert session: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return VerifyResult{}, fmt.Errorf("commit sign-in: %w", err)
 	}
 	return VerifyResult{UserID: userID, Token: token, RevokedSessionID: revokedSessionID}, nil
 }

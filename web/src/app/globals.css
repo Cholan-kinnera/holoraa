@@ -1387,38 +1387,73 @@ select:focus-visible {
 /* ---------- Auth screens and forms (slice 2) ---------- */
 
 .auth {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
-  place-items: center;
-  padding: var(--space-6) var(--space-4);
-  position: relative;
-  overflow: hidden;
-}
-
-.auth__backdrop {
-  position: absolute;
-  top: 30%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 520px;
-  height: 520px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(124, 140, 255, 0.09) 0%, rgba(0, 0, 0, 0) 70%);
-  pointer-events: none;
-  filter: blur(80px);
+  justify-items: center;
+  align-content: start;
+  padding: var(--space-8) var(--space-5);
 }
 
 .auth__card {
-  width: min(100%, 28rem);
-  border-radius: var(--radius-lg);
-  padding: var(--space-7);
+  width: min(100%, 24rem);
   display: grid;
   gap: var(--space-5);
-  background: var(--bg-oled-surface);
-  border: 1px solid var(--line-strong);
-  box-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.04);
-  position: relative;
-  z-index: 10;
+}
+
+.auth__card--center {
+  justify-items: center;
+  text-align: center;
+}
+
+.auth__brand {
+  justify-self: center;
+}
+
+.auth .auth__title {
+  margin: 0;
+  text-align: center;
+}
+
+.auth__links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.auth__links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--accent-strong);
+}
+
+.auth__links a:only-child {
+  margin-inline: auto;
+}
+
+.auth__note {
+  margin: 0;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--paper-muted);
+}
+
+.auth .btn--sm {
+  min-height: 2.75rem;
+}
+
+@media (min-width: 48rem) {
+  .auth {
+    align-content: center;
+  }
+  .auth__card {
+    width: 26rem;
+    padding: var(--space-7);
+    border-radius: var(--radius-lg);
+    background: var(--bg-oled-surface);
+    border: 1px solid var(--line-strong);
+  }
 }
 
 .auth__title,
@@ -1429,78 +1464,6 @@ select:focus-visible {
   font-size: clamp(1.75rem, 4vw, 2.25rem);
   line-height: 1.1;
   letter-spacing: -0.015em;
-}
-
-.auth__footnote {
-  margin: 0;
-  font-size: 0.875rem;
-}
-
-.auth__divider {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: var(--space-1) 0;
-}
-
-.auth__divider-line {
-  flex: 1;
-  height: 1px;
-  background: var(--line);
-}
-
-.auth__divider-text {
-  font-size: 0.75rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--paper-faint);
-  font-weight: 500;
-}
-
-.auth__planned {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.auth__oauth-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-3);
-  width: 100%;
-  font-size: 0.875rem;
-  opacity: 0.6;
-  cursor: not-allowed;
-  border-color: var(--line);
-}
-
-.auth__oauth-btn:hover {
-  border-color: var(--line);
-  color: var(--paper);
-}
-
-.auth__hint {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--paper-faint);
-  text-align: center;
-}
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.125rem 0.5rem;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  border-radius: var(--radius-pill);
-}
-
-.badge--neutral {
-  background: var(--ink-800);
-  color: var(--paper-muted);
-  border: 1px solid var(--line-strong);
 }
 
 .form {
@@ -1557,7 +1520,7 @@ select:focus-visible {
   background: var(--ink-900);
   color: var(--paper);
   font: inherit;
-  font-size: 0.9375rem;
+  font-size: 1rem; /* under 16px iOS zooms on focus */
   transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
@@ -1576,6 +1539,29 @@ select:focus-visible {
 .input:disabled,
 .textarea:disabled {
   opacity: 0.6;
+}
+
+.password-field {
+  position: relative;
+}
+
+.password-field .input {
+  padding-right: 4.5rem;
+}
+
+.password-field__toggle {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  min-width: 4rem;
+  border: none;
+  background: none;
+  border-radius: var(--radius-sm);
+  color: var(--accent-strong);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .input--code {

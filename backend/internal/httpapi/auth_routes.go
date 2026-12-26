@@ -228,6 +228,8 @@ func (d Deps) registerAuthRoutes(v1 chi.Router) {
 
 	v1.With(origin).Post("/auth/otp", d.sendCode)
 	v1.With(origin).Post("/auth/otp/verify", d.verifyCode)
+	v1.With(origin).Post("/auth/password/sign-in", d.signInWithPassword)
+	v1.With(origin, session, csrf).Put("/me/password", d.setPassword)
 	v1.With(session).Get("/auth/session", d.currentSession)
 	v1.With(origin, session, csrf).Post("/auth/logout", d.logout)
 }
@@ -273,16 +275,72 @@ func (d Deps) verifyCode(w http.ResponseWriter, r *http.Request) {
 		d.writeDecodeProblem(w, r, err)
 		return
 	}
-	// A presented session is rotated: sign-in always issues a new one.
-	presented := ""
-	if c, err := r.Cookie(d.Security.CookieName); err == nil {
-		presented = c.Value
-	}
-	res, err := d.Auth.VerifyCode(r.Context(), body.ChallengeID, body.Code, d.clientIP(r), presented)
+	res, err := d.Auth.VerifyCode(r.Context(), body.ChallengeID, body.Code, d.clientIP(r), d.presentedToken(r))
 	if err != nil {
 		d.authProblem(w, r, err, "verify code")
 		return
 	}
+	d.signedIn(w, r, res)
+}
+
+type passwordSignInRequest struct {
+	Identifier string `json:"identifier"`
+	Password   string `json:"password"`
+}
+
+func (d Deps) signInWithPassword(w http.ResponseWriter, r *http.Request) {
+	var body passwordSignInRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		d.writeDecodeProblem(w, r, err)
+		return
+	}
+	res, err := d.Auth.SignInWithPassword(r.Context(), body.Identifier, body.Password, d.clientIP(r), d.presentedToken(r))
+	if err != nil {
+		d.authProblem(w, r, err, "password sign-in")
+		return
+	}
+	d.signedIn(w, r, res)
+}
+
+type setPasswordRequest struct {
+	Password        string `json:"password"`
+	CurrentPassword string `json:"currentPassword"`
+}
+
+func (d Deps) setPassword(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	var body setPasswordRequest
+	if err := decodeJSON(w, r, &body); err != nil {
+		d.writeDecodeProblem(w, r, err)
+		return
+	}
+	revoked, err := d.Auth.SetPassword(r.Context(), sess, body.Password, body.CurrentPassword, d.clientIP(r))
+	if err != nil {
+		d.authProblem(w, r, err, "set password")
+		return
+	}
+	if d.Hub != nil {
+		for _, id := range revoked {
+			d.Hub.CloseSession(id, realtime.StatusSessionEnded, "session ended")
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// presentedToken is the session the request carried; sign-in rotates it.
+func (d Deps) presentedToken(r *http.Request) string {
+	if c, err := r.Cookie(d.Security.CookieName); err == nil {
+		return c.Value
+	}
+	return ""
+}
+
+// signedIn answers a successful sign-in of either kind.
+func (d Deps) signedIn(w http.ResponseWriter, r *http.Request, res auth.VerifyResult) {
 	if res.RevokedSessionID != "" && d.Hub != nil {
 		d.Hub.CloseSession(res.RevokedSessionID, realtime.StatusSessionEnded, "session ended")
 	}
@@ -298,8 +356,10 @@ func (d Deps) verifyCode(w http.ResponseWriter, r *http.Request) {
 }
 
 type currentSessionResponse struct {
-	User      userBody `json:"user"`
-	CSRFToken string   `json:"csrfToken"`
+	User           userBody `json:"user"`
+	CSRFToken      string   `json:"csrfToken"`
+	HasPassword    bool     `json:"hasPassword"`
+	CanSetPassword bool     `json:"canSetPassword"`
 }
 
 func (d Deps) currentSession(w http.ResponseWriter, r *http.Request) {
@@ -314,9 +374,17 @@ func (d Deps) currentSession(w http.ResponseWriter, r *http.Request) {
 		d.writeProblem(w, r, http.StatusInternalServerError, "An internal error occurred.")
 		return
 	}
+	hasPassword, canSet, err := d.Auth.PasswordState(r.Context(), sess)
+	if err != nil {
+		d.Log.ErrorContext(r.Context(), "read password state", "error", err.Error())
+		d.writeProblem(w, r, http.StatusInternalServerError, "An internal error occurred.")
+		return
+	}
 	writeJSON(w, r, http.StatusOK, currentSessionResponse{
-		User:      toUserBody(me),
-		CSRFToken: d.Auth.CSRFToken(sess.ID),
+		User:           toUserBody(me),
+		CSRFToken:      d.Auth.CSRFToken(sess.ID),
+		HasPassword:    hasPassword,
+		CanSetPassword: canSet,
 	})
 }
 
@@ -391,6 +459,17 @@ func (d Deps) authProblem(w http.ResponseWriter, r *http.Request, err error, op 
 		d.writeProblem(w, r, http.StatusBadRequest, "The request is not valid.")
 	case errors.Is(err, auth.ErrInvalidCode):
 		d.writeProblem(w, r, http.StatusUnauthorized, "The code is invalid or has expired.")
+	case errors.Is(err, auth.ErrBadCredentials):
+		d.writeProblem(w, r, http.StatusUnauthorized, "The username, email or password is wrong.")
+	case errors.Is(err, auth.ErrPasswordRejected):
+		d.writeProblem(w, r, http.StatusBadRequest, "Use 10 to 128 characters that are not your username or email.")
+	case errors.Is(err, auth.ErrCodeRequired):
+		d.writeProblem(w, r, http.StatusForbidden, "Sign in with an email code again to set a password.")
+	case errors.Is(err, auth.ErrWrongPassword):
+		d.writeProblem(w, r, http.StatusForbidden, "The current password is wrong.")
+	case errors.Is(err, auth.ErrUnauthenticated):
+		d.clearSessionCookie(w)
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
 	case errors.Is(err, auth.ErrSendFailed):
 		d.writeProblem(w, r, http.StatusServiceUnavailable, "The code could not be sent. Try again shortly.")
 	case errors.As(err, &rl):

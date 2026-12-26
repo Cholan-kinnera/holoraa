@@ -29,7 +29,8 @@ export default function PrivacyPage() {
 
         <h2>What we store</h2>
         <ul>
-          <li>Your email address, to send you sign-in codes.</li>
+          <li>Your email address, to send you a code when you create an account or reset your password.</li>
+          <li>Your password, only as a salted hash. We can&apos;t read it.</li>
           <li>Your profile: username, display name and anything else you add to it.</li>
           <li>
             Your profile picture, if you add one. It is re-encoded to remove hidden details such as location. Signed-in
@@ -62,7 +63,8 @@ export default function PrivacyPage() {
 
         <h2>What we protect</h2>
         <ul>
-          <li>Sign-in codes are stored only as keyed hashes and expire after ten minutes.</li>
+          <li>Passwords are stored only as salted hashes.</li>
+          <li>Emailed codes are stored only as keyed hashes and expire after ten minutes.</li>
           <li>IP addresses are used only for rate limits and are stored only as keyed hashes.</li>
           <li>Everything travels over encrypted connections (HTTPS).</li>
           <li>
@@ -115,7 +117,7 @@ export default function PrivacyPage() {
         <ul>
           <li>Render hosts the app and API.</li>
           <li>Neon hosts the database.</li>
-          <li>Resend delivers sign-in emails, so it sees your email address and the code.</li>
+          <li>Resend delivers our code emails, so it sees your email address and the code.</li>
         </ul>
       </main>
       <Footer />

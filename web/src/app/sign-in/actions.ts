@@ -2,9 +2,9 @@
 
 import { redirect } from "next/navigation";
 
-import { sendCode, verifyCode } from "@/lib/auth/flows";
+import { sendCode, signInWithPassword, verifyCode } from "@/lib/auth/flows";
 import { applyCookies, currentCookieHeader, requestContext } from "@/lib/auth/server";
-import { validateCode, validateEmail } from "@/lib/auth/validation";
+import { validateCode, validateEmail, validateIdentifier } from "@/lib/auth/validation";
 
 export interface SendCodeState {
   challenge: { challengeId: string; email: string } | null;
@@ -22,6 +22,47 @@ export interface ResendCodeState {
 }
 
 const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+export interface PasswordState {
+  /** Kept so a failed attempt does not empty the field. The password is never returned. */
+  identifier: string;
+  error: string | null;
+}
+
+export async function passwordSignInAction(_previous: PasswordState, formData: FormData): Promise<PasswordState> {
+  const identifier = String(formData.get("identifier") ?? "").trim();
+  const password = String(formData.get("password") ?? "");
+  const invalid = validateIdentifier(identifier);
+  if (invalid !== null) {
+    return { identifier: "", error: invalid };
+  }
+  if (password.length < 1 || password.length > 128) {
+    return { identifier, error: "Enter your password." };
+  }
+
+  const context = await requestContext();
+  if (!context.ok) {
+    return { identifier, error: context.message };
+  }
+
+  const result = await signInWithPassword(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    identifier,
+    password,
+  });
+  if (!result.ok) {
+    return { identifier, error: result.message };
+  }
+  if (result.cookies.length === 0) {
+    return { identifier, error: "Sign-in could not start a session. Try again." };
+  }
+  await applyCookies(result.cookies);
+  if (!result.user.profileComplete || result.user.username === null) {
+    redirect("/app/profile?setup=1");
+  }
+  redirect("/app");
+}
 
 /** Step 1: asks the API to send a code. The response is the same for known and unknown addresses. */
 export async function sendCodeAction(_previous: SendCodeState, formData: FormData): Promise<SendCodeState> {
@@ -81,7 +122,8 @@ export async function verifyCodeAction(_previous: VerifyCodeState, formData: For
   if (!result.user.profileComplete || result.user.username === null) {
     redirect("/app/profile?setup=1");
   }
-  redirect("/app");
+  // A code on an existing account is a password reset, so a new password comes first.
+  redirect("/app/password");
 }
 
 /** Resends a code to the current email and returns the new challenge ID. */
