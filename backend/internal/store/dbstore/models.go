@@ -56,6 +56,8 @@ type ConversationMember struct {
 	JoinedAt                pgtype.Timestamptz `json:"joined_at"`
 	DeliveredSequence       int64              `json:"delivered_sequence"`
 	DeliveredAt             pgtype.Timestamptz `json:"delivered_at"`
+	Pinned                  bool               `json:"pinned"`
+	Muted                   bool               `json:"muted"`
 }
 
 type Device struct {

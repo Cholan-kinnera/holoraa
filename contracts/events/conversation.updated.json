@@ -66,6 +66,18 @@
             },
             "temporary": {
               "type": "boolean"
+            },
+            "sequenceNum": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "deliveredAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "readAt": {
+              "type": "string",
+              "format": "date-time"
             }
           }
         }

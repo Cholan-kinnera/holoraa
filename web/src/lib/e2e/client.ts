@@ -80,6 +80,8 @@ const results = new Map<string, Decoded>();
 const pending = new Set<string>();
 const devicesByConv = new Map<string, { at: number; devices: PublicDevice[] }>();
 const listeners = new Set<() => void>();
+/** Deleted messages, so a decrypt still running can't store their text again. */
+const forgotten = new Set<string>();
 
 const emit = () => listeners.forEach((l) => l());
 export function subscribe(listener: () => void): () => void {
@@ -280,7 +282,7 @@ export async function decode(conversationId: string, m: MessageRef): Promise<voi
         throw new E2EError("invalid");
       }
       out = { kind: "text", text: d.text, verified };
-      if (verified && !m.temporary) await putText(rec, ctx, d.text);
+      if (verified && !m.temporary && !forgotten.has(m.id)) await putText(rec, ctx, d.text);
     }
   } catch (err) {
     out = { kind: "unavailable", reason: err instanceof E2EError ? err.code : "no-device" };
@@ -310,6 +312,7 @@ export async function remember(
 
 /** Drops a deleted message's text from memory and from this browser. */
 export async function forget(messageId: string): Promise<void> {
+  forgotten.add(messageId);
   results.delete(messageId);
   emit();
   if (session) await deleteText(session.userId, messageId).catch(() => {});

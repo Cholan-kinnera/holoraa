@@ -88,13 +88,38 @@ export function compareTimestamps(a?: string | null, b?: string | null): number 
   return timeB - timeA;
 }
 
-/** Sorts conversations descending by last message timestamp or updated timestamp. */
+/** Pinned chats first, then by last message timestamp or updated timestamp. */
 export function sortConversationsByRecent(conversations: Conversation[]): Conversation[] {
   return [...conversations].sort((a, b) => {
     const timeA = a.lastMessage?.createdAt ?? a.updatedAt;
     const timeB = b.lastMessage?.createdAt ?? b.updatedAt;
-    return compareTimestamps(timeA, timeB);
+    return Number(!!b.pinned) - Number(!!a.pinned) || compareTimestamps(timeA, timeB);
   });
+}
+
+/** The chats the list shows: accepted ones and my own open requests. */
+export function chatList(conversations: Conversation[], userId: string | null, unreadOnly = false): Conversation[] {
+  return conversations.filter(
+    (c) =>
+      (c.status === "accepted" || (c.status === "pending" && c.initiatedBy === userId)) &&
+      (!unreadOnly || c.unreadCount > 0),
+  );
+}
+
+/** The tick beside my last message in the list, or null when it is not mine or not sent yet. */
+export function lastMessageTick(
+  c: Conversation,
+  ack: { delivered: number; read: number } | undefined,
+  userId: string | null,
+): "sent" | "delivered" | "read" | null {
+  const m = c.lastMessage;
+  if (!m || m.senderId !== userId || m.id.startsWith("opt-")) return null;
+  // The message's own times say what the server knew; live events arrive in
+  // peerAcks. Not c.lastMessageSequence: that never goes down on delete.
+  const seq = m.sequenceNum ?? Infinity;
+  if (m.readAt || seq <= (ack?.read ?? 0)) return "read";
+  if (m.deliveredAt || seq <= (ack?.delivered ?? 0)) return "delivered";
+  return "sent";
 }
 
 /** Returns the list with one conversation's unread count set to 0 (same array if nothing changes). */
@@ -322,6 +347,7 @@ export type MessagingAction =
       type: "REALTIME_MESSAGE_DELIVERED";
       payload: MessageDeliveredPayload;
     }
+  | { type: "PREFERENCES_UPDATED"; conversationId: string; pinned?: boolean; muted?: boolean }
   | { type: "TEMP_UPDATED"; conversationId: string; enabled: boolean }
   /** After a reconnect: temporary messages may have been deleted unseen. */
   | { type: "FORGET_TEMP_CHATS"; conversationIds: string[] }
@@ -581,6 +607,9 @@ function reduce(
                     content: newestFromFetch.content,
                     temporary: newestFromFetch.temporary,
                     createdAt: newestFromFetch.createdAt,
+                    sequenceNum: newestFromFetch.sequenceNum || undefined,
+                    deliveredAt: newestFromFetch.deliveredAt ?? undefined,
+                    readAt: newestFromFetch.readAt ?? undefined,
                   },
                 }
               : c,
@@ -623,6 +652,7 @@ function reduce(
               content: action.optimisticMessage.content,
               temporary: action.optimisticMessage.temporary ?? false,
               createdAt: action.optimisticMessage.createdAt,
+              sequenceNum: action.optimisticMessage.sequenceNum || undefined,
             },
           };
         }
@@ -667,6 +697,9 @@ function reduce(
                     content: confirmed.content,
                     temporary: confirmed.temporary ?? false,
                     createdAt: confirmed.createdAt,
+                    sequenceNum: confirmed.sequenceNum || undefined,
+                    deliveredAt: confirmed.deliveredAt ?? undefined,
+                    readAt: confirmed.readAt ?? undefined,
                   },
                 }
               : c,
@@ -767,6 +800,7 @@ function reduce(
                 content: p.content,
                 temporary: p.temporary,
                 createdAt: p.createdAt,
+                sequenceNum: p.sequenceNum || undefined,
               },
             }
           : c,
@@ -810,6 +844,16 @@ function reduce(
         messages: { ...state.messages, [conversationId]: updated },
       };
     }
+
+    case "PREFERENCES_UPDATED":
+      return {
+        ...state,
+        conversations: sortConversationsByRecent(
+          state.conversations.map((c) =>
+            c.id === action.conversationId ? { ...c, pinned: action.pinned ?? c.pinned, muted: action.muted ?? c.muted } : c,
+          ),
+        ),
+      };
 
     case "TEMP_UPDATED":
       return {

@@ -93,6 +93,8 @@ SELECT
     c.temp_on,
     cm.last_read_sequence,
     cm.receipt_sequence,
+    cm.pinned,
+    cm.muted,
     (CASE WHEN c.user_a_id = @user_id::uuid THEN c.user_b_id ELSE c.user_a_id END)::uuid AS peer_id,
     u.username AS peer_username,
     u.display_name AS peer_display_name,
@@ -111,12 +113,17 @@ SELECT
     COALESCE(lm.content, '')::text AS last_message_content,
     COALESCE(lm.client_message_id::text, '')::text AS last_message_client_id,
     lm.created_at AS last_message_created_at,
-    COALESCE(lm.temporary, false)::boolean AS last_message_temporary
+    COALESCE(lm.temporary, false)::boolean AS last_message_temporary,
+    COALESCE(lm.sequence_num, 0)::bigint AS last_message_sequence_num,
+    -- The same stored times the thread shows, so a block or a receipts change
+    -- never turns an old tick backwards.
+    lm.delivered_at AS last_message_delivered_at,
+    lm.read_at AS last_message_read_at
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = @user_id::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = @user_id::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, client_message_id, content, created_at, temporary
+    SELECT id, sender_id, client_message_id, content, created_at, temporary, sequence_num, delivered_at, read_at
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC
@@ -136,6 +143,8 @@ SELECT
     c.temp_on,
     cm.last_read_sequence,
     cm.receipt_sequence,
+    cm.pinned,
+    cm.muted,
     (CASE WHEN c.user_a_id = @user_id::uuid THEN c.user_b_id ELSE c.user_a_id END)::uuid AS peer_id,
     u.username AS peer_username,
     u.display_name AS peer_display_name,
@@ -154,12 +163,17 @@ SELECT
     COALESCE(lm.content, '')::text AS last_message_content,
     COALESCE(lm.client_message_id::text, '')::text AS last_message_client_id,
     lm.created_at AS last_message_created_at,
-    COALESCE(lm.temporary, false)::boolean AS last_message_temporary
+    COALESCE(lm.temporary, false)::boolean AS last_message_temporary,
+    COALESCE(lm.sequence_num, 0)::bigint AS last_message_sequence_num,
+    -- The same stored times the thread shows, so a block or a receipts change
+    -- never turns an old tick backwards.
+    lm.delivered_at AS last_message_delivered_at,
+    lm.read_at AS last_message_read_at
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = @user_id::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = @user_id::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, client_message_id, content, created_at, temporary
+    SELECT id, sender_id, client_message_id, content, created_at, temporary, sequence_num, delivered_at, read_at
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC
@@ -175,14 +189,14 @@ VALUES ($1, $2);
 -- name: GetConversationMember :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
        receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
-       delivered_sequence, delivered_at, joined_at
+       delivered_sequence, delivered_at, joined_at, pinned, muted
 FROM conversation_members
 WHERE conversation_id = $1 AND user_id = $2;
 
 -- name: GetConversationMemberForUpdate :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
        receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
-       delivered_sequence, delivered_at, joined_at
+       delivered_sequence, delivered_at, joined_at, pinned, muted
 FROM conversation_members
 WHERE conversation_id = $1 AND user_id = $2
 FOR UPDATE;
@@ -190,10 +204,16 @@ FOR UPDATE;
 -- name: GetConversationMembers :many
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
        receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
-       delivered_sequence, delivered_at, joined_at
+       delivered_sequence, delivered_at, joined_at, pinned, muted
 FROM conversation_members
 WHERE conversation_id = $1
 ORDER BY joined_at ASC;
+
+-- name: SetConversationPreferences :execrows
+UPDATE conversation_members
+SET pinned = COALESCE(sqlc.narg('pinned')::boolean, pinned),
+    muted = COALESCE(sqlc.narg('muted')::boolean, muted)
+WHERE conversation_id = @conversation_id::uuid AND user_id = @user_id::uuid;
 
 -- name: UpdatePrivateReadWatermark :one
 UPDATE conversation_members

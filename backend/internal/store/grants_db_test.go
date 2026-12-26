@@ -59,6 +59,7 @@ func TestRuntimeRoleCanDoWhatTheCodeDoes(t *testing.T) {
 	exec("UPDATE conversations SET status = 'accepted', accepted_at = now(), updated_at = now() WHERE false")
 	exec("UPDATE users SET last_seen_at = now() WHERE false")
 	exec("SELECT 1 FROM conversation_members WHERE false FOR UPDATE")
+	exec("UPDATE conversation_members SET pinned = true, muted = true WHERE false")
 	exec("DELETE FROM messages WHERE false")
 	exec(`INSERT INTO push_subscriptions (endpoint, user_id, session_id)
 		SELECT 'x', user_id, id FROM sessions WHERE false

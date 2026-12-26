@@ -282,6 +282,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/conversations/{id}/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pin or mute a conversation for the caller */
+        put: operations["setConversationPreferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/conversations/{id}/temp": {
         parameters: {
             query?: never;
@@ -997,10 +1014,19 @@ export interface components {
             peer: components["schemas"]["PublicProfile"];
             lastMessage?: components["schemas"]["MessageSnippet"];
             unreadCount: number;
+            /** @description The caller's own choice; the other person is never told. */
+            pinned?: boolean;
+            /** @description The caller gets no sound or notification for this chat. */
+            muted?: boolean;
             /** Format: date-time */
             updatedAt: string;
             /** Format: date-time */
             createdAt: string;
+        };
+        /** @description Only the fields sent are changed. */
+        ConversationPreferences: {
+            pinned?: boolean;
+            muted?: boolean;
         };
         Message: {
             temporary?: boolean;
@@ -1026,6 +1052,11 @@ export interface components {
             readAt?: string | null;
         };
         MessageSnippet: {
+            sequenceNum?: number;
+            /** Format: date-time */
+            deliveredAt?: string;
+            /** Format: date-time */
+            readAt?: string;
             temporary?: boolean;
             /** Format: uuid */
             id: string;
@@ -1588,6 +1619,36 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            415: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setConversationPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationPreferences"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             415: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };

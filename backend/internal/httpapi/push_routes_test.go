@@ -106,6 +106,27 @@ func TestPushSubscribeDeliverAndStop(t *testing.T) {
 		}
 	}
 
+	// Muted: nothing is sent, and the throttle is not used up.
+	prefs := "/v1/conversations/" + conv.ID + "/preferences"
+	mute := func(body string, headers map[string]string, cookie *http.Cookie, want int) {
+		t.Helper()
+		if rec := f.do(http.MethodPut, prefs, body, headers, cookie); rec.Code != want {
+			t.Fatalf("preferences %s: %d, want %d: %s", body, rec.Code, want, rec.Body)
+		}
+	}
+	const muted, unmuted = `{"pinned":false,"muted":true}`, `{"pinned":false,"muted":false}`
+	mute(muted, map[string]string{"Origin": testOrigin, "Content-Type": jsonCT}, bob, http.StatusForbidden)
+	mute(muted, map[string]string{"Content-Type": jsonCT, CSRFHeader: bobH[CSRFHeader]}, bob, http.StatusForbidden)
+	mute(`{}`, bobH, bob, http.StatusBadRequest)
+	eve := f.signIn(t, "push-e@example.test")
+	mute(muted, write(eve), eve, http.StatusNotFound)
+	mute(muted, bobH, bob, http.StatusNoContent)
+	send()
+	if n := len(f.pushed.requests()); n != 0 {
+		t.Fatalf("a muted recipient got %d pushes", n)
+	}
+	mute(unmuted, bobH, bob, http.StatusNoContent)
+
 	// Offline: one push, then throttled.
 	send()
 	send()

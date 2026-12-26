@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { ChatPreferenceItems } from "@/components/app/ChatPreferenceItems";
 import { MessageText } from "@/components/app/MessageText";
 import { setTempChatAction } from "@/app/app/messages/actions";
 import { useNotes } from "@/components/app/Notes";
@@ -13,6 +14,8 @@ import { presenceLabel } from "@/lib/messaging/presence";
 import { targetKey } from "@/lib/messaging/reply";
 import type { UiMessage } from "@/lib/messaging/state";
 import { Avatar } from "@/components/ui/Avatar";
+import { Popover } from "@/components/ui/Popover";
+import { draftKey } from "@/lib/drafts";
 import type { Conversation, Message } from "@/lib/messaging/flows";
 import type { RealtimeConnectionState } from "@/lib/messaging/realtime-types";
 import { useMessaging } from "@/lib/messaging/useMessaging";
@@ -23,6 +26,7 @@ import { EncryptionNotice } from "./EncryptionNotice";
 import { MessageList } from "./MessageList";
 import { ThreadGhosts } from "./ThreadSkeleton";
 import { RequestBar } from "./RequestBar";
+import { usePullUp } from "./usePullUp";
 import { useThreadScroll } from "./useThreadScroll";
 
 const LIVE_LABEL: Record<RealtimeConnectionState, { text: string; tone: "on" | "wait" | "off" }> = {
@@ -83,7 +87,11 @@ export function ConversationView({
   const [tempBusy, setTempBusy] = useState(false);
   const [reactError, setReactError] = useState<{ chat: string; text: string } | null>(null);
   const [replyTo, setReplyTo] = useState<{ chat: string; message: UiMessage } | null>(null);
-  const replying = replyTo?.chat === conversationId ? replyTo.message : null;
+  // A deleted message can no longer be answered.
+  const replying =
+    replyTo?.chat === conversationId && activeMessages.some((m) => m.id === replyTo.message.id) ? replyTo.message : null;
+  // The conversation whose "more" menu is open.
+  const [menuFor, setMenuFor] = useState<string | null>(null);
   // A note being answered. It travels inside the encrypted message.
   // Gone once the note expires or changes.
   const peerNote = notes[initialConversation.peer.id];
@@ -194,6 +202,20 @@ export function ConversationView({
     loadOlder,
   });
 
+  const toggleTemp = () => {
+    if (tempBusy) return;
+    setTempBusy(true);
+    setReactError(null);
+    void setTempChatAction(conversationId, !conversation.tempOn)
+      .catch(() => ({ ok: false as const, message: "Couldn’t change temp chat." }))
+      .then((res) => {
+        setTempBusy(false);
+        if (!res.ok) setReactError({ chat: conversationId, text: res.message });
+      });
+  };
+  const pull = usePullUp(conversation.status === "accepted", toggleTemp);
+  const menuOpen = menuFor === conversationId;
+
   return (
     <section
       className="chat thread"
@@ -229,31 +251,6 @@ export function ConversationView({
               {conversation.status === "pending" ? "Request" : "Declined"}
             </span>
           )}
-          {conversation.status === "accepted" && (
-            <button
-              type="button"
-              className={conversation.tempOn ? "temp-toggle temp-toggle--on" : "temp-toggle"}
-              aria-pressed={!!conversation.tempOn}
-              aria-label="Temp chat"
-              title={conversation.tempOn ? "Turn temp chat off" : "Turn temp chat on"}
-              disabled={tempBusy}
-              onClick={() => {
-                setTempBusy(true);
-                setReactError(null);
-                void setTempChatAction(conversationId, !conversation.tempOn)
-                  .catch(() => ({ ok: false as const, message: "Couldn’t change temp chat." }))
-                  .then((res) => {
-                    setTempBusy(false);
-                    if (!res.ok) setReactError({ chat: conversationId, text: res.message });
-                  });
-              }}
-            >
-              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-                <circle cx="8" cy="9" r="5.25" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                <path d="M8 6.5V9l1.8 1.2M6 1.5h4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-              </svg>
-            </button>
-          )}
           <Encryption
             conversationId={conversationId}
             peerId={peer.id}
@@ -267,6 +264,37 @@ export function ConversationView({
               {live.text}
             </span>
           )}
+          {conversation.status !== "declined" && (
+            <div className="thread__more">
+              <button
+                type="button"
+                className={conversation.tempOn ? "thread__more-btn thread__more-btn--temp" : "thread__more-btn"}
+                aria-label="Chat options"
+                title="Chat options"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuFor(menuOpen ? null : conversationId)}
+              >
+                ⋯
+              </button>
+              {menuOpen && (
+                <Popover label="Chat options" className="thread__menu" onClose={() => setMenuFor(null)}>
+                  {conversation.status === "accepted" && (
+                    <button
+                      type="button"
+                      disabled={tempBusy}
+                      onClick={() => {
+                        setMenuFor(null);
+                        toggleTemp();
+                      }}
+                    >
+                      {conversation.tempOn ? "Turn temp chat off" : "Turn temp chat on"}
+                    </button>
+                  )}
+                  <ChatPreferenceItems conversation={conversation} onDone={() => setMenuFor(null)} />
+                </Popover>
+              )}
+            </div>
+          )}
         </div>
       </header>
 
@@ -278,7 +306,7 @@ export function ConversationView({
       )}
 
       <div className="thread__viewport">
-      <div className="thread__scroll" ref={scrollRef} onScroll={onScroll}>
+      <div className="thread__scroll" ref={scrollRef} onScroll={onScroll} {...pull.handlers}>
         <div className="thread__content">
           {conversation.status === "pending" && !iAmRecipient && (
             <p className="thread__notice" role="status">
@@ -304,7 +332,7 @@ export function ConversationView({
               <Avatar src={peer.avatarUrl} alt={peerName} size="2xl" />
               <p className="thread__empty-title">Say hello to {peerName}</p>
               <p>No messages yet. Your conversation starts here.</p>
-              <EncryptionNotice peerName={peerName} onOpen={() => setEncryptionOpen(true)} />
+              <EncryptionNotice onOpen={() => setEncryptionOpen(true)} />
             </div>
           ) : (
             <>
@@ -326,7 +354,7 @@ export function ConversationView({
                 ) : null}
               </div>
               {!pag.hasMoreOlder && (
-                <EncryptionNotice peerName={peerName} onOpen={() => setEncryptionOpen(true)} />
+                <EncryptionNotice onOpen={() => setEncryptionOpen(true)} />
               )}
               <MessageList
                 messages={activeMessages}
@@ -350,6 +378,11 @@ export function ConversationView({
           )}
         </div>
       </div>
+      {pull.stage && (
+        <p className={`pull-hint pull-hint--${pull.stage}`} role="status">
+          {pull.stage === "release" ? "Release" : "Pull up"} to turn {conversation.tempOn ? "off" : "on"} temp chat
+        </p>
+      )}
       {typing[conversationId] && (
         <div className="typing-peek" aria-hidden="true">
           <Avatar src={peer.avatarUrl} alt={peerName} size="lg" />
@@ -367,7 +400,7 @@ export function ConversationView({
       )}
       {!atBottom && (
         <button type="button" className="thread__jump" onClick={jumpToLatest}>
-          {unseen > 0 ? `${unseen} new message${unseen === 1 ? "" : "s"}` : "Latest"}
+          {unseen > 0 ? `${unseen} new message${unseen === 1 ? "" : "s"}` : "Jump to latest"}
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
             <path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -381,6 +414,8 @@ export function ConversationView({
           <Composer
             key={conversationId}
             peerName={peerName}
+            draftKey={currentUserId ? draftKey(currentUserId, conversationId) : undefined}
+            temp={!!conversation.tempOn}
             disabledReason={disabledReason}
             onSend={send}
             replyingTo={replying ? <MessageText conversationId={conversationId} message={replying} /> : note && `note “${note}”`}

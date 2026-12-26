@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
+import { Popover } from "@/components/ui/Popover";
+import { readDraft, writeDraft } from "@/lib/drafts";
 import { validateMessageContent } from "@/lib/messaging/validation";
 
 export const MAX_MESSAGE_LENGTH = 4000;
@@ -9,6 +11,16 @@ export const MAX_MESSAGE_LENGTH = 4000;
 const COUNTER_FROM = 500;
 /** Cap the auto-growing textarea; it scrolls beyond this. */
 const MAX_INPUT_PX = 160;
+const EMOJI = ["😀", "😂", "🥹", "😊", "😍", "😘", "😎", "🤔", "😅", "😭", "😡", "🥳", "👍", "👎", "👏", "🙏", "💪", "👋", "❤️", "🔥", "✨", "🎉", "💯", "👀"];
+
+function resize(el: HTMLTextAreaElement) {
+  el.style.height = "auto";
+  // border-box: scrollHeight excludes the border, so add it back or the
+  // field is 2px short and shows a scrollbar on a single line.
+  const full = el.scrollHeight + el.offsetHeight - el.clientHeight;
+  el.style.height = `${Math.min(full, MAX_INPUT_PX)}px`;
+  el.style.overflowY = full > MAX_INPUT_PX ? "auto" : "hidden";
+}
 
 /**
  * Message composer. Enter sends on devices with a fine pointer (desktop);
@@ -26,6 +38,8 @@ export function Composer({
   onCancelReply,
   onTyping,
   focusOn,
+  draftKey,
+  temp = false,
 }: {
   peerName: string;
   /** Why sending is not possible right now, or null when it is. */
@@ -37,6 +51,10 @@ export function Composer({
   onTyping?: (isTyping: boolean) => void;
   /** The box takes the cursor each time this changes to something. */
   focusOn?: object | null;
+  /** Where unsent text is kept on this device. */
+  draftKey?: string;
+  /** Temp chat is on: nothing typed is stored. */
+  temp?: boolean;
 }) {
   // When "typing" was last announced, or 0 when the peer thinks I'm not.
   const announced = useRef(0);
@@ -49,7 +67,8 @@ export function Composer({
       onTyping?.(false);
     }
   }
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => (draftKey ? readDraft(draftKey) : ""));
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const noteId = useId();
@@ -58,24 +77,41 @@ export function Composer({
     if (focusOn) inputRef.current?.focus();
   }, [focusOn]);
 
+  // Saves as I type; sending empties the box, which removes it. Text typed in
+  // temp chat is never stored, even if temp chat is switched off under it.
+  const typedInTemp = useRef(false);
+  useEffect(() => {
+    if (!text) typedInTemp.current = false;
+    else if (temp) typedInTemp.current = true;
+    if (draftKey) writeDraft(draftKey, typedInTemp.current ? "" : text);
+  }, [draftKey, temp, text]);
+
+  // A restored draft may need more than one line.
+  useEffect(() => {
+    if (inputRef.current?.value) resize(inputRef.current);
+  }, []);
+
   const disabled = disabledReason !== null;
   const remaining = MAX_MESSAGE_LENGTH - text.trim().length;
   const canSend = !disabled && text.trim().length > 0 && remaining >= 0;
-
-  function resize(el: HTMLTextAreaElement) {
-    el.style.height = "auto";
-    // border-box: scrollHeight excludes the border, so add it back or the
-    // field is 2px short and shows a scrollbar on a single line.
-    const full = el.scrollHeight + el.offsetHeight - el.clientHeight;
-    el.style.height = `${Math.min(full, MAX_INPUT_PX)}px`;
-    el.style.overflowY = full > MAX_INPUT_PX ? "auto" : "hidden";
-  }
 
   function handleChange(e: ChangeEvent<HTMLTextAreaElement>) {
     setText(e.target.value);
     announce(e.target.value.trim().length > 0);
     if (error) setError(null);
     resize(e.target);
+  }
+
+  function insert(e: MouseEvent<HTMLButtonElement>) {
+    const emoji = e.currentTarget.textContent ?? "";
+    setPicking(false);
+    const el = inputRef.current;
+    if (!el) return;
+    el.setRangeText(emoji, el.selectionStart, el.selectionEnd, "end");
+    el.focus();
+    setText(el.value);
+    announce(true);
+    resize(el);
   }
 
   function submit() {
@@ -126,6 +162,27 @@ export function Composer({
       <label className="sr-only" htmlFor={`${noteId}-input`}>
         Message {peerName}
       </label>
+      {!disabled && (
+        <button
+          type="button"
+          className="composer__emoji"
+          aria-label="Add emoji"
+          title="Add emoji"
+          aria-expanded={picking}
+          onClick={() => setPicking(!picking)}
+        >
+          ☺
+        </button>
+      )}
+      {picking && (
+        <Popover label="Emoji" className="composer__emoji-grid" onClose={() => setPicking(false)}>
+          {EMOJI.map((emoji) => (
+            <button key={emoji} type="button" onClick={insert}>
+              {emoji}
+            </button>
+          ))}
+        </Popover>
+      )}
       <textarea
         id={`${noteId}-input`}
         ref={inputRef}

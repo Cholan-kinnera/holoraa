@@ -46,6 +46,37 @@ describe("Composer", () => {
     return event;
   }
 
+  it("restores a draft, clears it on send, and stores nothing in temp chat", async () => {
+    const draft = (temp: boolean) =>
+      act(() =>
+        root.render(
+          <Composer key={String(temp)} peerName="Bob" disabledReason={null} onSend={onSend} draftKey="d" temp={temp} />,
+        ),
+      );
+    localStorage.setItem("d", "see you");
+    await draft(false);
+    expect(input().value).toBe("see you");
+    type("see you soon");
+    expect(localStorage.getItem("d")).toBe("see you soon");
+    press({});
+    expect(localStorage.getItem("d")).toBeNull();
+
+    type("kept");
+    await draft(true); // temp chat turned on: the stored text goes
+    expect(localStorage.getItem("d")).toBeNull();
+    type("secret");
+    expect(localStorage.getItem("d")).toBeNull();
+  });
+
+  it("inserts an emoji at the cursor", async () => {
+    await render();
+    type("hi there");
+    input().setSelectionRange(2, 2);
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Add emoji"]')!.click());
+    act(() => [...container.querySelectorAll("button")].find((b) => b.textContent === "👍")!.click());
+    expect(input().value).toBe("hi👍 there");
+  });
+
   it("sends on Enter and clears the input", async () => {
     await render();
     type("hello");

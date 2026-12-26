@@ -16,6 +16,7 @@ import {
   getReactions,
   setReaction,
   setTempChat,
+  setConversationPreferences,
   type ServerReaction,
   getConversation,
   getConversationDevices,
@@ -676,6 +677,36 @@ export async function setTempChatAction(conversationId: string, enabled: boolean
     csrfToken: session.csrfToken,
     conversationId,
     enabled,
+  });
+}
+
+/** Pins or mutes a chat for the caller only. */
+export async function setConversationPreferencesAction(
+  conversationId: string,
+  pinned?: boolean,
+  muted?: boolean,
+): Promise<FlowResult> {
+  const invalid = validateUuid(conversationId, "conversation ID");
+  const flag = (v: unknown) => v === undefined || v === null || typeof v === "boolean";
+  if (invalid || !flag(pinned) || !flag(muted) || (typeof pinned !== "boolean" && typeof muted !== "boolean")) {
+    return { ok: false, message: invalid ?? "Pin and mute are either on or off." };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  const session = await getSession();
+  if (session.state !== "signed-in") {
+    return { ok: false, message: "Your session has ended. Sign in again to continue.", expired: true };
+  }
+  return setConversationPreferences(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    csrfToken: session.csrfToken,
+    conversationId,
+    // A server action turns a missing argument into null.
+    pinned: pinned ?? undefined,
+    muted: muted ?? undefined,
   });
 }
 

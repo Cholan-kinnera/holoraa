@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 
 import { MessageNote, MessageText, ReplyQuote } from "@/components/app/MessageText";
 import { isEnvelope } from "@/lib/e2e/envelope";
@@ -8,8 +8,9 @@ import { targetKey } from "@/lib/messaging/reply";
 import type { MessageDeliveryStatus, UiMessage } from "@/lib/messaging/state";
 import { buildThread } from "@/lib/messaging/thread";
 import { formatClockTime, formatFullTimestamp } from "@/lib/time";
-import { REACTIONS, type ReactionsByMessage } from "@/lib/messaging/useChatFeel";
+import { type ReactionsByMessage } from "@/lib/messaging/useChatFeel";
 
+import { MessageMenu } from "./MessageMenu";
 import { Reactions } from "./Reactions";
 import { useMessageGestures } from "./useMessageGestures";
 
@@ -90,42 +91,15 @@ export function MessageList({
   plain?: boolean;
 }) {
   const items = useMemo(() => buildThread(messages, currentUserId), [messages, currentUserId]);
-  // The message whose delete is being confirmed, and the last delete error.
-  const [confirming, setConfirming] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  // The message whose reaction choices are open.
-  const [picking, setPicking] = useState<string | null>(null);
-
-  // A tap or click anywhere else closes the reaction choices.
-  useEffect(() => {
-    if (!picking) return;
-    const close = (e: Event) => {
-      if (!(e.target as Element).closest?.(".msg-picker, .msg-actions")) setPicking(null);
-    };
-    document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
-  }, [picking]);
+  // The message whose menu is open.
+  const [menu, setMenu] = useState<string | null>(null);
 
   const usable = (m: UiMessage) => !m.isOptimistic && m.sequenceNum > 0;
   const gestures = useMessageGestures({
     onReply,
-    onHold: onReact && ((m) => setPicking(m.id)),
+    onHold: (m) => setMenu(m.id),
     onDoubleTap: onReact && ((m) => onReact(m, "❤️")),
   });
-
-  const confirmDelete = async (messageId: string) => {
-    if (!onDelete) return;
-    setDeleting(true);
-    const res = await onDelete(messageId);
-    setDeleting(false);
-    if (res.ok) {
-      setConfirming(null);
-      setDeleteError(null);
-    } else {
-      setDeleteError(res.error ?? "Couldn't delete this message.");
-    }
-  };
 
   // Messages from before encryption come first and share one divider. Plain text
   // after an encrypted message should not exist, so each one is called out.
@@ -151,17 +125,26 @@ export function MessageList({
         const last = item.messages[item.messages.length - 1]!;
         return (
           <li key={item.key} className={item.mine ? "msg-group msg-group--mine" : "msg-group"}>
-            {item.messages.map((m) => (
+            {item.messages.map((m) => {
+              const actionable = !plain && usable(m) && !!(onReply || onReact || onDelete);
+              return (
               <Fragment key={m.clientMessageId}>
                 <div className="msg-row" data-message={m.id}>
                   <p
                     className={`msg msg--${m.deliveryStatus}${m.temporary ? " msg--temp" : ""}`}
                     title={formatFullTimestamp(m.createdAt)}
                     tabIndex={plain ? undefined : 0}
-                    {...(!plain && usable(m) && (onReply || onReact) ? gestures(m) : {})}
-                    // Holding is for reactions here, not the browser's menu.
+                    {...(actionable ? gestures(m) : {})}
+                    // Right-click, the menu key and Shift+F10 all arrive here.
                     onContextMenu={(e) => {
-                      if (onReact && window.matchMedia?.("(hover: none)").matches) e.preventDefault();
+                      if (!actionable) return;
+                      e.preventDefault();
+                      setMenu(m.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (!actionable || e.key !== "Enter") return;
+                      e.preventDefault();
+                      setMenu(m.id);
                     }}
                   >
                     <span className="sr-only">{item.mine ? "You: " : ""}</span>
@@ -173,78 +156,33 @@ export function MessageList({
                     )}
                     {m.deliveryStatus === "failed" && <span className="sr-only"> (not sent)</span>}
                   </p>
-                  {!m.isOptimistic && m.sequenceNum > 0 && (onReply || onReact) && (
+                  {actionable && (
                     <span className="msg-actions">
                       {onReply && (
                         <button type="button" className="msg-action" aria-label="Reply" title="Reply" onClick={() => onReply(m)}>
                           ↩
                         </button>
                       )}
-                      {onReact && (
-                        <button
-                          type="button"
-                          className="msg-action"
-                          aria-label="React"
-                          title="React"
-                          aria-expanded={picking === m.id}
-                          onClick={() => setPicking(picking === m.id ? null : m.id)}
-                        >
-                          ☺
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="msg-action"
+                        aria-label="Message options"
+                        title="Message options"
+                        aria-expanded={menu === m.id}
+                        onClick={() => setMenu(menu === m.id ? null : m.id)}
+                      >
+                        ⋯
+                      </button>
                     </span>
                   )}
-                  {item.mine && onDelete && !m.isOptimistic && m.sequenceNum > 0 && confirming !== m.id && (
-                    <button
-                      type="button"
-                      className="msg-delete"
-                      aria-label="Delete message"
-                      title="Delete for everyone"
-                      onClick={() => {
-                        setConfirming(m.id);
-                        setDeleteError(null);
-                      }}
-                    >
-                      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
-                        <path
-                          d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.3"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    </button>
-                  )}
                 </div>
-                {picking === m.id && onReact && (
-                  <div className="msg-picker" role="group" aria-label="Choose a reaction">
-                    {REACTIONS.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => {
-                          setPicking(null);
-                          onReact(m, emoji);
-                        }}
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                    {/* Holding replaces the browser's own copy menu on touch. */}
-                    <button
-                      type="button"
-                      className="msg-picker__copy"
-                      onClick={(e) => {
-                        const body = e.currentTarget.closest(".msg-group")?.querySelector(`[data-message="${m.id}"] [data-body]`);
-                        void navigator.clipboard?.writeText(body?.textContent ?? "");
-                        setPicking(null);
-                      }}
-                    >
-                      Copy
-                    </button>
-                  </div>
+                {menu === m.id && actionable && (
+                  <MessageMenu
+                    onClose={() => setMenu(null)}
+                    onReply={onReply && (() => onReply(m))}
+                    onReact={onReact && ((emoji) => onReact(m, emoji))}
+                    onDelete={item.mine && onDelete ? () => onDelete(m.id) : undefined}
+                  />
                 )}
                 {!plain && reactions?.[m.id] && (
                   <Reactions
@@ -260,22 +198,6 @@ export function MessageList({
                 {m.clientMessageId === lastOldKey && (
                   <p className="thread__legacy">Messages above were sent before encryption</p>
                 )}
-                {confirming === m.id && (
-                  <div className="msg-confirm" role="group" aria-label="Delete this message for everyone?">
-                    <span>{deleteError ?? "Delete for everyone?"}</span>
-                    <button
-                      type="button"
-                      className="link-button link-button--danger"
-                      disabled={deleting}
-                      onClick={() => void confirmDelete(m.id)}
-                    >
-                      {deleting ? "Deleting…" : "Delete"}
-                    </button>
-                    <button type="button" className="link-button" disabled={deleting} onClick={() => setConfirming(null)}>
-                      Cancel
-                    </button>
-                  </div>
-                )}
                 {m.deliveryStatus === "failed" && (
                   <p className="msg-failed" role="alert">
                     <span>{m.error || "Not sent."}</span>
@@ -287,7 +209,8 @@ export function MessageList({
                   </p>
                 )}
               </Fragment>
-            ))}
+              );
+            })}
             <p className="msg-group__meta">
               <time dateTime={last.createdAt} title={formatFullTimestamp(last.createdAt)}>
                 {formatClockTime(last.createdAt)}
