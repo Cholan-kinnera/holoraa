@@ -36,7 +36,7 @@ export default async function ProfilePage({
         </p>
       ) : null}
       <ProfileForm user={session.user} isSetup={needsSetup} />
-      {!needsSetup && session.user.username ? <DeleteAccount username={session.user.username} /> : null}
+      {!needsSetup && session.user.username ? <DeleteAccount username={session.user.username} userId={session.user.id} /> : null}
     </section>
   );
 }

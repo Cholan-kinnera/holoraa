@@ -20,11 +20,19 @@ var (
 // decodeJSON reads one JSON object from the request. It rejects other content
 // types, unknown fields, oversized bodies, and trailing data.
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	return decodeJSONLimit(w, r, dst, maxJSONBodyBytes)
+}
+
+// maxSendBodyBytes fits one encrypted envelope (32 KiB) and its JSON framing.
+const maxSendBodyBytes = 40 << 10
+
+// decodeJSONLimit is decodeJSON with a route-specific body limit.
+func decodeJSONLimit(w http.ResponseWriter, r *http.Request, dst any, limit int64) error {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		return errUnsupportedMedia
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {

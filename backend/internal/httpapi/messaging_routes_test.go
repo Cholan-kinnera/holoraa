@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -82,9 +83,18 @@ func TestMessagingRoutesConversationsAndMessages(t *testing.T) {
 		t.Fatalf("GET /v1/conversations/{id}: %d", rec.Code)
 	}
 
+	// 4b. Plain text is refused: the server accepts only encrypted envelopes.
+	for _, plain := range []string{"Hi Bob!", "e2e1.", "e2e1.<b>x</b>"} {
+		rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages",
+			fmt.Sprintf(`{"clientMessageId":"%s","content":%q}`, messaging.NewUUID(), plain), aliceHeaders, aliceCookie)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("plain text %q: %d, want 400", plain, rec.Code)
+		}
+	}
+
 	// 5. Send message in pending conversation (1 allowed)
 	clientMsg1 := messaging.NewUUID()
-	rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages", fmt.Sprintf(`{"clientMessageId":"%s","content":"Hi Bob!"}`, clientMsg1), aliceHeaders, aliceCookie)
+	rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages", fmt.Sprintf(`{"clientMessageId":"%s","content":"e2e1.Hi-Bob-"}`, clientMsg1), aliceHeaders, aliceCookie)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST /v1/conversations/{id}/messages: %d %s", rec.Code, rec.Body.String())
 	}
@@ -98,7 +108,7 @@ func TestMessagingRoutesConversationsAndMessages(t *testing.T) {
 
 	// 6. Second message from initiator before accept is rejected (403 Forbidden)
 	clientMsg2 := messaging.NewUUID()
-	rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages", fmt.Sprintf(`{"clientMessageId":"%s","content":"Second message"}`, clientMsg2), aliceHeaders, aliceCookie)
+	rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages", fmt.Sprintf(`{"clientMessageId":"%s","content":"e2e1.Second-message"}`, clientMsg2), aliceHeaders, aliceCookie)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("POST second message in pending: %d, want 403", rec.Code)
 	}
@@ -271,7 +281,7 @@ func TestMessagingRoutesAuthorizationRegression(t *testing.T) {
 	var conv messaging.Conversation
 	_ = json.Unmarshal(rec.Body.Bytes(), &conv)
 
-	rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages", fmt.Sprintf(`{"clientMessageId":"%s","content":"hello"}`, messaging.NewUUID()), aliceHeaders, aliceCookie)
+	rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages", fmt.Sprintf(`{"clientMessageId":"%s","content":"e2e1.hello"}`, messaging.NewUUID()), aliceHeaders, aliceCookie)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("send msg: %d %s", rec.Code, rec.Body.String())
 	}
@@ -399,7 +409,7 @@ func TestMessagingRouteRateLimiting(t *testing.T) {
 	// First 2 sends within limit -> 201 Created
 	for i := 0; i < 2; i++ {
 		rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages",
-			fmt.Sprintf(`{"clientMessageId":"%s","content":"msg %d"}`, messaging.NewUUID(), i),
+			fmt.Sprintf(`{"clientMessageId":"%s","content":"e2e1.msg-%d"}`, messaging.NewUUID(), i),
 			aliceHeaders, aliceCookie)
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("send %d: %d %s", i, rec.Code, rec.Body.String())
@@ -408,7 +418,7 @@ func TestMessagingRouteRateLimiting(t *testing.T) {
 
 	// 3rd send exceeds limit -> 429 Too Many Requests
 	rec = f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages",
-		fmt.Sprintf(`{"clientMessageId":"%s","content":"msg 3"}`, messaging.NewUUID()),
+		fmt.Sprintf(`{"clientMessageId":"%s","content":"e2e1.msg-3"}`, messaging.NewUUID()),
 		aliceHeaders, aliceCookie)
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("3rd send beyond limit: %d, want 429", rec.Code)
@@ -453,7 +463,7 @@ func TestMessagingCatchupAfterRoutes(t *testing.T) {
 	var eveConv messaging.Conversation
 	_ = json.Unmarshal(rec.Body.Bytes(), &eveConv)
 	rec = f.do(http.MethodPost, "/v1/conversations/"+eveConv.ID+"/messages",
-		fmt.Sprintf(`{"clientMessageId":"%s","content":"Other"}`, messaging.NewUUID()), aliceHeaders, aliceCookie)
+		fmt.Sprintf(`{"clientMessageId":"%s","content":"e2e1.Other"}`, messaging.NewUUID()), aliceHeaders, aliceCookie)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("send other conv msg: %d", rec.Code)
 	}
@@ -462,7 +472,7 @@ func TestMessagingCatchupAfterRoutes(t *testing.T) {
 
 	send := func(text string) messaging.Message {
 		r := f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages",
-			fmt.Sprintf(`{"clientMessageId":"%s","content":%q}`, messaging.NewUUID(), text),
+			fmt.Sprintf(`{"clientMessageId":"%s","content":%q}`, messaging.NewUUID(), "e2e1."+strings.ReplaceAll(text, " ", "-")),
 			aliceHeaders, aliceCookie)
 		if r.Code != http.StatusCreated {
 			t.Fatalf("send %q: %d %s", text, r.Code, r.Body.String())
@@ -582,7 +592,7 @@ func TestMessagingDeliveryWatermarkRoutes(t *testing.T) {
 
 	sendAlice := func(text string) messaging.Message {
 		r := f.do(http.MethodPost, "/v1/conversations/"+conv.ID+"/messages",
-			fmt.Sprintf(`{"clientMessageId":"%s","content":%q}`, messaging.NewUUID(), text),
+			fmt.Sprintf(`{"clientMessageId":"%s","content":%q}`, messaging.NewUUID(), "e2e1."+strings.ReplaceAll(text, " ", "-")),
 			aliceHeaders, aliceCookie)
 		if r.Code != http.StatusCreated {
 			t.Fatalf("send %q: %d", text, r.Code)

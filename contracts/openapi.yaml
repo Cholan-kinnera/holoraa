@@ -897,6 +897,108 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/devices:
+    put:
+      operationId: publishDevice
+      summary: Publish this device's encryption keys
+      description: |
+        Registers the calling browser's public keys, or refreshes them. A newer
+        signed encryption key (higher encKeyId) replaces the old one. A user keeps
+        at most 10 devices; the least recently seen is removed first.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishDeviceRequest"
+      responses:
+        "200":
+          description: The stored device.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [device]
+                properties:
+                  device:
+                    $ref: "#/components/schemas/Device"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/devices/{deviceId}:
+    delete:
+      operationId: deleteDevice
+      summary: Remove one of your own devices
+      description: Removes the device's public keys so nobody encrypts to it. Used on sign out.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: The device was removed.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/conversations/{id}/devices:
+    get:
+      operationId: listConversationDevices
+      summary: Public keys of both people in a conversation
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Every device of both members.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [devices]
+                properties:
+                  devices:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Device"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/realtime/ticket:
     post:
       operationId: issueRealtimeTicket
@@ -946,237 +1048,6 @@ paths:
         "401":
           $ref: "#/components/responses/Problem"
         "403":
-          $ref: "#/components/responses/Problem"
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/thoughts:
-    get:
-      operationId: getThoughts
-      summary: List thoughts
-      description: Returns a chronologically cursor-paginated list of thoughts from followed users and the calm graph.
-      security:
-        - sessionCookie: []
-      parameters:
-        - name: filter
-          in: query
-          required: false
-          schema:
-            type: string
-            enum: [foryou, following, media]
-            default: foryou
-        - name: q
-          in: query
-          required: false
-          description: Search term matched against thoughts text via PostgreSQL tsvector full-text search.
-          schema:
-            type: string
-            maxLength: 100
-        - name: before
-          in: query
-          required: false
-          description: UUIDv7 cursor for backward chronological pagination.
-          schema:
-            type: string
-            format: uuid
-        - name: limit
-          in: query
-          required: false
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 50
-            default: 20
-      responses:
-        "200":
-          description: A page of thoughts.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ThoughtsListResponse"
-        "401":
-          $ref: "#/components/responses/Problem"
-        default:
-          $ref: "#/components/responses/Problem"
-    post:
-      operationId: createThought
-      summary: Post a new thought
-      description: Publishes a spontaneous thought or status update to The Spot.
-      security:
-        - sessionCookie: []
-          csrfToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateThoughtRequest"
-      responses:
-        "201":
-          description: Thought successfully published.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ThoughtResponse"
-        "400":
-          $ref: "#/components/responses/Problem"
-        "401":
-          $ref: "#/components/responses/Problem"
-        "403":
-          $ref: "#/components/responses/Problem"
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/thoughts/{id}/likes:
-    parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-    post:
-      operationId: likeThought
-      summary: Like a thought
-      security:
-        - sessionCookie: []
-          csrfToken: []
-      responses:
-        "204":
-          description: Like recorded.
-        "401":
-          $ref: "#/components/responses/Problem"
-        "404":
-          $ref: "#/components/responses/Problem"
-        default:
-          $ref: "#/components/responses/Problem"
-    delete:
-      operationId: unlikeThought
-      summary: Unlike a thought
-      security:
-        - sessionCookie: []
-          csrfToken: []
-      responses:
-        "204":
-          description: Like removed.
-        "401":
-          $ref: "#/components/responses/Problem"
-        "404":
-          $ref: "#/components/responses/Problem"
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/users/notes:
-    get:
-      operationId: getActiveNotes
-      summary: Get active notes
-      description: Returns ephemeral 24-hour status notes of followed accounts and active orbit connections.
-      security:
-        - sessionCookie: []
-      responses:
-        "200":
-          description: Active status notes list.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/UserNote"
-        "401":
-          $ref: "#/components/responses/Problem"
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/me/note:
-    put:
-      operationId: setMyNote
-      summary: Set 24-hour status note
-      security:
-        - sessionCookie: []
-          csrfToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SetNoteRequest"
-      responses:
-        "200":
-          description: Note updated.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/UserNote"
-        "400":
-          $ref: "#/components/responses/Problem"
-        "401":
-          $ref: "#/components/responses/Problem"
-        "403":
-          $ref: "#/components/responses/Problem"
-        default:
-          $ref: "#/components/responses/Problem"
-    delete:
-      operationId: clearMyNote
-      summary: Clear own status note
-      security:
-        - sessionCookie: []
-          csrfToken: []
-      responses:
-        "204":
-          description: Note cleared.
-        "401":
-          $ref: "#/components/responses/Problem"
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/rooms/{slug}:
-    get:
-      operationId: getPersonalRoom
-      summary: Get personal room state
-      description: Returns room configuration, lock state, and waiting room requirement for the slug.
-      security:
-        - sessionCookie: []
-      parameters:
-        - name: slug
-          in: path
-          required: true
-          schema:
-            type: string
-            pattern: "^[a-z][a-z0-9_]{2,31}$"
-      responses:
-        "200":
-          description: Personal room details.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PersonalRoom"
-        "401":
-          $ref: "#/components/responses/Problem"
-        "404":
-          $ref: "#/components/responses/Problem"
-        default:
-          $ref: "#/components/responses/Problem"
-  /v1/social/orbit:
-    get:
-      operationId: getOrbitRecommendations
-      summary: Get orbit recommendations
-      description: Computes 2-hop mutual recommendations ordered by mutual connection density.
-      security:
-        - sessionCookie: []
-      parameters:
-        - name: limit
-          in: query
-          required: false
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 20
-            default: 5
-      responses:
-        "200":
-          description: Orbit suggestions.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/OrbitRecommendation"
-        "401":
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
@@ -1387,135 +1258,6 @@ components:
         instance:
           type: string
           description: The request path that produced the problem. Never includes the query string.
-    Thought:
-      type: object
-      additionalProperties: false
-      required: [id, author, text, mood, photoUrl, likesCount, likedByMe, repliesCount, createdAt]
-      properties:
-        id:
-          type: string
-          format: uuid
-        author:
-          $ref: "#/components/schemas/PublicProfile"
-        text:
-          type: string
-          minLength: 1
-          maxLength: 280
-        mood:
-          type: [string, "null"]
-          maxLength: 32
-        photoUrl:
-          type: [string, "null"]
-          maxLength: 2048
-        likesCount:
-          type: integer
-          minimum: 0
-        likedByMe:
-          type: boolean
-        repliesCount:
-          type: integer
-          minimum: 0
-        createdAt:
-          type: string
-          format: date-time
-    CreateThoughtRequest:
-      type: object
-      additionalProperties: false
-      required: [text]
-      properties:
-        text:
-          type: string
-          minLength: 1
-          maxLength: 280
-        mood:
-          type: [string, "null"]
-          maxLength: 32
-        photoUrl:
-          type: [string, "null"]
-          maxLength: 2048
-        syncToNote:
-          type: boolean
-          default: false
-    ThoughtResponse:
-      type: object
-      additionalProperties: false
-      required: [thought]
-      properties:
-        thought:
-          $ref: "#/components/schemas/Thought"
-    ThoughtsListResponse:
-      type: object
-      additionalProperties: false
-      required: [items, nextCursor]
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/Thought"
-        nextCursor:
-          type: [string, "null"]
-          format: uuid
-    UserNote:
-      type: object
-      additionalProperties: false
-      required: [userId, username, displayName, avatarUrl, text, expiresAt]
-      properties:
-        userId:
-          type: string
-          format: uuid
-        username:
-          type: string
-          pattern: "^[a-z][a-z0-9_]{2,31}$"
-        displayName:
-          type: [string, "null"]
-        avatarUrl:
-          type: [string, "null"]
-        text:
-          type: string
-          minLength: 1
-          maxLength: 60
-        expiresAt:
-          type: string
-          format: date-time
-    SetNoteRequest:
-      type: object
-      additionalProperties: false
-      required: [text]
-      properties:
-        text:
-          type: string
-          minLength: 1
-          maxLength: 60
-    PersonalRoom:
-      type: object
-      additionalProperties: false
-      required: [slug, host, isLocked, waitingRoomEnabled]
-      properties:
-        slug:
-          type: string
-          pattern: "^[a-z][a-z0-9_]{2,31}$"
-        host:
-          $ref: "#/components/schemas/PublicProfile"
-        isLocked:
-          type: boolean
-        waitingRoomEnabled:
-          type: boolean
-    OrbitRecommendation:
-      type: object
-      additionalProperties: false
-      required: [user, mutualsCount, mutualSample, isFollowing]
-      properties:
-        user:
-          $ref: "#/components/schemas/PublicProfile"
-        mutualsCount:
-          type: integer
-          minimum: 0
-        mutualSample:
-          type: array
-          items:
-            $ref: "#/components/schemas/PublicProfile"
-        isFollowing:
-          type: boolean
     Conversation:
       type: object
       additionalProperties: false
@@ -1570,7 +1312,10 @@ components:
         content:
           type: string
           minLength: 1
-          maxLength: 4000
+          maxLength: 32768
+          description: |
+            An end-to-end encrypted envelope ("e2e1." prefix, ADR 0011) that the
+            server cannot read. Messages sent before encryption hold plain text.
         sequenceNum:
           type: integer
           minimum: 1
@@ -1586,7 +1331,7 @@ components:
     MessageSnippet:
       type: object
       additionalProperties: false
-      required: [id, senderId, content, createdAt]
+      required: [id, senderId, clientMessageId, content, createdAt]
       properties:
         id:
           type: string
@@ -1594,11 +1339,55 @@ components:
         senderId:
           type: string
           format: uuid
+        clientMessageId:
+          type: string
+          format: uuid
         content:
           type: string
         createdAt:
           type: string
           format: date-time
+    Device:
+      type: object
+      additionalProperties: false
+      required: [id, userId, identityKey, encKey, encKeyId, encKeySig]
+      description: One browser's public keys (ADR 0011). Keys are base64url without padding.
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        identityKey:
+          type: string
+          description: Ed25519 public key, 32 bytes.
+        encKey:
+          type: string
+          description: X25519 public key, 32 bytes.
+        encKeyId:
+          type: integer
+          minimum: 1
+        encKeySig:
+          type: string
+          description: Ed25519 signature by identityKey over "holoraa/e2e/v1/enc-key" || u32be(encKeyId) || encKey.
+    PublishDeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [identityKey, encKey, encKeyId, encKeySig]
+      properties:
+        identityKey:
+          type: string
+          maxLength: 64
+        encKey:
+          type: string
+          maxLength: 64
+        encKeyId:
+          type: integer
+          minimum: 1
+        encKeySig:
+          type: string
+          maxLength: 128
     CreateDirectConversationRequest:
       type: object
       additionalProperties: false
@@ -1617,8 +1406,10 @@ components:
           format: uuid
         content:
           type: string
-          minLength: 1
-          maxLength: 4000
+          minLength: 6
+          maxLength: 32768
+          pattern: "^e2e1\\.[A-Za-z0-9_.-]+$"
+          description: An end-to-end encrypted envelope (ADR 0011). Plain text is refused.
     MarkReadRequest:
       type: object
       additionalProperties: false

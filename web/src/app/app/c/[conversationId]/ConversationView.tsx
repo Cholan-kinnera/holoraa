@@ -10,6 +10,7 @@ import type { RealtimeConnectionState } from "@/lib/messaging/realtime-types";
 import { useMessaging } from "@/lib/messaging/useMessaging";
 
 import { Composer } from "./Composer";
+import { Encryption } from "./Encryption";
 import { MessageList } from "./MessageList";
 import { ThreadGhosts } from "./ThreadSkeleton";
 import { RequestBar } from "./RequestBar";
@@ -179,6 +180,7 @@ export function ConversationView({
               {conversation.status === "pending" ? "Request" : "Declined"}
             </span>
           )}
+          <Encryption conversationId={conversationId} peerId={peer.id} peerName={peerName} />
           <span className={`live live--${live.tone}`} role="status">
             <span className="live__dot" aria-hidden="true" />
             {live.text}

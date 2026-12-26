@@ -58,3 +58,11 @@ export function validateSequenceNum(val: unknown, fieldName = "sequenceNum"): st
   }
   return null;
 }
+
+/** Shape of an end-to-end encrypted envelope (ADR 0011). The server checks the same. */
+export function validateEnvelope(raw: string): string | null {
+  if (raw.length > 32768 || !/^e2e1\.[A-Za-z0-9_.-]+$/.test(raw)) {
+    return "This message could not be encrypted.";
+  }
+  return null;
+}

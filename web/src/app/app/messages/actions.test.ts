@@ -80,7 +80,7 @@ describe("Messaging Server Actions", () => {
       );
       expect(res1.ok).toBe(false);
       if (!res1.ok) {
-        expect(res1.message).toBe("Message cannot be empty.");
+        expect(res1.message).toBe("This message could not be encrypted.");
       }
 
       const res2 = await sendMessageAction(
@@ -144,7 +144,7 @@ describe("Messaging Server Actions", () => {
       const res = await sendMessageAction(
         "123e4567-e89b-12d3-a456-426614174000",
         "223e4567-e89b-12d3-a456-426614174000",
-        "Hello",
+        "e2e1.ciphertext",
       );
       expect(res.ok).toBe(false);
       if (!res.ok) {

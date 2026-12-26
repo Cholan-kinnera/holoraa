@@ -94,6 +94,7 @@ const conv: Conversation = {
   lastMessage: {
     id: msg(2).id,
     senderId: BOB,
+    clientMessageId: msg(2).clientMessageId,
     content: "msg-2",
     createdAt: "2026-11-25T10:02:00Z",
   },

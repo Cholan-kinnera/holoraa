@@ -17,7 +17,6 @@ import {
 } from "@/lib/auth/flows";
 import { applyCookies, clearSessionCookies, currentCookieHeader, readOnlyContext, requestContext } from "@/lib/auth/server";
 import {
-  validateAvatarUrl,
   validateBio,
   validateDisplayName,
   validateUsername,
@@ -93,13 +92,11 @@ export async function updateProfileAction(_previous: ProfileState, formData: For
   const username = String(formData.get("username") ?? "").trim();
   const displayName = String(formData.get("displayName") ?? "").trim();
   const bio = String(formData.get("bio") ?? "").trim();
-  const avatarUrl = String(formData.get("avatarUrl") ?? "").trim();
 
   const problem = [
     validateUsername(username),
     validateDisplayName(displayName),
     validateBio(bio),
-    validateAvatarUrl(avatarUrl),
   ].find((message): message is string => message !== null);
   if (problem !== undefined) {
     return { status: "error", message: problem };
@@ -117,7 +114,8 @@ export async function updateProfileAction(_previous: ProfileState, formData: For
       username,
       displayName,
       bio: bio === "" ? null : bio,
-      avatarUrl: avatarUrl === "" ? null : avatarUrl,
+      // Profile photos are not available yet; links to other sites are refused.
+      avatarUrl: null,
     },
   });
   if (!result.ok) {

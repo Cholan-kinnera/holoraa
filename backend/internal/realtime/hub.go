@@ -26,7 +26,7 @@ const (
 	defaultTypingTTL            = 5 * time.Second
 	defaultSessionCheckInterval = 30 * time.Second
 	defaultRevokedRetention     = 2 * time.Minute
-	defaultMaxInboundBytes      = 16 << 10 // 16 KiB per PRD § 6.4
+	defaultMaxInboundBytes      = 48 << 10 // one encrypted envelope (32 KiB) plus framing
 	defaultWSSendLimit          = 30       // 30 msgs/min per PRD FR-11
 	defaultWSSendWindow         = time.Minute
 	defaultMaxConnsPerUser      = 20
@@ -1353,6 +1353,10 @@ func (h *Hub) handleMessageSend(ctx context.Context, c *Client, raw json.RawMess
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		h.sendErrorFrame(c, "BAD_REQUEST", "Invalid message.send payload.", "")
+		return
+	}
+	if !messaging.IsEnvelope(p.Content) {
+		h.sendErrorFrame(c, "BAD_REQUEST", "Messages must be end-to-end encrypted.", p.ClientMessageID)
 		return
 	}
 	if !h.sendLimiter.Allow(c.userID) {

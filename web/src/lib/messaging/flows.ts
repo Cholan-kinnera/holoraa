@@ -12,6 +12,7 @@ export type Conversation = components["schemas"]["Conversation"];
 export type Message = components["schemas"]["Message"];
 export type MessageSnippet = components["schemas"]["MessageSnippet"];
 export type UserSettings = components["schemas"]["UserSettings"];
+export type Device = components["schemas"]["Device"];
 export type RealtimeTicket = components["schemas"]["RealtimeTicketResponse"];
 export type Problem = components["schemas"]["Problem"];
 
@@ -434,6 +435,67 @@ export async function deleteMessage(
       return { ok: false, message: MESSAGES.sessionExpired, expired: true };
     }
     return { ok: false, message: "Couldn't delete this message." };
+  });
+}
+
+// 9c. Device keys (ADR 0011)
+// ---------------------------------------------------------------------------
+export async function publishDevice(
+  client: ApiClient,
+  input: {
+    origin: string;
+    cookieHeader: string | null;
+    csrfToken: string;
+    keys: { identityKey: string; encKey: string; encKeyId: number; encKeySig: string };
+  },
+): Promise<FlowResult<{ device: Device }>> {
+  return attempt(async (): Promise<FlowResult<{ device: Device }>> => {
+    const { data, response } = await client.PUT("/v1/devices", {
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+      body: input.keys,
+    });
+    if (response.status === 200 && data) {
+      return { ok: true, device: data.device };
+    }
+    if (response.status === 401) {
+      return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    }
+    return { ok: false, message: "Couldn't set up encryption on this device." };
+  });
+}
+
+export async function getConversationDevices(
+  client: ApiClient,
+  input: { cookieHeader: string | null; conversationId: string },
+): Promise<FlowResult<{ devices: Device[] }>> {
+  return attempt(async (): Promise<FlowResult<{ devices: Device[] }>> => {
+    const { data, response } = await client.GET("/v1/conversations/{id}/devices", {
+      headers: requestHeaders(input.cookieHeader),
+      params: { path: { id: input.conversationId } },
+    });
+    if (response.status === 200 && data) {
+      return { ok: true, devices: data.devices };
+    }
+    if (response.status === 401) {
+      return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    }
+    return { ok: false, message: "Couldn't load encryption keys for this chat." };
+  });
+}
+
+export async function deleteDevice(
+  client: ApiClient,
+  input: { origin: string; cookieHeader: string | null; csrfToken: string; deviceId: string },
+): Promise<FlowResult> {
+  return attempt(async (): Promise<FlowResult> => {
+    const { response } = await client.DELETE("/v1/devices/{deviceId}", {
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+      params: { path: { deviceId: input.deviceId } },
+    });
+    if (response.status === 204 || response.status === 404) {
+      return { ok: true };
+    }
+    return { ok: false, message: MESSAGES.generic };
   });
 }
 

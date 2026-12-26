@@ -1,9 +1,11 @@
 "use client";
 
+import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { PreviewText } from "@/components/app/MessageText";
 import { Avatar } from "@/components/ui/Avatar";
 import { SkeletonAvatar, SkeletonText } from "@/components/ui/Skeleton";
 import type { Conversation } from "@/lib/messaging/flows";
@@ -11,6 +13,7 @@ import { useMessaging } from "@/lib/messaging/useMessaging";
 import { formatFullTimestamp, formatRelativeTime } from "@/lib/time";
 
 const TICK_MS = 60_000;
+const ROW_SPRING = { type: "spring", stiffness: 520, damping: 42 } as const;
 
 /**
  * Sidebar list of the signed-in user's conversations, newest first.
@@ -113,9 +116,11 @@ function ConversationRow({
   const unread = c.unreadCount;
   const preview = previewText(c, currentUserId);
   const time = c.lastMessage?.createdAt ?? c.updatedAt;
+  const reduceMotion = useReducedMotion();
 
   return (
-    <li>
+    // A chat that gets a new message glides to the top instead of jumping.
+    <motion.li layout={reduceMotion ? false : "position"} transition={ROW_SPRING}>
       <Link
         href={`/app/c/${c.id}`}
         className={`conv-row${active ? " conv-row--active" : ""}${unread > 0 ? " conv-row--unread" : ""}`}
@@ -139,7 +144,17 @@ function ConversationRow({
             </time>
           </span>
           <span className="conv-row__bottom">
-            <span className="conv-row__preview">{preview}</span>
+            <span className="conv-row__preview">
+              {c.lastMessage ? (
+                <PreviewText
+                  conversationId={c.id}
+                  message={c.lastMessage}
+                  prefix={currentUserId !== null && c.lastMessage.senderId === currentUserId ? "You: " : ""}
+                />
+              ) : (
+                preview
+              )}
+            </span>
             {unread > 0 && (
               <span className="conv-row__badge">
                 {unread > 99 ? "99+" : unread}
@@ -149,15 +164,12 @@ function ConversationRow({
           </span>
         </span>
       </Link>
-    </li>
+    </motion.li>
   );
 }
 
+/** Preview when there is no last message to decrypt. */
 function previewText(c: Conversation, currentUserId: string | null): string {
-  if (c.lastMessage) {
-    const own = currentUserId !== null && c.lastMessage.senderId === currentUserId;
-    return own ? `You: ${c.lastMessage.content}` : c.lastMessage.content;
-  }
   if (c.status === "pending") {
     return c.initiatedBy === currentUserId ? "Request sent" : "Wants to message you";
   }
