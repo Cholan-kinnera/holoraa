@@ -4,7 +4,7 @@ import { E2E_PASSWORD, LocalTestStack, signInAndOnboard } from "./helpers/stack"
 const NEW_PASSWORD = "a brand new passphrase";
 
 async function signOut(page: Page): Promise<void> {
-  await page.goto("/app/profile");
+  await page.goto("/app/settings");
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(/\/sign-in/);
 }

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { readApiBaseUrl } from "@/lib/api/client";
 import { currentCookieHeader, getSession, readOnlyContext, requestContext } from "@/lib/auth/server";
+import type { UserSummary } from "@/lib/auth/flows";
 import { validateUsername } from "@/lib/auth/validation";
 import {
   acceptMessageRequest,
@@ -11,6 +12,7 @@ import {
   declineMessageRequest,
   deleteDevice,
   deleteMessage,
+  getBlockedUsers,
   getReactions,
   setReaction,
   setTempChat,
@@ -413,6 +415,15 @@ export async function blockUserAction(username: string): Promise<FlowResult> {
     revalidatePath("/app", "layout");
   }
   return res;
+}
+
+/** The people the caller has blocked. */
+export async function getBlockedUsersAction(): Promise<FlowResult<{ users: UserSummary[] }>> {
+  const context = await readOnlyContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  return getBlockedUsers(context.client, { cookieHeader: await currentCookieHeader() });
 }
 
 /** 11. Unblocks a user. */

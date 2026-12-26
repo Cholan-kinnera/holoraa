@@ -14,7 +14,7 @@ const OPTIONS = [
 
 type Settings = Record<(typeof OPTIONS)[number]["key"], boolean>;
 
-export function ChatSettings({ userId }: { userId: string }) {
+export function ChatSettings({ userId, section }: { userId: string; section: "privacy" | "notifications" }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sounds, setSounds] = useState(true);
@@ -26,10 +26,11 @@ export function ChatSettings({ userId }: { userId: string }) {
   }, []);
 
   useEffect(() => {
+    if (section !== "privacy") return;
     getMySettingsAction()
       .then((res) => (res.ok ? setSettings(res.settings) : setError(res.message)))
       .catch(() => setError("Couldn’t load your settings."));
-  }, []);
+  }, [section]);
 
   async function change(key: keyof Settings, value: boolean) {
     setError(null);
@@ -40,8 +41,8 @@ export function ChatSettings({ userId }: { userId: string }) {
 
   return (
     <fieldset className="chat-settings">
-      <legend>Privacy, sounds and notifications</legend>
-      {OPTIONS.map((o) => (
+      <legend>{section === "privacy" ? "Who sees what" : "On this device"}</legend>
+      {section === "privacy" && OPTIONS.map((o) => (
         <label key={o.key} className="chat-settings__row">
           <input type="checkbox" checked={settings?.[o.key] ?? false} disabled={!settings} onChange={(e) => void change(o.key, e.target.checked)} />
           <span>
@@ -50,23 +51,27 @@ export function ChatSettings({ userId }: { userId: string }) {
           </span>
         </label>
       ))}
-      <label className="chat-settings__row">
-        <input
-          type="checkbox"
-          checked={sounds}
-          onChange={(e) => {
-            setSoundsOn(e.target.checked);
-            setSounds(e.target.checked);
-            unlockSounds();
-            playSound("received");
-          }}
-        />
-        <span>
-          <span className="person__name">Sounds</span>
-          <span className="person__note">For messages sent and received, on this device.</span>
-        </span>
-      </label>
-      <NotificationSwitch userId={userId} />
+      {section === "notifications" && (
+        <>
+          <label className="chat-settings__row">
+            <input
+              type="checkbox"
+              checked={sounds}
+              onChange={(e) => {
+                setSoundsOn(e.target.checked);
+                setSounds(e.target.checked);
+                unlockSounds();
+                playSound("received");
+              }}
+            />
+            <span>
+              <span className="person__name">Sounds</span>
+              <span className="person__note">For messages sent and received, on this device.</span>
+            </span>
+          </label>
+          <NotificationSwitch userId={userId} />
+        </>
+      )}
       {error && (
         <p className="alert" role="alert">
           {error}

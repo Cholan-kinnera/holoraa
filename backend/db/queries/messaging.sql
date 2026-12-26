@@ -33,6 +33,13 @@ ON CONFLICT (blocker_id, blocked_id) DO NOTHING;
 DELETE FROM blocks
 WHERE blocker_id = $1 AND blocked_id = $2;
 
+-- name: ListBlockedUsers :many
+SELECT u.id, u.username, u.display_name, u.bio, u.avatar_url
+FROM blocks b JOIN users u ON u.id = b.blocked_id
+WHERE b.blocker_id = $1 AND u.username IS NOT NULL
+ORDER BY b.created_at DESC
+LIMIT 500;
+
 -- Conversations
 -- name: GetConversationByID :one
 SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on

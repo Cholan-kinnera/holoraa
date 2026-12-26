@@ -27,6 +27,7 @@ async function toSquareJpeg(file: File): Promise<Blob> {
 export function AvatarPicker({ user }: { user: User }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, start] = useTransition();
+  const [choosing, setChoosing] = useState(false);
   const name = user.displayName || user.username || user.email;
 
   const run = (work: () => Promise<{ ok: boolean; message?: string }>) =>
@@ -45,48 +46,55 @@ export function AvatarPicker({ user }: { user: User }) {
       <legend className="field__label">Profile picture</legend>
       <div className="avatar-picker__current">
         <Avatar key={user.avatarUrl ?? ""} src={user.avatarUrl} alt={name} size="2xl" />
-        <div className="avatar-picker__actions">
-          <label className="btn btn--ghost avatar-picker__upload">
-            {busy ? "Saving…" : "Upload a photo"}
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              className="sr-only"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (!file) return;
-                run(async () => {
-                  const data = new FormData();
-                  data.set("image", await toSquareJpeg(file), "avatar.jpg");
-                  return uploadAvatarAction(data);
-                });
-              }}
-            />
-          </label>
-          {user.avatarUrl && (
-            <button type="button" className="link-button" onClick={() => run(() => chooseAvatarAction(null))}>
-              Remove picture
-            </button>
-          )}
-        </div>
+        <button type="button" className="btn btn--ghost btn--sm" aria-expanded={choosing} onClick={() => setChoosing((v) => !v)}>
+          {choosing ? "Done" : "Change photo"}
+        </button>
       </div>
-      <p className="field__hint">Or pick a character. People you chat with see your picture; it isn’t end-to-end encrypted.</p>
-      <div className="avatar-picker__grid">
-        {CHARACTERS.map((c) => (
-          <button
-            key={c}
-            type="button"
-            className="avatar-picker__choice"
-            aria-label={`Use the ${c} character`}
-            aria-pressed={user.avatarUrl === characterPath(c)}
-            onClick={() => run(() => chooseAvatarAction(characterPath(c)))}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={characterPath(c)} alt="" width={56} height={56} />
-          </button>
-        ))}
-      </div>
+      {choosing && (
+        <>
+          <div className="avatar-picker__actions">
+            <label className="btn btn--ghost avatar-picker__upload">
+              {busy ? "Saving…" : "Upload a photo"}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  run(async () => {
+                    const data = new FormData();
+                    data.set("image", await toSquareJpeg(file), "avatar.jpg");
+                    return uploadAvatarAction(data);
+                  });
+                }}
+              />
+            </label>
+            {user.avatarUrl && (
+              <button type="button" className="link-button" onClick={() => run(() => chooseAvatarAction(null))}>
+                Remove picture
+              </button>
+            )}
+          </div>
+          <p className="field__hint">Or pick a character. People you chat with see your picture; it isn’t end-to-end encrypted.</p>
+          <div className="avatar-picker__grid">
+            {CHARACTERS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                className="avatar-picker__choice"
+                aria-label={`Use the ${c} character`}
+                aria-pressed={user.avatarUrl === characterPath(c)}
+                onClick={() => run(() => chooseAvatarAction(characterPath(c)))}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={characterPath(c)} alt="" width={56} height={56} />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {error && (
         <p className="alert" role="alert">
           {error}

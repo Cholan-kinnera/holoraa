@@ -44,7 +44,7 @@ function ChatRow({ chat }: { chat: (typeof CHATS)[number] }) {
 
 export function HoloraaApp() {
   return (
-    <div className="lp">
+    <div className="lp lp--dark">
       <Navbar />
 
       <main id="main">

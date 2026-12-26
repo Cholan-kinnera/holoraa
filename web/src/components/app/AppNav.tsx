@@ -65,7 +65,10 @@ export function AppNav({ account }: { account?: ReactNode }) {
           <BrandMark size={32} />
         </Link>
         {ITEMS.map((item) => {
-          const current = item.href === "/app" ? pathname === "/app" || pathname.startsWith("/app/c/") : pathname === item.href;
+          const current =
+            pathname === item.href ||
+            (item.href === "/app" && pathname.startsWith("/app/c/")) ||
+            (item.href === "/app/profile" && pathname.startsWith("/app/settings"));
           return (
             <Link key={item.href} href={item.href} className="app-nav__item" data-to={item.label} aria-current={current ? "page" : undefined}>
               <span className="app-nav__icon">

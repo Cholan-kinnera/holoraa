@@ -142,7 +142,6 @@ test.describe("M12b: chat feel", () => {
     await threadA.getByRole("textbox").fill("gone on reload");
     await threadA.getByRole("button", { name: "Send message" }).click();
     await expect(threadB.getByText("gone on reload")).toBeVisible();
-    b.on("console", (m) => console.log("BROWSER", m.text()));
     await b.reload();
     await expect(threadA.getByText("gone on reload")).toHaveCount(0);
     await expect(threadB.locator(".msg", { hasText: "one o'clock" })).toBeVisible();
@@ -177,9 +176,9 @@ test.describe("M12b: chat feel", () => {
     await expect(threadB.locator(".composer__reply")).toHaveCount(0);
     if (shots) await a.screenshot({ path: `${shots}/m12c-desktop.png` });
 
-    // The app can be installed, and Profile offers notifications.
+    // The app can be installed, and Settings offers notifications.
     expect((await a.request.get("/manifest.webmanifest")).status()).toBe(200);
-    await b.goto("/app/profile");
+    await b.goto("/app/settings/notifications");
     await expect(b.getByRole("checkbox", { name: /Notifications/ })).toBeVisible();
     await expect.poll(() => b.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()))).toBe(true);
     if (shots) await b.screenshot({ path: `${shots}/m14-profile.png`, fullPage: true });
@@ -187,7 +186,7 @@ test.describe("M12b: chat feel", () => {
     await b.locator("a.conv-row").first().click();
 
     // Alice hides last seen: Bob no longer sees her status, nor she his.
-    await a.goto("/app/profile");
+    await a.goto("/app/settings/privacy");
     const toggle = a.getByRole("checkbox", { name: /Online and last seen/ });
     await expect(toggle).toBeChecked();
     await toggle.click();

@@ -63,6 +63,9 @@ export function ProfileMenu({ user, signOut }: { user: User; signOut: () => Prom
           <Link href="/app/profile" className="menu__item" onClick={() => setOpen(false)}>
             Profile
           </Link>
+          <Link href="/app/settings" className="menu__item" onClick={() => setOpen(false)}>
+            Settings
+          </Link>
           <form action={signOut}>
             <button type="submit" className="menu__item">
               Sign out

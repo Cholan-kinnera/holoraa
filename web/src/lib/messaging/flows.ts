@@ -574,6 +574,24 @@ export async function blockUser(
   });
 }
 
+export async function getBlockedUsers(
+  client: ApiClient,
+  input: { cookieHeader: string | null },
+): Promise<FlowResult<{ users: components["schemas"]["UserSummary"][] }>> {
+  return attempt(async (): Promise<FlowResult<{ users: components["schemas"]["UserSummary"][] }>> => {
+    const { data, response } = await client.GET("/v1/me/blocks", {
+      headers: input.cookieHeader ? { cookie: input.cookieHeader } : {},
+    });
+    if (response.status === 200 && data) {
+      return { ok: true, users: data.users };
+    }
+    if (response.status === 401) {
+      return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    }
+    return { ok: false, message: MESSAGES.generic };
+  });
+}
+
 // ---------------------------------------------------------------------------
 // 11. unblockUser
 // ---------------------------------------------------------------------------
