@@ -92,6 +92,12 @@ test.describe("M12b: chat feel", () => {
     await threadA.getByRole("button", { name: "Remove your 👍 reaction" }).click();
     await expect(b.locator("section.thread:visible .msg-reaction")).toHaveCount(0);
 
+    // With a mouse, double-clicking a message starts a reply, ready to type.
+    await threadA.locator(".msg", { hasText: "lunch tomorrow?" }).first().dblclick();
+    await expect(threadA.locator(".composer__reply")).toContainText("lunch tomorrow?");
+    await expect(threadA.getByRole("textbox")).toBeFocused();
+    await threadA.getByRole("button", { name: "Cancel" }).click();
+
     // Phone gestures: swipe to reply, hold for reactions, tap twice for a heart.
     const bubble = threadB.locator(".msg", { hasText: "lunch tomorrow?" }).first();
     const touch = (type: string, x = 100) => bubble.dispatchEvent(type, { pointerType: "touch", clientX: x, clientY: 100 });
