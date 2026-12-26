@@ -315,7 +315,7 @@ describe("followUser and unfollowUser", () => {
       "POST /v1/users/ada/follow": { status: 400 },
     });
     const res = await followUser(client, { origin: "http://127.0.0.1:3000", cookieHeader: "holoraa_session=t", username: "ada" });
-    expect(res).toEqual({ ok: false, message: "You cannot follow yourself." });
+    expect(res).toEqual({ ok: false, message: "You cannot add yourself to your orbit." });
   });
 
   it("unfollow returns ok on 204", async () => {

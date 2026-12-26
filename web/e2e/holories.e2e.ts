@@ -37,11 +37,11 @@ test.describe("M15e: Holories", () => {
 
     const tour = async (page: Page, other: string, size: "phone" | "desktop") => {
       await page.goto("/app/profile");
-      await page.getByRole("link", { name: "1 followers" }).click();
+      await page.getByRole("link", { name: "1 in your orbit" }).click();
       await expect(page).toHaveURL(/\/app\/holories\?tab=followers$/);
       await expect(page.getByRole("heading", { name: "Holories" })).toBeVisible();
       const row = page.locator(".people-page li.person", { hasText: other });
-      for (const tab of ["Circle", "Followers", "Following"]) {
+      for (const tab of ["Circle", "In your orbit", "You orbit"]) {
         await page.getByRole("button", { name: tab, exact: true }).click();
         await expect(row).toBeVisible();
       }
@@ -66,14 +66,17 @@ test.describe("M15e: Holories", () => {
     await tour(a, B.displayName, "desktop");
     await tour(b, A.displayName, "phone");
 
-    // Remove follower, with a confirm step.
-    await a.getByRole("button", { name: "Followers", exact: true }).click();
-    await a.getByRole("button", { name: "Remove follower" }).click();
+    // Remove from your orbit, with a confirm step; the other "remove" is not beside it.
+    await a.getByRole("button", { name: "In your orbit", exact: true }).click();
+    await expect(a.getByRole("button", { name: "Remove from orbit" })).toHaveCount(0);
+    await a.getByRole("button", { name: "Remove from your orbit" }).click();
+    await expect(a.getByRole("alertdialog")).toContainText("They will no longer have you in theirs.");
     await a.getByRole("button", { name: "Cancel" }).click();
-    await a.getByRole("button", { name: "Remove follower" }).click();
+    await a.getByRole("button", { name: "Remove from your orbit" }).click();
     await a.getByRole("button", { name: "Remove", exact: true }).click();
-    await expect(a.getByText("No followers yet.")).toBeVisible();
-    await a.getByRole("button", { name: "Following", exact: true }).click();
+    await expect(a.getByText("No one is in your orbit yet.")).toBeVisible();
+    await a.getByRole("button", { name: "You orbit", exact: true }).click();
+    await expect(a.getByRole("button", { name: "Remove from orbit" })).toBeVisible();
     await expect(a.locator(".people-page li.person", { hasText: B.displayName })).toBeVisible();
 
     // The other person's name in a chat opens their card.

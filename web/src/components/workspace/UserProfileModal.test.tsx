@@ -112,7 +112,7 @@ describe("UserProfileModal Component", () => {
 
     const button = container.querySelector("button.btn-follow") as HTMLButtonElement;
     expect(button).not.toBeNull();
-    expect(button.textContent).toContain("Follow");
+    expect(button.textContent).toContain("Add to orbit");
 
     // Click Follow
     act(() => {
@@ -136,13 +136,13 @@ describe("UserProfileModal Component", () => {
     });
 
     expect(button.disabled).toBe(false);
-    expect(button.textContent).toContain("Following");
+    expect(button.textContent).toContain("You orbit");
   });
 
   it("rolls back optimistic follow update on failure", async () => {
     vi.spyOn(actions, "followUserAction").mockResolvedValue({
       ok: false,
-      message: "Too many follow requests. Wait a minute and try again.",
+      message: "Too many orbit changes. Wait a minute and try again.",
     });
 
     act(() => {
@@ -158,8 +158,8 @@ describe("UserProfileModal Component", () => {
     });
 
     // Rolled back to Follow
-    expect(button.textContent).toContain("Follow");
-    expect(container.textContent).toContain("Too many follow requests");
+    expect(button.textContent).toContain("Add to orbit");
+    expect(container.textContent).toContain("Too many orbit changes");
   });
 
   it("Message opens the direct conversation and closes the modal", async () => {

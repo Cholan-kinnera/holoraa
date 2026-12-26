@@ -29,12 +29,12 @@ test.describe("M11: navigation, requests and notifications", () => {
     await signInAndOnboard(stack, a, A);
     await signInAndOnboard(stack, b, B);
 
-    // Alice follows Bob and sends a request, through the profile popup.
+    // Alice adds Bob to her orbit and sends a request, through the profile popup.
     await a.getByRole("button", { name: "Find people on Holoraa" }).click();
     await a.getByRole("combobox").or(a.getByRole("searchbox")).or(a.locator('input[type="text"]')).first().fill(B.username);
     await a.getByText(`@${B.username}`).first().click();
     const dialog = a.getByRole("dialog", { name: B.displayName });
-    await dialog.getByRole("button", { name: /^Follow/ }).click();
+    await dialog.getByRole("button", { name: "Add to orbit" }).click();
     await dialog.getByRole("button", { name: /Message/ }).click();
     await a.waitForURL(/\/app\/c\//);
     const thread = a.locator("section.thread:visible");
@@ -43,14 +43,14 @@ test.describe("M11: navigation, requests and notifications", () => {
 
     // Tapping the name in the chat opens the profile, with the follow state right.
     await thread.getByTitle("View profile").click();
-    await expect(a.getByRole("dialog").getByRole("button", { name: /Following|Unfollow/ })).toBeVisible();
+    await expect(a.getByRole("dialog").getByRole("button", { name: "You orbit" })).toBeVisible();
     await a.keyboard.press("Escape");
 
     // On a phone, notifications is the heart above the chat list.
     const nav = b.getByRole("navigation", { name: "Main" });
     await nav.getByRole("link", { name: /Chats/ }).click();
     await b.getByRole("link", { name: /Notifications/ }).click();
-    await expect(b.getByText("started following you")).toBeVisible();
+    await expect(b.getByText("is now in your orbit")).toBeVisible();
     await expect(b.getByText("sent you a message request")).toBeVisible();
     if (shots) await b.screenshot({ path: `${shots}/m11-notifications.png` });
 
@@ -75,10 +75,10 @@ test.describe("M11: navigation, requests and notifications", () => {
     if (shots) await a.screenshot({ path: `${shots}/m11-desktop.png` });
 
     await a.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Profile/ }).click();
-    await expect(a.getByText("followers")).toBeVisible();
+    await expect(a.getByRole("link", { name: /in your orbit/ })).toBeVisible();
     if (shots) await a.screenshot({ path: `${shots}/m12a-profile.png` });
     await b.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Profile/ }).click();
-    await expect(b.getByText("followers")).toBeVisible();
+    await expect(b.getByRole("link", { name: /in your orbit/ })).toBeVisible();
     if (shots) await b.screenshot({ path: `${shots}/m12a-profile-phone.png` });
     await a.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Chats/ }).click();
     await a.locator("a.conv-row").click();

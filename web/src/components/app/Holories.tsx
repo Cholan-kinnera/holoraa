@@ -16,10 +16,10 @@ import { useStartChat } from "./useStartChat";
 const TABS: Record<PeopleTab, { label: string; empty: string }> = {
   circle: {
     label: "Circle",
-    empty: "Your Circle is empty. Follow someone who follows you back and they show up here.",
+    empty: "Your Circle is empty. When you and someone orbit each other, they show up here.",
   },
-  followers: { label: "Followers", empty: "No followers yet. Find people and say hello; they can follow you back." },
-  following: { label: "Following", empty: "You aren’t following anyone yet. Find people to follow." },
+  followers: { label: "In your orbit", empty: "No one is in your orbit yet. Find people and say hello; they can add you." },
+  following: { label: "You orbit", empty: "You don’t orbit anyone yet. Find people to add." },
 };
 
 export function Holories({ me, result }: { me: User; result: FlowResult<{ people: FollowPerson[] }> }) {
@@ -93,7 +93,7 @@ function People({ tab, query, people }: { tab: PeopleTab; query: string; people:
   const startChat = useStartChat();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The follower waiting for "Remove follower" to be confirmed.
+  // The person waiting for "Remove from your orbit" to be confirmed.
   const [removing, setRemoving] = useState<string | null>(null);
   // Focus goes back to the button whose question was cancelled.
   const [cancelled, setCancelled] = useState<string | null>(null);
@@ -154,14 +154,17 @@ function People({ tab, query, people }: { tab: PeopleTab; query: string; people:
                     >
                       Message
                     </button>
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      disabled={busy !== null}
-                      onClick={() => void run(p.username, p.youFollow ? unfollowUserAction : followUserAction)}
-                    >
-                      {p.youFollow ? "Unfollow" : "Follow"}
-                    </button>
+                    {/* Not beside "Remove from your orbit": the two read too much alike. */}
+                    {!(tab === "followers" && p.youFollow) && (
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        disabled={busy !== null}
+                        onClick={() => void run(p.username, p.youFollow ? unfollowUserAction : followUserAction)}
+                      >
+                        {p.youFollow ? "Remove from orbit" : "Add to orbit"}
+                      </button>
+                    )}
                     {tab === "followers" && (
                       <button
                         type="button"
@@ -170,14 +173,14 @@ function People({ tab, query, people }: { tab: PeopleTab; query: string; people:
                         autoFocus={cancelled === p.username}
                         onClick={() => setRemoving(p.username)}
                       >
-                        Remove follower
+                        Remove from your orbit
                       </button>
                     )}
                   </div>
                 )}
                 {tab === "followers" && removing === p.username && (
-                  <div className="people-page__confirm" role="alertdialog" aria-label={`Remove ${name} as a follower`}>
-                    <span>Remove @{p.username} from your followers?</span>
+                  <div className="people-page__confirm" role="alertdialog" aria-label={`Remove ${name} from your orbit`}>
+                    <span>Remove @{p.username} from your orbit? They will no longer have you in theirs.</span>
                     <button type="button" className="btn btn--ghost btn--sm" disabled={busy !== null} autoFocus onClick={() => {
                       setCancelled(p.username);
                       setRemoving(null);

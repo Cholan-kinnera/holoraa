@@ -30,10 +30,10 @@ export function ProfileHeader({ user, counts }: { user: User; counts: UserSummar
         {counts?.followersCount !== undefined && (
           <p className="profile-head__counts">
             <Link href="/app/holories?tab=followers">
-              <strong>{counts.followersCount}</strong> followers
+              <strong>{counts.followersCount}</strong> in your orbit
             </Link>
             <Link href="/app/holories?tab=following">
-              <strong>{counts.followingCount}</strong> following
+              <strong>{counts.followingCount}</strong> you orbit
             </Link>
           </p>
         )}
