@@ -95,4 +95,22 @@ describe("MessageList", () => {
     expect(bubble?.querySelector("b")).toBeNull();
     expect(bubble?.textContent).toBe("<b>hi</b>\nthere");
   });
+
+  it("deletes my own message only after I confirm", async () => {
+    const mine = msg(ME, 5);
+    const theirs = msg(BOB, 6);
+    const onDelete = vi.fn().mockResolvedValue({ ok: true });
+    act(() => root.render(<MessageList messages={[mine, theirs]} currentUserId={ME} onDelete={onDelete} />));
+
+    const buttons = container.querySelectorAll<HTMLButtonElement>('button[aria-label="Delete message"]');
+    expect(buttons).toHaveLength(1);
+    act(() => buttons[0]!.click());
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Delete for everyone?");
+
+    const confirm = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Delete")!;
+    await act(async () => confirm.click());
+    expect(onDelete).toHaveBeenCalledWith(mine.id);
+    expect(container.textContent).not.toContain("Delete for everyone?");
+  });
 });

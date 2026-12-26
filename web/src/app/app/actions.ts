@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
 import {
+  deleteAccount,
   followUser,
   getPublicProfile,
   saveProfile,
@@ -49,6 +50,42 @@ export async function signOutAction(): Promise<void> {
     await clearSessionCookies();
   }
   redirect("/sign-in");
+}
+
+export interface DeleteAccountState {
+  message: string | null;
+}
+
+/**
+ * Permanently deletes the account, clears the session cookie, and sends the
+ * browser to the landing page. On any failure nothing is deleted.
+ */
+export async function deleteAccountAction(
+  _previous: DeleteAccountState,
+  formData: FormData,
+): Promise<DeleteAccountState> {
+  const confirmUsername = String(formData.get("confirmUsername") ?? "").trim();
+  if (confirmUsername === "" || confirmUsername.length > 64) {
+    return { message: "Type your username to confirm." };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { message: context.message };
+  }
+  const result = await deleteAccount(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    confirmUsername,
+  });
+  if (!result.ok) {
+    if (result.expired === true) {
+      redirect("/sign-in?expired=1");
+    }
+    return { message: result.message };
+  }
+  await applyCookies(result.cookies);
+  await clearSessionCookies();
+  redirect("/?deleted=1");
 }
 
 /** Saves the profile. Empty bio and avatar are sent as null, which clears them. */

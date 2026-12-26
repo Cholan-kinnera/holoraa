@@ -487,3 +487,47 @@ func TestNormalizeEmailAcceptsAndRejects(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteAccountNeedsTheUsernameAndRemovesEverything(t *testing.T) {
+	ctx := context.Background()
+	s, pool, sender := newTestService(t)
+	id, code := sendAndCode(t, s, sender, pool, "leaver@example.test", "192.0.2.70")
+	res, err := s.VerifyCode(ctx, id, code, "192.0.2.70", "")
+	if err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET username = 'leaver' WHERE id = $1`, res.UserID); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, wrong := range []string{"", "Leaver", "leaver ", DeleteWithoutUsernamePhrase} {
+		if _, err := s.DeleteAccount(ctx, res.UserID, wrong); !errors.Is(err, ErrConfirmMismatch) {
+			t.Fatalf("confirm %q: want ErrConfirmMismatch, got %v", wrong, err)
+		}
+	}
+	sessions, err := s.DeleteAccount(ctx, res.UserID, "leaver")
+	if err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if len(sessions) != 1 {
+		t.Fatalf("want the one session returned, got %v", sessions)
+	}
+
+	var left int
+	if err := pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM users WHERE id = $1) +
+		(SELECT count(*) FROM email_identities WHERE user_id = $1) +
+		(SELECT count(*) FROM sessions WHERE user_id = $1) +
+		(SELECT count(*) FROM email_otp_challenges WHERE email = 'leaver@example.test')`, res.UserID).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 0 {
+		t.Fatalf("%d rows survive account deletion", left)
+	}
+	if _, err := s.ValidateSession(ctx, res.Token); err == nil {
+		t.Fatal("the old session still works after deletion")
+	}
+	if _, err := s.DeleteAccount(ctx, res.UserID, "leaver"); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("second delete: want ErrUnauthenticated, got %v", err)
+	}
+}

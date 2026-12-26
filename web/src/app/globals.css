@@ -2498,11 +2498,11 @@ html:has(.thread) body {
 }
 
 /* Bubble shapes: inner corners tighten within a group; the last bubble gets the tail. */
-.msg-group:not(.msg-group--mine) .msg:not(:first-child) {
+.msg-group:not(.msg-group--mine) .msg-row:not(:first-child) .msg {
   border-top-left-radius: 0.375rem;
 }
 
-.msg-group:not(.msg-group--mine) .msg:nth-last-child(n + 3) {
+.msg-group:not(.msg-group--mine) .msg-row:nth-last-child(n + 3) .msg {
   border-bottom-left-radius: 0.375rem;
 }
 
@@ -2512,11 +2512,11 @@ html:has(.thread) body {
   color: #ffffff;
 }
 
-.msg-group--mine .msg:not(:first-child) {
+.msg-group--mine .msg-row:not(:first-child) .msg {
   border-top-right-radius: 0.375rem;
 }
 
-.msg-group--mine .msg:nth-last-child(n + 3) {
+.msg-group--mine .msg-row:nth-last-child(n + 3) .msg {
   border-bottom-right-radius: 0.375rem;
 }
 
@@ -2528,6 +2528,67 @@ html:has(.thread) body {
   background: transparent;
   border-color: rgb(232 108 79 / 0.6);
   color: var(--paper);
+}
+
+/* One bubble plus its hover action. Mine puts the action on the left of the bubble. */
+.msg-row {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 100%;
+}
+
+.msg-group--mine .msg-row {
+  flex-direction: row-reverse;
+}
+
+.msg-delete {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--paper-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out),
+    background var(--dur-base) var(--ease-out);
+}
+
+.msg-row:hover .msg-delete,
+.msg-delete:focus-visible {
+  opacity: 1;
+}
+
+.msg-delete:hover {
+  color: #f87171;
+  background: rgb(248 113 113 / 0.1);
+}
+
+/* Touch screens have no hover: keep the action faintly visible. */
+@media (hover: none) {
+  .msg-delete {
+    opacity: 0.6;
+  }
+}
+
+.msg-confirm {
+  margin: 0 0.375rem;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  font-size: 0.75rem;
+  color: var(--paper-muted);
+}
+
+.link-button--danger {
+  color: #f87171;
 }
 
 .msg-failed {
@@ -5407,6 +5468,30 @@ html:has(.thread) body {
 
 .btn--danger:hover {
   background: #fca5a5;
+}
+
+.btn--danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Account deletion: set apart from the profile form by a hairline, not a loud box. */
+.danger {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-5);
+  border-top: 1px solid rgb(248 113 113 / 0.25);
+}
+
+.danger__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #f87171;
+}
+
+.danger > p {
+  margin: 0;
 }
 
 /* Route and loading handoff (React <ViewTransition>): the skeleton leaves fast, the content arrives gently. */

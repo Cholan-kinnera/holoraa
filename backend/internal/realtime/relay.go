@@ -44,6 +44,9 @@ type RelayConfig struct {
 	BeforeCommitHook func(ctx context.Context, ev dbstore.ClaimOutboxBatchWithLeaseRow) error
 }
 
+// finishedOutboxRetention is how long published or poison events are kept.
+const finishedOutboxRetention = time.Hour
+
 func (c RelayConfig) withDefaults() RelayConfig {
 	if c.WorkerID == "" {
 		c.WorkerID = "relay-" + messaging.NewUUID()[:8]
@@ -144,6 +147,14 @@ func (r *OutboxRelay) Run(ctx context.Context) {
 				case err == nil && n > 0:
 					r.obs.Event(ctx, slog.LevelInfo, "ticket.cleanup", "expired_removed", "", "removed", n)
 				}
+			}
+			// Finished events can carry message text; keep them only briefly.
+			n, err := r.queries.PurgeFinishedOutboxEvents(ctx, finishedOutboxRetention.Seconds())
+			switch {
+			case err != nil && !errors.Is(err, context.Canceled):
+				r.obs.Event(ctx, slog.LevelWarn, "outbox.purge", "error", "db_error", "error", err.Error())
+			case err == nil && n > 0:
+				r.obs.Event(ctx, slog.LevelInfo, "outbox.purge", "finished_removed", "", "removed", n)
 			}
 		}
 	}

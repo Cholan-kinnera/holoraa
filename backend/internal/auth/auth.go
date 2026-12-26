@@ -460,3 +460,62 @@ func maxDuration(a, b time.Duration) time.Duration {
 	}
 	return b
 }
+
+// DeleteWithoutUsernamePhrase confirms deletion for an account with no username yet.
+const DeleteWithoutUsernamePhrase = "delete my account"
+
+// ErrConfirmMismatch means the typed username does not match the account.
+var ErrConfirmMismatch = errors.New("confirmation does not match")
+
+// DeleteAccount permanently removes the user. The caller must type their own
+// username, so a stray click or a forged request without it does nothing.
+// Foreign keys cascade: email identity, sessions, settings, follows, blocks,
+// conversations (for both people), messages and their outbox events all go
+// with the user row. It returns the IDs of the sessions that were removed so
+// the caller can close their live sockets.
+func (s *Service) DeleteAccount(ctx context.Context, userID, confirmUsername string) ([]string, error) {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var username *string
+	err = tx.QueryRow(ctx, `SELECT username FROM users WHERE id = $1 FOR UPDATE`, userID).Scan(&username)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrUnauthenticated
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read user: %w", err)
+	}
+	// An account that never finished profile setup confirms with a fixed phrase.
+	want := DeleteWithoutUsernamePhrase
+	if username != nil {
+		want = *username
+	}
+	if subtle.ConstantTimeCompare([]byte(want), []byte(confirmUsername)) != 1 {
+		return nil, ErrConfirmMismatch
+	}
+
+	// Pending sign-in codes keep the address in plain text; remove them too.
+	if _, err := tx.Exec(ctx, `DELETE FROM email_otp_challenges
+		WHERE email IN (SELECT email FROM email_identities WHERE user_id = $1)`, userID); err != nil {
+		return nil, fmt.Errorf("delete challenges: %w", err)
+	}
+
+	rows, err := tx.Query(ctx, `SELECT id::text FROM sessions WHERE user_id = $1`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list sessions: %w", err)
+	}
+	sessionIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("list sessions: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, userID); err != nil {
+		return nil, fmt.Errorf("delete user: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit: %w", err)
+	}
+	return sessionIDs, nil
+}

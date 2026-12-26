@@ -14,6 +14,7 @@ import React, {
 import {
   acceptMessageRequestAction,
   declineMessageRequestAction,
+  deleteMessageAction,
   getConversationsAction,
   getMessagesAction,
   markConversationDeliveredAction,
@@ -59,6 +60,8 @@ export interface MessagingContextValue extends MessagingState {
   ) => Promise<void>;
   acceptRequest: (conversationId: string) => Promise<{ ok: boolean; error?: string }>;
   declineRequest: (conversationId: string) => Promise<{ ok: boolean; error?: string }>;
+  /** Deletes one of your own messages for everyone. */
+  deleteMessage: (conversationId: string, messageId: string) => Promise<{ ok: boolean; error?: string }>;
   markAsRead: (conversationId: string) => Promise<void>;
   refreshConversations: () => Promise<void>;
   reconnectRealtime: () => void;
@@ -236,12 +239,17 @@ export function MessagingProvider({
       dispatch({ type: "REALTIME_CONVERSATION_UPDATED", payload });
     });
 
+    const unsubDeleted = subscribe("message.deleted", (payload) => {
+      dispatch({ type: "MESSAGE_DELETED", payload });
+    });
+
     return () => {
       unsubCreated();
       unsubDelivered();
       unsubRead();
       unsubReadSync();
       unsubUpdated();
+      unsubDeleted();
     };
   }, [subscribe, markAsRead, user.id]);
 
@@ -756,6 +764,19 @@ export function MessagingProvider({
     }
   }, []);
 
+  const deleteMessage = useCallback(async (conversationId: string, messageId: string) => {
+    try {
+      const res = await deleteMessageAction(conversationId, messageId);
+      if (res.ok) {
+        dispatch({ type: "MESSAGE_DELETED", payload: { conversationId, messageId } });
+        return { ok: true };
+      }
+      return { ok: false, error: res.message };
+    } catch {
+      return { ok: false, error: "Couldn't delete this message." };
+    }
+  }, []);
+
   // Derived states
   const activeConversation = useMemo(() => {
     if (!state.activeConversationId) return null;
@@ -787,6 +808,7 @@ export function MessagingProvider({
       retryMessage,
       acceptRequest,
       declineRequest,
+      deleteMessage,
       markAsRead,
       refreshConversations,
       reconnectRealtime: realtime.reconnect,
@@ -804,6 +826,7 @@ export function MessagingProvider({
       retryMessage,
       acceptRequest,
       declineRequest,
+      deleteMessage,
       markAsRead,
       refreshConversations,
       realtime.reconnect,

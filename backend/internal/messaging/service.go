@@ -742,6 +742,94 @@ func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessa
 	return msgFromRow(created), nil
 }
 
+// DeleteMessage removes one of the caller's own messages for everyone. The row
+// is deleted, not flagged, and queued events that still carry its text are
+// dropped. Both people's devices are told so open chats remove it at once.
+// A message that is not the caller's, or not in this chat, is ErrNotFound.
+func (s *Service) DeleteMessage(ctx context.Context, callerID, convID, messageID string) error {
+	if !IsValidUUID(convID) {
+		return &ValidationError{Field: "id", Reason: "must be a valid UUID"}
+	}
+	if !IsValidUUID(messageID) {
+		return &ValidationError{Field: "messageId", Reason: "must be a valid UUID"}
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	qtx := s.queries.WithTx(tx)
+
+	conv, err := qtx.GetConversationByID(ctx, convID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lookup conv: %w", err)
+	}
+	if callerID != conv.UserAID && callerID != conv.UserBID {
+		return ErrNotFound
+	}
+	// Same lock order as SendMessage and AcceptConversation, so an accept
+	// cannot build a preview of this message after it is redacted below.
+	if err := qtx.AcquirePairAdvisoryLock(ctx, dbstore.AcquirePairAdvisoryLockParams{
+		UserA: conv.UserAID, UserB: conv.UserBID,
+	}); err != nil {
+		return fmt.Errorf("pair lock: %w", err)
+	}
+	if _, err := qtx.GetConversationForUpdate(ctx, convID); err != nil {
+		return fmt.Errorf("lock conv: %w", err)
+	}
+	deleted, err := qtx.DeleteOwnMessage(ctx, dbstore.DeleteOwnMessageParams{
+		MessageID: messageID, ConversationID: convID, SenderID: callerID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("delete message: %w", err)
+	}
+	// deleted.ID is the database's lower-case form, which is what event JSON holds.
+	if err := qtx.DeleteOutboxEventsForMessage(ctx, dbstore.DeleteOutboxEventsForMessageParams{
+		ConversationID: convID, MessageID: deleted.ID,
+	}); err != nil {
+		return fmt.Errorf("drop message events: %w", err)
+	}
+	if err := qtx.RedactOutboxSnippetsForMessage(ctx, dbstore.RedactOutboxSnippetsForMessageParams{
+		ConversationID: convID, MessageID: deleted.ID,
+	}); err != nil {
+		return fmt.Errorf("redact message previews: %w", err)
+	}
+	env := eventEnvelope{
+		V: 1, ID: NewUUID(), Type: "message.deleted",
+		Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
+		Payload: messageDeletedPayload{
+			MessageID: deleted.ID, ConversationID: conv.ID, SequenceNum: deleted.SequenceNum,
+		},
+	}
+	envBytes, err := json.Marshal(env)
+	if err != nil {
+		return fmt.Errorf("marshal message deleted event: %w", err)
+	}
+	if _, err := qtx.InsertOutboxEvent(ctx, dbstore.InsertOutboxEventParams{
+		EventType: "message.deleted", ConversationID: convID, Payload: envBytes,
+		TargetUserIds: []string{conv.UserAID, conv.UserBID},
+	}); err != nil {
+		return fmt.Errorf("insert outbox event: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	s.wakeRelay()
+	return nil
+}
+
+type messageDeletedPayload struct {
+	MessageID      string `json:"messageId"`
+	ConversationID string `json:"conversationId"`
+	SequenceNum    int64  `json:"sequenceNum"`
+}
+
 // ---------- Message history ----------
 
 // ListMessages returns keyset-paginated messages for a conversation.

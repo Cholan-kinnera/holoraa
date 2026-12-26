@@ -409,6 +409,34 @@ export async function markMessageDelivered(
   });
 }
 
+// 9a. deleteMessage
+// ---------------------------------------------------------------------------
+/** Deletes one of the caller's own messages for everyone. */
+export async function deleteMessage(
+  client: ApiClient,
+  input: {
+    origin: string;
+    cookieHeader: string | null;
+    csrfToken: string;
+    conversationId: string;
+    messageId: string;
+  },
+): Promise<FlowResult> {
+  return attempt(async (): Promise<FlowResult> => {
+    const { response } = await client.DELETE("/v1/conversations/{id}/messages/{messageId}", {
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+      params: { path: { id: input.conversationId.trim(), messageId: input.messageId.trim() } },
+    });
+    if (response.status === 204) {
+      return { ok: true };
+    }
+    if (response.status === 401) {
+      return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    }
+    return { ok: false, message: "Couldn't delete this message." };
+  });
+}
+
 // 9b. markConversationDelivered
 // ---------------------------------------------------------------------------
 export async function markConversationDelivered(

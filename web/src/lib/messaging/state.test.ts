@@ -481,3 +481,24 @@ describe("messagingReducer: own-device read sync (P0.3 slice E)", () => {
     expect(s1.conversationsStale).toBe(true);
   });
 });
+
+describe("messagingReducer: MESSAGE_DELETED", () => {
+  it("drops the message and asks for a fresh list", () => {
+    const first = created(CONV_BOB, ME);
+    const second = created(CONV_BOB, BOB);
+    let s = stateWith([conv(CONV_BOB, BOB)], CONV_BOB);
+    s = messagingReducer(s, { type: "REALTIME_MESSAGE_CREATED", payload: first });
+    s = messagingReducer(s, { type: "REALTIME_MESSAGE_CREATED", payload: second });
+    s = messagingReducer(s, { type: "MESSAGE_DELETED", payload: { conversationId: CONV_BOB, messageId: first.messageId } });
+    expect(s.messages[CONV_BOB]?.map((m) => m.id)).toEqual([second.messageId]);
+    expect(s.conversationsStale).toBe(true);
+  });
+
+  it("ignores an unknown message without touching the thread", () => {
+    let s = stateWith([conv(CONV_BOB, BOB)], CONV_BOB);
+    s = messagingReducer(s, { type: "REALTIME_MESSAGE_CREATED", payload: created(CONV_BOB, BOB) });
+    const before = s.messages;
+    s = messagingReducer(s, { type: "MESSAGE_DELETED", payload: { conversationId: CONV_BOB, messageId: "nope" } });
+    expect(s.messages).toBe(before);
+  });
+});

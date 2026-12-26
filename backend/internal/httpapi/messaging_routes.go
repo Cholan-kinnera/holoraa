@@ -30,6 +30,7 @@ func (d Deps) registerMessagingRoutes(v1 chi.Router) {
 	v1.With(origin, session, csrf).Post("/conversations/{id}/read", d.markConversationRead)
 	v1.With(origin, session, csrf).Post("/conversations/{id}/delivered", d.markConversationDelivered)
 	v1.With(origin, session, csrf).Post("/conversations/{id}/messages/{messageId}/delivered", d.markMessageDelivered)
+	v1.With(origin, session, csrf).Delete("/conversations/{id}/messages/{messageId}", d.deleteMessage)
 
 	// Blocking.
 	v1.With(origin, session, csrf).Post("/users/{username}/block", d.blockUser)
@@ -263,6 +264,19 @@ func (d Deps) markMessageDelivered(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := d.Messaging.MarkDelivered(r.Context(), sess.UserID, chi.URLParam(r, "id"), chi.URLParam(r, "messageId")); err != nil {
+		d.messagingProblem(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d Deps) deleteMessage(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	if err := d.Messaging.DeleteMessage(r.Context(), sess.UserID, chi.URLParam(r, "id"), chi.URLParam(r, "messageId")); err != nil {
 		d.messagingProblem(w, r, err)
 		return
 	}

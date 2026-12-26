@@ -397,6 +397,50 @@ func (q *Queries) DeleteBlock(ctx context.Context, arg DeleteBlockParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const deleteOutboxEventsForMessage = `-- name: DeleteOutboxEventsForMessage :exec
+DELETE FROM outbox_events
+WHERE conversation_id = $1::uuid
+  AND payload -> 'payload' ->> 'messageId' = $2::text
+`
+
+type DeleteOutboxEventsForMessageParams struct {
+	ConversationID string `json:"conversation_id"`
+	MessageID      string `json:"message_id"`
+}
+
+// Removes queued or published events that still carry a deleted message.
+func (q *Queries) DeleteOutboxEventsForMessage(ctx context.Context, arg DeleteOutboxEventsForMessageParams) error {
+	_, err := q.db.Exec(ctx, deleteOutboxEventsForMessage, arg.ConversationID, arg.MessageID)
+	return err
+}
+
+const deleteOwnMessage = `-- name: DeleteOwnMessage :one
+DELETE FROM messages
+WHERE id = $1::uuid
+  AND conversation_id = $2::uuid
+  AND sender_id = $3::uuid
+RETURNING id, sequence_num
+`
+
+type DeleteOwnMessageParams struct {
+	MessageID      string `json:"message_id"`
+	ConversationID string `json:"conversation_id"`
+	SenderID       string `json:"sender_id"`
+}
+
+type DeleteOwnMessageRow struct {
+	ID          string `json:"id"`
+	SequenceNum int64  `json:"sequence_num"`
+}
+
+// Hard delete: the text is gone from the table, not hidden behind a flag.
+func (q *Queries) DeleteOwnMessage(ctx context.Context, arg DeleteOwnMessageParams) (DeleteOwnMessageRow, error) {
+	row := q.db.QueryRow(ctx, deleteOwnMessage, arg.MessageID, arg.ConversationID, arg.SenderID)
+	var i DeleteOwnMessageRow
+	err := row.Scan(&i.ID, &i.SequenceNum)
+	return i, err
+}
+
 const getBlockRelationship = `-- name: GetBlockRelationship :one
 SELECT
     EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $1::uuid AND blocked_id = $2::uuid) AS caller_blocked_peer,
@@ -1567,6 +1611,39 @@ WHERE user_id = $1
 
 func (q *Queries) PinConversationMembersBaseline(ctx context.Context, userID string) error {
 	_, err := q.db.Exec(ctx, pinConversationMembersBaseline, userID)
+	return err
+}
+
+const purgeFinishedOutboxEvents = `-- name: PurgeFinishedOutboxEvents :execrows
+DELETE FROM outbox_events
+WHERE status IN ('published', 'poison')
+  AND created_at < now() - make_interval(secs => $1::double precision)
+`
+
+// Delivered events are not kept: they can hold message text.
+func (q *Queries) PurgeFinishedOutboxEvents(ctx context.Context, olderThanSecs float64) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeFinishedOutboxEvents, olderThanSecs)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const redactOutboxSnippetsForMessage = `-- name: RedactOutboxSnippetsForMessage :exec
+UPDATE outbox_events
+SET payload = payload #- '{payload,lastMessage}'
+WHERE conversation_id = $1::uuid
+  AND payload -> 'payload' -> 'lastMessage' ->> 'id' = $2::text
+`
+
+type RedactOutboxSnippetsForMessageParams struct {
+	ConversationID string `json:"conversation_id"`
+	MessageID      string `json:"message_id"`
+}
+
+// conversation.updated events carry a lastMessage preview; drop it, keep the status change.
+func (q *Queries) RedactOutboxSnippetsForMessage(ctx context.Context, arg RedactOutboxSnippetsForMessageParams) error {
+	_, err := q.db.Exec(ctx, redactOutboxSnippetsForMessage, arg.ConversationID, arg.MessageID)
 	return err
 }
 

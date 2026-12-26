@@ -260,6 +260,33 @@ WHERE conversation_id = @conversation_id::uuid
 ORDER BY sequence_num DESC
 LIMIT @page_limit::int;
 
+-- name: DeleteOwnMessage :one
+-- Hard delete: the text is gone from the table, not hidden behind a flag.
+DELETE FROM messages
+WHERE id = @message_id::uuid
+  AND conversation_id = @conversation_id::uuid
+  AND sender_id = @sender_id::uuid
+RETURNING id, sequence_num;
+
+-- name: DeleteOutboxEventsForMessage :exec
+-- Removes queued or published events that still carry a deleted message.
+DELETE FROM outbox_events
+WHERE conversation_id = @conversation_id::uuid
+  AND payload -> 'payload' ->> 'messageId' = @message_id::text;
+
+-- name: RedactOutboxSnippetsForMessage :exec
+-- conversation.updated events carry a lastMessage preview; drop it, keep the status change.
+UPDATE outbox_events
+SET payload = payload #- '{payload,lastMessage}'
+WHERE conversation_id = @conversation_id::uuid
+  AND payload -> 'payload' -> 'lastMessage' ->> 'id' = @message_id::text;
+
+-- name: PurgeFinishedOutboxEvents :execrows
+-- Delivered events are not kept: they can hold message text.
+DELETE FROM outbox_events
+WHERE status IN ('published', 'poison')
+  AND created_at < now() - make_interval(secs => @older_than_secs::double precision);
+
 -- name: MarkMessageDelivered :execrows
 UPDATE messages
 SET delivered_at = COALESCE(delivered_at, now())

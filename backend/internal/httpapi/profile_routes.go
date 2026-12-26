@@ -19,6 +19,7 @@ import (
 func (d Deps) registerProfileRoutes(v1 chi.Router) {
 	v1.With(d.requireSession).Get("/me", d.getMe)
 	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Patch("/me", d.patchMe)
+	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Delete("/me", d.deleteMe)
 	v1.With(d.requireSession).Get("/users", d.searchUsers)
 	v1.With(d.requireSession).Get("/users/{username}", d.getPublicProfile)
 	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Post("/users/{username}/follow", d.followUser)
