@@ -9,8 +9,8 @@ const SWIPE_PX = 56;
 const SLOP_PX = 10;
 
 /**
- * Touch gestures on a bubble: swipe right to reply, hold for reactions, tap
- * twice for a heart. Mouse users keep the buttons beside the bubble.
+ * Gestures on a bubble. Touch: swipe right to reply, hold for reactions, tap
+ * twice for a heart. Mouse: double-click to reply.
  */
 export function useMessageGestures({
   onReply,
@@ -24,6 +24,8 @@ export function useMessageGestures({
   const press = useRef<{ id: string; x: number; y: number; dx: number; timer: number } | null>(null);
   const lastTap = useRef<{ id: string; at: number } | null>(null);
 
+  const pointer = useRef("");
+
   function end(row: HTMLElement | null) {
     if (press.current) window.clearTimeout(press.current.timer);
     press.current = null;
@@ -34,6 +36,7 @@ export function useMessageGestures({
 
   return (message: UiMessage) => ({
     onPointerDown(e: PointerEvent<HTMLElement>) {
+      pointer.current = e.pointerType;
       if (e.pointerType !== "touch") return;
       end(null);
       const timer = window.setTimeout(() => {
@@ -44,6 +47,12 @@ export function useMessageGestures({
         }
       }, HOLD_MS);
       press.current = { id: message.id, x: e.clientX, y: e.clientY, dx: 0, timer };
+    },
+    onDoubleClick() {
+      // A double tap also fires this; on touch it already means a heart.
+      if (pointer.current === "touch" || !onReply) return;
+      window.getSelection()?.removeAllRanges(); // the word the double-click picked up
+      onReply(message);
     },
     onPointerMove(e: PointerEvent<HTMLElement>) {
       const p = press.current;

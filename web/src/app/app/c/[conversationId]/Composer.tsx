@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 
 import { validateMessageContent } from "@/lib/messaging/validation";
 
@@ -25,6 +25,7 @@ export function Composer({
   replyingTo = null,
   onCancelReply,
   onTyping,
+  focusOn,
 }: {
   peerName: string;
   /** Why sending is not possible right now, or null when it is. */
@@ -34,6 +35,8 @@ export function Composer({
   replyingTo?: ReactNode;
   onCancelReply?: () => void;
   onTyping?: (isTyping: boolean) => void;
+  /** The box takes the cursor each time this changes to something. */
+  focusOn?: object | null;
 }) {
   // When "typing" was last announced, or 0 when the peer thinks I'm not.
   const announced = useRef(0);
@@ -50,6 +53,10 @@ export function Composer({
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const noteId = useId();
+
+  useEffect(() => {
+    if (focusOn) inputRef.current?.focus();
+  }, [focusOn]);
 
   const disabled = disabledReason !== null;
   const remaining = MAX_MESSAGE_LENGTH - text.trim().length;

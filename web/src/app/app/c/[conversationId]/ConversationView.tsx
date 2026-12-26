@@ -384,6 +384,7 @@ export function ConversationView({
             disabledReason={disabledReason}
             onSend={send}
             replyingTo={replying ? <MessageText conversationId={conversationId} message={replying} /> : note && `note “${note}”`}
+            focusOn={replyTo}
             onCancelReply={() => {
               setReplyTo(null);
               answer(null);
