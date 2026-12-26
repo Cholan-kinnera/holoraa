@@ -260,12 +260,21 @@ async function senderKnown(conversationId: string, rec: { userId: string }, send
   );
 }
 
-/** The same rule for a call: is this identity key really the peer's? */
+/**
+ * The same rule for a call: is this identity key really the peer's? A first
+ * contact pins what it trusts, and anything that can't be checked is refused.
+ */
 export async function trustsPeerKey(userId: string, conversationId: string, peerId: string, identityKey: string) {
   if (peerId === userId || !(await bindPeer(userId, conversationId, peerId))) return false;
-  // A device added a moment ago must not be missed.
-  await conversationDevices(conversationId, true).catch(() => {});
-  return senderKnown(conversationId, { userId }, peerId, identityKey);
+  let pinned = await getPin(userId, peerId);
+  if (pinned === null) {
+    const devices = await conversationDevices(conversationId, true).catch(() => null);
+    const keys = devices ? peerKeysOf(devices, peerId) : [];
+    if (keys.length === 0) return false;
+    await setPin(userId, peerId, keys);
+    pinned = keys;
+  }
+  return pinned.some((k) => sameKey(k, identityKey));
 }
 
 /** Decrypts in the background and notifies subscribers. Safe to call repeatedly. */

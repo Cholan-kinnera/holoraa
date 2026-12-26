@@ -3,7 +3,7 @@
 
 import type { CallSignal, CallSignalPayload, CallEndReason } from "@/lib/messaging/realtime-types";
 
-import type { SdpRole } from "./signature";
+import type { CallContext, SdpRole } from "./signature";
 
 export interface IceConfig {
   iceServers: RTCIceServer[];
@@ -17,9 +17,9 @@ export interface CallDeps {
   media: () => Promise<MediaStream>;
   peer: (config: RTCConfiguration) => RTCPeerConnection;
   ice: (callId: string) => Promise<IceConfig>;
-  seal: (callId: string, role: SdpRole, sdp: string) => Promise<string>;
+  seal: (context: CallContext, role: SdpRole, sdp: string) => Promise<string>;
   /** The verified SDP. Throws when it can't be trusted. */
-  open: (conversationId: string, peerId: string, callId: string, role: SdpRole, data: string) => Promise<string>;
+  open: (context: CallContext, role: SdpRole, data: string) => Promise<string>;
   uuid: () => string;
   onChange: (view: CallView | null) => void;
   onRemote: (stream: MediaStream | null) => void;
@@ -62,6 +62,8 @@ const ENDED_SHOWN_MS = 3_000;
 interface Session {
   view: CallView;
   stream?: MediaStream;
+  /** The offer as signed, which the answer is tied to. */
+  offer?: string;
   pc?: RTCPeerConnection;
   callee: boolean;
   /** The other side knows about this call from this tab, so it must be told when it ends. */
@@ -305,7 +307,9 @@ export class CallController {
     await pc.setLocalDescription(role === "offer" ? await pc.createOffer() : await pc.createAnswer());
     await gathered(pc);
     if (!this.live(s)) return;
-    const data = await this.deps.seal(s.view.callId, role, pc.localDescription?.sdp ?? "");
+    const sdp = pc.localDescription?.sdp ?? "";
+    if (role === "offer") s.offer = sdp;
+    const data = await this.deps.seal(this.context(s, role, this.deps.me, s.view.peerId), role, sdp);
     if (this.live(s)) this.signal(s, role, { data });
   }
 
@@ -318,9 +322,13 @@ export class CallController {
     }
   }
 
+  private context(s: Session, role: SdpRole, from: string, to: string): CallContext {
+    const { conversationId, callId } = s.view;
+    return { conversationId, callId, from, to, offer: role === "answer" ? s.offer : undefined };
+  }
+
   private verify(s: Session, role: SdpRole, data: string) {
-    const { conversationId, peerId, callId } = s.view;
-    return this.deps.open(conversationId, peerId, callId, role, data);
+    return this.deps.open(this.context(s, role, s.view.peerId, this.deps.me), role, data);
   }
 
   private async answer(s: Session, data: string) {
@@ -332,6 +340,7 @@ export class CallController {
     }
     try {
       if (!this.live(s)) return;
+      s.offer = sdp;
       const pc = await this.connect(s);
       if (!pc) return;
       await pc.setRemoteDescription({ type: "offer", sdp });

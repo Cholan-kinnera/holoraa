@@ -96,9 +96,9 @@ export function CallProvider({ userId, children }: { userId: string; children: R
         if (!res.ok) throw new Error(res.message);
         return res;
       },
-      seal: async (callId, role, sdp) => sealDescription(await device(), callId, role, sdp),
-      open: (conversationId, peerId, callId, role, data) =>
-        openDescription(data, callId, role, (key) => trustsPeerKey(userId, conversationId, peerId, key)),
+      seal: async (context, role, sdp) => sealDescription(await device(), context, role, sdp),
+      open: (context, role, data) =>
+        openDescription(data, context, role, (key) => trustsPeerKey(userId, context.conversationId, context.from, key)),
       uuid: generateUuid,
       onChange: setView,
       onRemote: setRemote,
