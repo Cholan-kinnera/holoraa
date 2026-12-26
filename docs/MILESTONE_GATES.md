@@ -200,6 +200,14 @@ Approved by the owner in chat on 2026-12-26.
 - **Gates:** `make check-all` and the two-browser tests pass; database tests cover notification access, CSRF and blocking; desktop and phone screenshots.
 - **Out of scope:** typing, presence, replies, reactions (M12); push notifications (M14).
 
+## M12a: Full-screen layout
+
+Approved by the owner in chat on 2026-12-26.
+
+- **Scope:** full-height layout without the top bar; chat header and people circles; empty states; profile header with follower counts; one divider for unencrypted messages.
+- **Gates:** `make check-all` and the two-browser tests pass; database test covers follower counts; desktop (1280) and phone (390) screenshots.
+- **Out of scope:** presence (M12b), notes (M12c), posts or feeds.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

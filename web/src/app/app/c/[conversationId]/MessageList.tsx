@@ -3,6 +3,7 @@
 import { Fragment, useMemo, useState } from "react";
 
 import { MessageNote, MessageText } from "@/components/app/MessageText";
+import { isEnvelope } from "@/lib/e2e/envelope";
 import type { MessageDeliveryStatus, UiMessage } from "@/lib/messaging/state";
 import { buildThread } from "@/lib/messaging/thread";
 import { formatClockTime, formatFullTimestamp } from "@/lib/time";
@@ -95,6 +96,16 @@ export function MessageList({
     }
   };
 
+  // Messages from before encryption come first and share one divider. Plain text
+  // after an encrypted message should not exist, so each one is called out.
+  const all = plain ? [] : items.flatMap((item) => (item.kind === "day" ? [] : item.messages));
+  const firstNew = all.findIndex((m) => m.isOptimistic || isEnvelope(m.content));
+  const oldCount = firstNew === -1 ? all.length : firstNew;
+  const lastOldKey = all[oldCount - 1]?.clientMessageId;
+  const stray = new Set(
+    all.slice(oldCount).filter((m) => !m.isOptimistic && !isEnvelope(m.content)).map((m) => m.clientMessageId),
+  );
+
   return (
     <ol className="thread__list" aria-label="Messages">
       {items.map((item) => {
@@ -142,6 +153,10 @@ export function MessageList({
                   )}
                 </div>
                 {!plain && <MessageNote conversationId={m.conversationId} message={m} />}
+                {stray.has(m.clientMessageId) && <span className="msg-note msg-note--warn">Not end-to-end encrypted</span>}
+                {m.clientMessageId === lastOldKey && (
+                  <p className="thread__legacy">Messages above were sent before encryption</p>
+                )}
                 {confirming === m.id && (
                   <div className="msg-confirm" role="group" aria-label="Delete this message for everyone?">
                     <span>{deleteError ?? "Delete for everyone?"}</span>

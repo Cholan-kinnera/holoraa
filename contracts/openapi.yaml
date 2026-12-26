@@ -1375,6 +1375,14 @@ components:
           type: [string, "null"]
         isFollowing:
           type: boolean
+        followersCount:
+          type: integer
+          minimum: 0
+          description: Sent by the profile route only.
+        followingCount:
+          type: integer
+          minimum: 0
+          description: Sent by the profile route only.
     UserSearchResponse:
       type: object
       additionalProperties: false

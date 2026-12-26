@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { getNotificationsAction } from "@/app/app/actions";
+import { BrandMark } from "@/components/ui/Brand";
 import { useMessaging } from "@/lib/messaging/useMessaging";
 
 const ITEMS = [
@@ -14,8 +15,14 @@ const ITEMS = [
   { href: "/app/profile", label: "Profile", icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c1.5-4 4.5-5 8-5s6.5 1 8 5" },
 ] as const;
 
-/** The four places in the app. A dot means something new; no counts. */
-export function AppNav() {
+const HEART = "M12 20s-8-4.7-8-10.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8 2.5C20 15.3 12 20 12 20z";
+
+/**
+ * The places in the app, a rail on desktop and a bar on phones. A dot means
+ * something new; no counts. On phones, notifications is the heart at the top
+ * of the chat list instead of a bar item.
+ */
+export function AppNav({ account }: { account?: ReactNode }) {
   const pathname = usePathname() ?? "";
   const { conversations, currentUserId } = useMessaging();
   const hasRequests = conversations.some((c) => c.status === "pending" && c.initiatedBy !== currentUserId);
@@ -44,23 +51,38 @@ export function AppNav() {
     "/app/notifications": hasNews,
   };
 
+  const icon = (path: string, size: number) => (
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d={path} />
+    </svg>
+  );
+
   return (
-    <nav className="app-nav glass" aria-label="Main">
-      {ITEMS.map((item) => {
-        const current = item.href === "/app" ? pathname === "/app" || pathname.startsWith("/app/c/") : pathname === item.href;
-        return (
-          <Link key={item.href} href={item.href} className="app-nav__item" aria-current={current ? "page" : undefined}>
-            <span className="app-nav__icon">
-              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <path d={item.icon} />
-              </svg>
-              {dot[item.href] && <span className="app-nav__dot" />}
-            </span>
-            <span className="app-nav__label">{item.label}</span>
-            {dot[item.href] && <span className="sr-only"> (new)</span>}
-          </Link>
-        );
-      })}
-    </nav>
+    <>
+      <nav className="app-nav" aria-label="Main">
+        {/* Inside the app the symbol alone carries the brand. */}
+        <Link href="/app" className="app-nav__brand" aria-label="Holoraa home">
+          <BrandMark size={32} />
+        </Link>
+        {ITEMS.map((item) => {
+          const current = item.href === "/app" ? pathname === "/app" || pathname.startsWith("/app/c/") : pathname === item.href;
+          return (
+            <Link key={item.href} href={item.href} className="app-nav__item" data-to={item.label} aria-current={current ? "page" : undefined}>
+              <span className="app-nav__icon">
+                {icon(item.icon, 22)}
+                {dot[item.href] && <span className="app-nav__dot" />}
+              </span>
+              <span className="app-nav__label">{item.label}</span>
+              {dot[item.href] && <span className="sr-only"> (new)</span>}
+            </Link>
+          );
+        })}
+        <div className="app-nav__account">{account}</div>
+      </nav>
+      <Link href="/app/notifications" className="app-heart" aria-label={hasNews ? "Notifications (new)" : "Notifications"}>
+        {icon(HEART, 24)}
+        {hasNews && <span className="app-nav__dot" />}
+      </Link>
+    </>
   );
 }

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Avatar } from "@/components/ui/Avatar";
 import { useMessaging } from "@/lib/messaging/useMessaging";
 
+import { FindPeople } from "./FindPeople";
 import { useOpenProfile } from "./OpenProfile";
 
 /** People who want to message you. Nothing is replied to until you accept. */
@@ -49,7 +50,14 @@ export function Requests() {
         </p>
       )}
       {requests.length === 0 && conversationsError ? null : requests.length === 0 ? (
-        <p className="muted">{conversationsLoading ? "Loading…" : "No requests right now."}</p>
+        conversationsLoading ? (
+          <p className="muted">Loading…</p>
+        ) : (
+          <div className="page__empty">
+            <p className="muted">No requests right now.</p>
+            <FindPeople />
+          </div>
+        )
       ) : (
         <ul className="page__list">
           {requests.map((c) => {

@@ -749,6 +749,10 @@ export interface components {
             bio: string | null;
             avatarUrl: string | null;
             isFollowing: boolean;
+            /** @description Sent by the profile route only. */
+            followersCount?: number;
+            /** @description Sent by the profile route only. */
+            followingCount?: number;
         };
         UserSearchResponse: {
             users: components["schemas"]["UserSummary"][];
