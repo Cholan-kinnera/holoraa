@@ -14,7 +14,7 @@ import (
 	"github.com/Cholan-kinnera/holoraa/backend/internal/testdb"
 )
 
-func TestTempChatDeletesOnLeave(t *testing.T) {
+func TestTempChatDeletesSeenOnLeave(t *testing.T) {
 	pool := testdb.Pool(t)
 	ctx := context.Background()
 	msgSvc := messaging.NewService(pool)
@@ -43,11 +43,26 @@ func TestTempChatDeletesOnLeave(t *testing.T) {
 		nextFrameOfType(t, ch, "connection.ready", 3*time.Second)
 		return conn
 	}
+	var last string
 	send := func() {
 		t.Helper()
-		if _, err := msgSvc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "hello"); err != nil {
+		m, err := msgSvc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "hello")
+		if err != nil {
 			t.Fatal(err)
 		}
+		last = m.ID
+	}
+	read := func() {
+		t.Helper()
+		if err := msgSvc.MarkRead(ctx, bob, conv.ID, last); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// seen sends a message that bob reads at once.
+	seen := func() {
+		t.Helper()
+		send()
+		read()
 	}
 	count := func() (n int) {
 		t.Helper()
@@ -85,15 +100,27 @@ func TestTempChatDeletesOnLeave(t *testing.T) {
 	}
 	a, b := connect(alice), connect(bob)
 
-	// Going back deletes at once, even unread by the other.
+	// Read receipts off: the private read marker still counts.
+	if _, err := pool.Exec(ctx, "INSERT INTO user_settings (user_id, read_receipts_enabled) VALUES ($1, false) ON CONFLICT (user_id) DO UPDATE SET read_receipts_enabled = false", bob); err != nil {
+		t.Fatal(err)
+	}
+
+	// An unseen message waits, whoever leaves.
 	chat(a, "chat.enter")
 	send()
-	waitFor(2)
+	chat(a, "chat.leave")
+	chat(b, "chat.enter")
+	chat(b, "chat.leave")
+	stays(2)
+
+	// Once seen, going back deletes it at once.
+	read()
+	chat(a, "chat.enter")
 	chat(a, "chat.leave")
 	waitFor(1)
 
 	// A stranger naming the chat changes nothing.
-	send()
+	seen()
 	m := connect(mallory)
 	chat(m, "chat.enter")
 	chat(m, "chat.leave")
@@ -112,7 +139,7 @@ func TestTempChatDeletesOnLeave(t *testing.T) {
 
 	// A dropped connection gets the same grace, and reconnecting keeps them.
 	writeFrame(t, b, "presence.set", map[string]bool{"away": false})
-	send()
+	seen()
 	_ = b.CloseNow()
 	time.Sleep(grace / 4)
 	b2 := connect(bob)
@@ -124,7 +151,7 @@ func TestTempChatDeletesOnLeave(t *testing.T) {
 	// Closing or reloading the tab counts at once.
 	b3 := connect(bob)
 	chat(b3, "chat.enter")
-	send()
+	seen()
 	waitFor(2)
 	closed := time.Now()
 	_ = b3.Close(websocket.StatusGoingAway, "")
@@ -133,35 +160,57 @@ func TestTempChatDeletesOnLeave(t *testing.T) {
 		t.Fatal("closing the tab waited for the grace period")
 	}
 
-	// A tab that reconnects in the background still counts as away.
-	b4 := connect(bob)
-	writeFrame(t, b4, "presence.set", map[string]bool{"away": true})
-	chat(b4, "chat.enter")
-	send()
-	waitFor(1)
-	_ = b4.CloseNow()
-
-	// A message that lands after its sender left goes too.
+	// A read that lands after its reader left still counts.
 	msgSvc.SetRealtimeHooks(nil, hub)
-	send()
+	seen()
 	waitFor(1)
 	msgSvc.SetRealtimeHooks(nil, nil)
 
-	// Sent from a screen that showed temp chat on, just after it was switched off.
+	// Switching temp chat off deletes what was seen and keeps what was not.
+	seen()
+	send()
 	if err := msgSvc.SetTemporary(ctx, bob, conv.ID, false); err != nil {
 		t.Fatal(err)
 	}
+	waitFor(2)
+
+	// Sent from a screen that showed temp chat on, just after it was switched off.
 	late, err := msgSvc.SendMessage(ctx, alice, conv.ID, messaging.NewUUID(), "private", true)
 	if err != nil || !late.Temporary {
 		t.Fatalf("message sent as temporary was stored for good: %v", err)
 	}
+	last = late.ID
 	if err := msgSvc.SetTemporary(ctx, bob, conv.ID, true); err != nil {
 		t.Fatal(err)
 	}
 
-	// A restart clears what is left.
+	// A restart deletes the seen ones; a sweep alone does not.
+	read()
+	if err := msgSvc.PurgeStaleTemporary(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(3)
 	send()
-	if err := msgSvc.PurgeAllTemporary(ctx); err != nil {
+	if err := msgSvc.PurgeStaleTemporary(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(2)
+
+	// Replying does not count as seeing what the screen never showed.
+	send()
+	if _, err := msgSvc.SendMessage(ctx, bob, conv.ID, messaging.NewUUID(), "crossed in flight"); err != nil {
+		t.Fatal(err)
+	}
+	if err := msgSvc.PurgeTemporary(ctx, bob, conv.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(4)
+
+	// Never seen: gone after 24 hours.
+	if _, err := pool.Exec(ctx, "UPDATE messages SET created_at = now() - interval '25 hours' WHERE temporary"); err != nil {
+		t.Fatal(err)
+	}
+	if err := msgSvc.PurgeStaleTemporary(ctx, false); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(1)

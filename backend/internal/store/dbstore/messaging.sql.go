@@ -384,29 +384,6 @@ func (q *Queries) CreateWSTicket(ctx context.Context, arg CreateWSTicketParams) 
 	return result.RowsAffected(), nil
 }
 
-const deleteAllTemporaryMessages = `-- name: DeleteAllTemporaryMessages :execrows
-DELETE FROM messages WHERE temporary
-`
-
-func (q *Queries) DeleteAllTemporaryMessages(ctx context.Context) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteAllTemporaryMessages)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteAllTemporaryOutboxEvents = `-- name: DeleteAllTemporaryOutboxEvents :exec
-DELETE FROM outbox_events o
-USING messages m
-WHERE m.temporary AND o.payload -> 'payload' ->> 'messageId' = m.id::text
-`
-
-func (q *Queries) DeleteAllTemporaryOutboxEvents(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, deleteAllTemporaryOutboxEvents)
-	return err
-}
-
 const deleteBlock = `-- name: DeleteBlock :execrows
 DELETE FROM blocks
 WHERE blocker_id = $1 AND blocked_id = $2
@@ -503,19 +480,31 @@ func (q *Queries) DeleteReaction(ctx context.Context, arg DeleteReactionParams) 
 }
 
 const deleteTemporaryMessages = `-- name: DeleteTemporaryMessages :many
-DELETE FROM messages
-WHERE conversation_id = $1::uuid AND temporary
-RETURNING id, sequence_num
+DELETE FROM messages m
+WHERE m.conversation_id = $1::uuid AND m.temporary
+  AND (m.created_at < now() - interval '24 hours'
+    OR ($2::boolean AND EXISTS (
+      SELECT 1 FROM conversation_members cm
+      WHERE cm.conversation_id = m.conversation_id AND cm.user_id <> m.sender_id
+        AND cm.last_read_sequence >= m.sequence_num)))
+RETURNING m.id, m.sequence_num
 `
+
+type DeleteTemporaryMessagesParams struct {
+	ConversationID string `json:"conversation_id"`
+	IncludeSeen    bool   `json:"include_seen"`
+}
 
 type DeleteTemporaryMessagesRow struct {
 	ID          string `json:"id"`
 	SequenceNum int64  `json:"sequence_num"`
 }
 
-// Hard delete, like DeleteOwnMessage.
-func (q *Queries) DeleteTemporaryMessages(ctx context.Context, conversationID string) ([]DeleteTemporaryMessagesRow, error) {
-	rows, err := q.db.Query(ctx, deleteTemporaryMessages, conversationID)
+// Hard delete, like DeleteOwnMessage. A temporary message goes once the other
+// person has read it (their private marker, so read receipts don't matter) and
+// someone leaves (include_seen), or 24 hours after it was sent.
+func (q *Queries) DeleteTemporaryMessages(ctx context.Context, arg DeleteTemporaryMessagesParams) ([]DeleteTemporaryMessagesRow, error) {
+	rows, err := q.db.Query(ctx, deleteTemporaryMessages, arg.ConversationID, arg.IncludeSeen)
 	if err != nil {
 		return nil, err
 	}
@@ -587,9 +576,11 @@ const getConversationForUpdate = `-- name: GetConversationForUpdate :one
 SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
 FROM conversations
 WHERE id = $1
-FOR UPDATE
+FOR NO KEY UPDATE
 `
 
+// Not FOR UPDATE: MarkRead holds a member row and then inserts an outbox event,
+// whose foreign key needs this row, so FOR UPDATE here could deadlock with it.
 func (q *Queries) GetConversationForUpdate(ctx context.Context, id string) (Conversation, error) {
 	row := q.db.QueryRow(ctx, getConversationForUpdate, id)
 	var i Conversation
@@ -1076,17 +1067,17 @@ func (q *Queries) HasUndeliveredIncomingBefore(ctx context.Context, arg HasUndel
 }
 
 const hasUnreadIncoming = `-- name: HasUnreadIncoming :one
-SELECT EXISTS (
-    SELECT 1
-    FROM messages m
-    JOIN conversation_members cm
-      ON cm.conversation_id = m.conversation_id
-     AND cm.user_id = $1::uuid
-    WHERE m.conversation_id = $2::uuid
-      AND m.sender_id <> $1::uuid
-      AND m.deleted_at IS NULL
-      AND m.sequence_num > cm.last_read_sequence
-) AS has_unread
+SELECT
+    count(*) > 0 AS has_unread,
+    COALESCE(bool_or(m.temporary), false)::boolean AS has_unread_temporary
+FROM messages m
+JOIN conversation_members cm
+  ON cm.conversation_id = m.conversation_id
+ AND cm.user_id = $1::uuid
+WHERE m.conversation_id = $2::uuid
+  AND m.sender_id <> $1::uuid
+  AND m.deleted_at IS NULL
+  AND m.sequence_num > cm.last_read_sequence
 `
 
 type HasUnreadIncomingParams struct {
@@ -1094,11 +1085,16 @@ type HasUnreadIncomingParams struct {
 	ConversationID string `json:"conversation_id"`
 }
 
-func (q *Queries) HasUnreadIncoming(ctx context.Context, arg HasUnreadIncomingParams) (bool, error) {
+type HasUnreadIncomingRow struct {
+	HasUnread          bool `json:"has_unread"`
+	HasUnreadTemporary bool `json:"has_unread_temporary"`
+}
+
+func (q *Queries) HasUnreadIncoming(ctx context.Context, arg HasUnreadIncomingParams) (HasUnreadIncomingRow, error) {
 	row := q.db.QueryRow(ctx, hasUnreadIncoming, arg.ReaderID, arg.ConversationID)
-	var has_unread bool
-	err := row.Scan(&has_unread)
-	return has_unread, err
+	var i HasUnreadIncomingRow
+	err := row.Scan(&i.HasUnread, &i.HasUnreadTemporary)
+	return i, err
 }
 
 const incrementConversationSequence = `-- name: IncrementConversationSequence :one
@@ -1677,6 +1673,43 @@ func (q *Queries) ListPresencePeersForUser(ctx context.Context, userID string) (
 	for rows.Next() {
 		var i ListPresencePeersForUserRow
 		if err := rows.Scan(&i.PeerID, &i.LastSeenAt, &i.Visible); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPurgeableTemporaryConversations = `-- name: ListPurgeableTemporaryConversations :many
+SELECT DISTINCT c.id, c.user_a_id
+FROM messages m
+JOIN conversations c ON c.id = m.conversation_id
+WHERE m.temporary
+  AND (m.created_at < now() - interval '24 hours'
+    OR ($1::boolean AND EXISTS (
+      SELECT 1 FROM conversation_members cm
+      WHERE cm.conversation_id = m.conversation_id AND cm.user_id <> m.sender_id
+        AND cm.last_read_sequence >= m.sequence_num)))
+`
+
+type ListPurgeableTemporaryConversationsRow struct {
+	ID      string `json:"id"`
+	UserAID string `json:"user_a_id"`
+}
+
+func (q *Queries) ListPurgeableTemporaryConversations(ctx context.Context, includeSeen bool) ([]ListPurgeableTemporaryConversationsRow, error) {
+	rows, err := q.db.Query(ctx, listPurgeableTemporaryConversations, includeSeen)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPurgeableTemporaryConversationsRow{}
+	for rows.Next() {
+		var i ListPurgeableTemporaryConversationsRow
+		if err := rows.Scan(&i.ID, &i.UserAID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

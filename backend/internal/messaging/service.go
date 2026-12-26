@@ -715,21 +715,25 @@ func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessa
 
 	// Advance sender's own private watermark. Sending implies the sender has seen everything
 	// before it, so if that clears unread messages, the sender's other devices are told.
+	// Unread temporary messages are the exception: "seen" deletes them, so only the sender's
+	// screen saying it showed them (MarkRead) counts.
 	// The conversation row is locked here, so no peer message can slip in between the check
 	// and the update.
-	hadUnread, err := qtx.HasUnreadIncoming(ctx, dbstore.HasUnreadIncomingParams{ReaderID: callerID, ConversationID: convID})
+	unread, err := qtx.HasUnreadIncoming(ctx, dbstore.HasUnreadIncomingParams{ReaderID: callerID, ConversationID: convID})
 	if err != nil {
 		return Message{}, fmt.Errorf("check unread before send: %w", err)
 	}
-	if _, err := qtx.UpdatePrivateReadWatermark(ctx, dbstore.UpdatePrivateReadWatermarkParams{
-		MessageID: msgID, SequenceNum: nextSeq, ConversationID: convID, UserID: callerID,
-	}); err != nil {
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return Message{}, fmt.Errorf("advance sender watermark: %w", err)
-		}
-	} else if hadUnread {
-		if err := insertReadSyncEvent(ctx, qtx, callerID, convID, msgID, nextSeq); err != nil {
-			return Message{}, err
+	if !unread.HasUnreadTemporary {
+		if _, err := qtx.UpdatePrivateReadWatermark(ctx, dbstore.UpdatePrivateReadWatermarkParams{
+			MessageID: msgID, SequenceNum: nextSeq, ConversationID: convID, UserID: callerID,
+		}); err != nil {
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return Message{}, fmt.Errorf("advance sender watermark: %w", err)
+			}
+		} else if unread.HasUnread {
+			if err := insertReadSyncEvent(ctx, qtx, callerID, convID, msgID, nextSeq); err != nil {
+				return Message{}, err
+			}
 		}
 	}
 
@@ -770,9 +774,6 @@ func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessa
 	s.wakeRelay()
 	if !peer.Muted {
 		s.notifyMessage(peerID, convID)
-	}
-	if created.Temporary {
-		s.notifyTemporary(callerID, convID)
 	}
 	return msgFromRow(created), nil
 }
@@ -990,7 +991,8 @@ func (s *Service) MarkRead(ctx context.Context, callerID, convID, messageID stri
 	// The member row is locked, so the check-then-update cannot race another read, and a
 	// repeated or lower read emits nothing (monotonic, idempotent). This event never goes
 	// to the peer and does not depend on read receipts.
-	if target.SequenceNum > member.LastReadSequence {
+	advanced := target.SequenceNum > member.LastReadSequence
+	if advanced {
 		if _, err := qtx.UpdatePrivateReadWatermark(ctx, dbstore.UpdatePrivateReadWatermarkParams{
 			MessageID: messageID, SequenceNum: target.SequenceNum, ConversationID: convID, UserID: callerID,
 		}); err != nil {
@@ -1073,6 +1075,9 @@ func (s *Service) MarkRead(ctx context.Context, callerID, convID, messageID stri
 		return fmt.Errorf("commit: %w", err)
 	}
 	s.wakeRelay()
+	if advanced {
+		s.notifyRead(callerID, convID)
+	}
 	return nil
 }
 

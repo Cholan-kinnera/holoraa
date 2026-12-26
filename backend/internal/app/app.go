@@ -74,7 +74,7 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 
 	// A restart means everyone left their chats. If this fails, the next leave
 	// in each chat deletes them.
-	if err := msgSvc.PurgeAllTemporary(ctx); err != nil {
+	if err := msgSvc.PurgeStaleTemporary(ctx, true); err != nil {
 		log.ErrorContext(ctx, "purge temporary messages", "error", err.Error())
 	}
 
@@ -83,6 +83,22 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	go func() {
 		defer close(relayDone)
 		relay.Run(relayCtx)
+	}()
+
+	// Temporary messages nobody has seen still go after 24 hours.
+	go func() {
+		ticker := time.NewTicker(10 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-relayCtx.Done():
+				return
+			case <-ticker.C:
+				if err := msgSvc.PurgeStaleTemporary(relayCtx, false); err != nil {
+					log.ErrorContext(relayCtx, "expire temporary messages", "error", err.Error())
+				}
+			}
+		}
 	}()
 
 	srv := &http.Server{
@@ -137,7 +153,7 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	defer func() {
 		purgeCtx, purgeCancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer purgeCancel()
-		if err := msgSvc.PurgeAllTemporary(purgeCtx); err != nil {
+		if err := msgSvc.PurgeStaleTemporary(purgeCtx, true); err != nil {
 			log.ErrorContext(purgeCtx, "purge temporary messages", "error", err.Error())
 		}
 	}()

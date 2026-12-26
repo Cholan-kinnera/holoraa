@@ -22,7 +22,7 @@ Not done from authentication: Google sign-in (M9 slice 3).
 | M12b Chat feel | Typing, online and last seen, reply, encrypted reactions, privacy settings | Last seen is on by default and can be hidden, both ways |
 | M12c Notes | 60-character note above your circle, gone after 24 hours, seen by accepted chats only | Not end-to-end encrypted, and the screen says so |
 | M12d Chat delight | Typing character, swipe to reply, hold to react, sounds, unread count in the tab | Web only |
-| M13 Temp chat | Messages deleted for both when either person leaves, read or not | Cannot stop screenshots, and the screen says so |
+| M13 Temp chat | Messages deleted for both once seen and either person leaves; unseen ones after 24 hours | Cannot stop screenshots, and the screen says so |
 | M14 App-like and reliable | Install on phone, push notifications with no message text, instant reopen, clear offline state | `TODO(owner)`: paid always-on hosting (the free tier sleeps) |
 | M15 Photos and voice notes | Encrypted in the browser before upload | `TODO(owner)`: file storage provider |
 | M16 Voice calls | 1:1 calls: ring, accept, mute, end, missed call | Needs M14 to ring a closed app. `TODO(owner)`: TURN relay provider |
@@ -40,7 +40,7 @@ No posts, photo stories, feeds or recommendations (owner decision, 2026-12-26).
 ## Rules for risky features
 
 - **Calls:** browser WebRTC signalled over the existing WebSocket. Each side signs its call fingerprint with its device identity key. Only accepted chats can call. Calls use the relay by default so IP addresses are not exposed.
-- **Temp chat:** the server hard-deletes; a closed tab is caught on disconnect, with a 24 hour sweep as backstop.
+- **Temp chat:** the server hard-deletes seen messages when someone leaves; a closed tab is caught on disconnect. Unseen messages are removed by a 24 hour sweep.
 - **People nearby:** off by default; visible only while the screen is open and only to others opted in; location rounded to about 5 km in the browser before sending; no distance or history; blocked people invisible; contact still goes through requests; 18+ with a legal check (India DPDP) before it is switched on; behind a server flag.
 
 ## How each milestone ships

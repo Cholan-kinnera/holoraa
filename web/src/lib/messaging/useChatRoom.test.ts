@@ -27,15 +27,9 @@ vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 describe("useChatRoom after a reload", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("says it left the chat that was reloaded", async () => {
+  // A reload is not leaving: what the reader has only just seen must stay.
+  it("only says it is in the chat", async () => {
     const sent = await framesAfter({ type: "reload", name: `https://x.test/app/c/${A}` }, [A]);
-    expect(sent).toEqual([`chat.enter ${A}`, `chat.leave ${A}`, `chat.enter ${A}`]);
-  });
-
-  it("never does for a chat opened after reloading something else", async () => {
-    const list = await framesAfter({ type: "reload", name: "https://x.test/app" }, [null, A]);
-    expect(list).toEqual([`chat.enter ${A}`]);
-    const other = await framesAfter({ type: "reload", name: `https://x.test/app/c/${A}` }, [B]);
-    expect(other).toEqual([`chat.enter ${B}`]);
+    expect(sent).toEqual([`chat.enter ${A}`]);
   });
 });
