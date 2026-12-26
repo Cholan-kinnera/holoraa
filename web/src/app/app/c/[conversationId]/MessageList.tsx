@@ -11,7 +11,7 @@ import { buildThread } from "@/lib/messaging/thread";
 import { formatClockTime, formatFullTimestamp } from "@/lib/time";
 import { type ReactionsByMessage } from "@/lib/messaging/useChatFeel";
 
-import { MessageMenu } from "./MessageMenu";
+import { MessageMenu, type MenuKind } from "./MessageMenu";
 import { Reactions } from "./Reactions";
 import { useMessageGestures } from "./useMessageGestures";
 
@@ -94,15 +94,16 @@ export function MessageList({
   plain?: boolean;
 }) {
   const items = useMemo(() => buildThread(messages, currentUserId), [messages, currentUserId]);
-  // The message whose menu is open.
-  const [menu, setMenu] = useState<string | null>(null);
+  // The message whose menu (or emoji bar) is open.
+  const [menu, setMenu] = useState<{ id: string; kind: MenuKind } | null>(null);
+  const toggle = (id: string, kind: MenuKind) => setMenu(menu?.id === id && menu.kind === kind ? null : { id, kind });
 
   // Temporary and unreadable messages can't be kept.
   const keepable = (m: UiMessage) => !m.temporary && (peek(m)?.kind ?? "unavailable") !== "unavailable";
   const usable = (m: UiMessage) => !m.isOptimistic && m.sequenceNum > 0;
   const gestures = useMessageGestures({
     onReply,
-    onHold: (m) => setMenu(m.id),
+    onHold: (m) => setMenu({ id: m.id, kind: "all" }),
     onDoubleTap: onReact && ((m) => onReact(m, "❤️")),
   });
 
@@ -134,22 +135,23 @@ export function MessageList({
               const actionable = !plain && usable(m) && !!(onReply || onReact || onDelete);
               return (
               <Fragment key={m.clientMessageId}>
-                <div className="msg-row" data-message={m.id}>
+                <div className="msg-row" data-message={m.id} {...(actionable ? gestures.row(m) : {})}>
                   <p
                     className={`msg msg--${m.deliveryStatus}${m.temporary ? " msg--temp" : ""}`}
                     title={formatFullTimestamp(m.createdAt)}
                     tabIndex={plain ? undefined : 0}
-                    {...(actionable ? gestures(m) : {})}
+                    {...(actionable ? gestures.bubble(m) : {})}
                     // Right-click, the menu key and Shift+F10 all arrive here.
                     onContextMenu={(e) => {
                       if (!actionable) return;
                       e.preventDefault();
-                      setMenu(m.id);
+                      setMenu({ id: m.id, kind: "all" });
                     }}
                     onKeyDown={(e) => {
-                      if (!actionable || e.key !== "Enter") return;
+                      // Enter on the quote inside the bubble is that button's own.
+                      if (!actionable || e.key !== "Enter" || e.target !== e.currentTarget) return;
                       e.preventDefault();
-                      setMenu(m.id);
+                      setMenu({ id: m.id, kind: "all" });
                     }}
                   >
                     <span className="sr-only">{item.mine ? "You: " : ""}</span>
@@ -163,9 +165,18 @@ export function MessageList({
                   </p>
                   {actionable && (
                     <span className="msg-actions">
-                      {onReply && (
-                        <button type="button" className="msg-action" aria-label="Reply" title="Reply" onClick={() => onReply(m)}>
-                          ↩
+                      {onReact && (
+                        <button
+                          type="button"
+                          className="msg-action"
+                          aria-label="React"
+                          title="React"
+                          aria-expanded={menu?.id === m.id && menu.kind === "react"}
+                          onClick={() => toggle(m.id, "react")}
+                        >
+                          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+                            <path d="M8 1.75a6.25 6.25 0 1 0 0 12.5 6.25 6.25 0 0 0 0-12.5ZM5.2 9.4c.7 1 1.7 1.5 2.8 1.5s2.1-.5 2.8-1.5M5.9 6.2v.1M10.1 6.2v.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                          </svg>
                         </button>
                       )}
                       <button
@@ -173,23 +184,28 @@ export function MessageList({
                         className="msg-action"
                         aria-label="Message options"
                         title="Message options"
-                        aria-expanded={menu === m.id}
-                        onClick={() => setMenu(menu === m.id ? null : m.id)}
+                        aria-expanded={menu?.id === m.id && menu.kind !== "react"}
+                        onClick={() => toggle(m.id, "menu")}
                       >
-                        ⋯
+                        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+                          <path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
                       </button>
                     </span>
                   )}
+                  {menu?.id === m.id && actionable && (
+                    <MessageMenu
+                      key={menu.kind}
+                      kind={menu.kind}
+                      mine={item.mine}
+                      onClose={() => setMenu(null)}
+                      onReply={onReply && (() => onReply(m))}
+                      onReact={onReact && ((emoji) => onReact(m, emoji))}
+                      onKeep={onKeep && keepable(m) ? () => onKeep(m) : undefined}
+                      onDelete={item.mine && onDelete ? () => onDelete(m.id) : undefined}
+                    />
+                  )}
                 </div>
-                {menu === m.id && actionable && (
-                  <MessageMenu
-                    onClose={() => setMenu(null)}
-                    onReply={onReply && (() => onReply(m))}
-                    onReact={onReact && ((emoji) => onReact(m, emoji))}
-                    onKeep={onKeep && keepable(m) ? () => onKeep(m) : undefined}
-                    onDelete={item.mine && onDelete ? () => onDelete(m.id) : undefined}
-                  />
-                )}
                 {!plain && reactions?.[m.id] && (
                   <Reactions
                     conversationId={m.conversationId}

@@ -9,8 +9,9 @@ const SWIPE_PX = 56;
 const SLOP_PX = 10;
 
 /**
- * Gestures on a bubble. Touch: swipe right to reply, hold for reactions, tap
- * twice for a heart. Mouse: double-click to reply.
+ * Gestures on a message. Touch, on the bubble: swipe right to reply, hold for
+ * reactions, tap twice for a heart. Mouse: double-click anywhere on the line
+ * to reply.
  */
 export function useMessageGestures({
   onReply,
@@ -25,6 +26,8 @@ export function useMessageGestures({
   const lastTap = useRef<{ id: string; at: number } | null>(null);
 
   const pointer = useRef("");
+  // The messages whose line the last two presses started on (null: on a control).
+  const presses = useRef<(string | null)[]>([null, null]);
 
   function end(row: HTMLElement | null) {
     if (press.current) window.clearTimeout(press.current.timer);
@@ -34,9 +37,25 @@ export function useMessageGestures({
     row.classList.remove("msg-row--swiping", "msg-row--armed");
   }
 
-  return (message: UiMessage) => ({
+  /** For the whole line, empty space included. */
+  const row = (message: UiMessage) => ({
     onPointerDown(e: PointerEvent<HTMLElement>) {
       pointer.current = e.pointerType;
+      const control = (e.target as Element).closest("button, a, .popover");
+      presses.current = [presses.current[1]!, control ? null : message.id];
+    },
+    onDoubleClick() {
+      // A double tap also fires this; on touch it already means a heart.
+      if (pointer.current === "touch" || !onReply) return;
+      // Both presses: a first click that closes a popover must not count.
+      if (presses.current.some((id) => id !== message.id)) return;
+      window.getSelection()?.removeAllRanges(); // the word the double-click picked up
+      onReply(message);
+    },
+  });
+
+  const bubble = (message: UiMessage) => ({
+    onPointerDown(e: PointerEvent<HTMLElement>) {
       if (e.pointerType !== "touch") return;
       end(null);
       const timer = window.setTimeout(() => {
@@ -47,12 +66,6 @@ export function useMessageGestures({
         }
       }, HOLD_MS);
       press.current = { id: message.id, x: e.clientX, y: e.clientY, dx: 0, timer };
-    },
-    onDoubleClick() {
-      // A double tap also fires this; on touch it already means a heart.
-      if (pointer.current === "touch" || !onReply) return;
-      window.getSelection()?.removeAllRanges(); // the word the double-click picked up
-      onReply(message);
     },
     onPointerMove(e: PointerEvent<HTMLElement>) {
       const p = press.current;
@@ -95,4 +108,6 @@ export function useMessageGestures({
       end(e.currentTarget.parentElement);
     },
   });
+
+  return { row, bubble };
 }

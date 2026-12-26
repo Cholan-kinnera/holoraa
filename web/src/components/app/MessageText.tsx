@@ -49,15 +49,26 @@ export function PreviewText({
   return <>{prefix + body}</>;
 }
 
+/** Scrolls the thread to a message and marks it for a moment. */
+function showMessage(from: Element, id: string) {
+  const row = from.closest(".thread__list")?.querySelector(`[data-message="${CSS.escape(id)}"]`);
+  if (!row) return;
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  row.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+  row.classList.add("msg-row--flash");
+  window.setTimeout(() => row.classList.remove("msg-row--flash"), 1500);
+}
+
 /** The quoted message above a reply. `messages` are the ones loaded in this chat. */
 export function ReplyQuote({ conversationId, message, messages }: { conversationId: string; message: MessageRef; messages: MessageRef[] }) {
   const d = useDecrypted(conversationId, message);
   const replyTo = d?.kind === "text" || d?.kind === "legacy" ? parseBody(d.text).replyTo : null;
   if (!replyTo) return null;
   const quoted = messages.find((m) => targetKey(m) === replyTo);
+  if (!quoted) return <span className="msg-quote">Earlier or deleted message</span>;
   return (
-    <span className="msg-quote">
-      {quoted ? <MessageText conversationId={conversationId} message={quoted} /> : "Earlier or deleted message"}
-    </span>
+    <button type="button" className="msg-quote" title="Show the original" onClick={(e) => showMessage(e.currentTarget, quoted.id)}>
+      <MessageText conversationId={conversationId} message={quoted} />
+    </button>
   );
 }
