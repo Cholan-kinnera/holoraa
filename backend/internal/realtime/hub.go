@@ -292,6 +292,7 @@ type Hub struct {
 	activeStagedByPair map[pairKey]int
 	pairLocks          map[pairKey]*pairLockEntry
 	sendLimiter        *userLimiter
+	awayLimiter        *userLimiter
 }
 
 // NewHub initializes a realtime WebSocket Hub and starts its bounded dispatch worker.
@@ -320,6 +321,7 @@ func NewHub(pool *pgxpool.Pool, msgSvc *messaging.Service, log *slog.Logger, cfg
 		activeStagedByPair: make(map[pairKey]int),
 		pairLocks:          make(map[pairKey]*pairLockEntry),
 		sendLimiter:        newUserLimiter(defaultWSSendLimit, defaultWSSendWindow),
+		awayLimiter:        newUserLimiter(60, time.Minute),
 	}
 	h.wg.Add(2)
 	go func() {
@@ -626,7 +628,14 @@ func (h *Hub) ServeConn(ctx context.Context, userID, sessionID string, conn *web
 		h.rejectConn(ctx, client, "hub_closed", websocket.StatusGoingAway, "server shutting down")
 		return
 	}
-	defer h.unregister(client)
+	// The hub's wait covers unregister, so Close waits for the last-seen write.
+	pumping := false
+	defer func() {
+		h.unregister(client)
+		if pumping {
+			h.wg.Done()
+		}
+	}()
 
 	if h.cfg.BeforePostRegisterVerifyHook != nil {
 		h.cfg.BeforePostRegisterVerifyHook(userID, sessionID)
@@ -650,9 +659,11 @@ func (h *Hub) ServeConn(ctx context.Context, userID, sessionID string, conn *web
 		return
 	}
 
-	// Mark verified and broadcast online presence only when transitioning 0 -> 1 verified devices.
-	if h.activateClient(client) {
-		h.broadcastPresence(userID, "online")
+	// Mark verified and tell peers only when that changes the user's status.
+	before := h.statusOf(userID)
+	h.activateClient(client)
+	if h.statusOf(userID) != before {
+		h.broadcastPresence(userID)
 	}
 	client.connectedAt = time.Now()
 	h.mu.RLock()
@@ -665,10 +676,8 @@ func (h *Hub) ServeConn(ctx context.Context, userID, sessionID string, conn *web
 		defer h.wg.Done()
 		client.writePump(h.ctx)
 	}()
-	func() {
-		defer h.wg.Done()
-		client.readPump(h.ctx)
-	}()
+	pumping = true
+	client.readPump(h.ctx)
 }
 
 // rejectConn records and sends a refusal. A refused connection was never registered.
@@ -727,8 +736,14 @@ func (h *Hub) Close() {
 
 	h.cancel()
 
+	// Each close waits for the other side's reply, so one offline client must not
+	// hold up the rest.
 	for _, c := range clients {
-		c.closeWithCode(websocket.StatusGoingAway, "server shutting down")
+		h.wg.Add(1)
+		go func() {
+			defer h.wg.Done()
+			c.closeWithCode(websocket.StatusGoingAway, "server shutting down")
+		}()
 	}
 	h.wg.Wait()
 
@@ -978,6 +993,7 @@ func (h *Hub) unregister(c *Client) {
 	c.closeDone()
 
 	h.mu.Lock()
+	before := h.statusLocked(c.userID)
 	h.activeConns--
 	wasVerified := c.verified
 	set := h.conns[c.userID]
@@ -991,13 +1007,6 @@ func (h *Hub) unregister(c *Client) {
 		delete(sessSet, c)
 		if len(sessSet) == 0 {
 			delete(h.sessions, c.sessionID)
-		}
-	}
-	anyVerifiedLeft := false
-	for peer := range h.conns[c.userID] {
-		if peer.verified {
-			anyVerifiedLeft = true
-			break
 		}
 	}
 	lastDevice := len(h.conns[c.userID]) == 0
@@ -1037,8 +1046,9 @@ func (h *Hub) unregister(c *Client) {
 		h.emitTyping(stoppedConvs[i], c.userID, ent.peerID, "typing.stopped")
 	}
 
-	if wasVerified && !anyVerifiedLeft {
-		h.broadcastPresence(c.userID, "offline")
+	// Leaving can take the user offline, or leave only background tabs.
+	if wasVerified && h.statusOf(c.userID) != before {
+		h.broadcastPresence(c.userID)
 	}
 }
 
@@ -1058,50 +1068,12 @@ func (h *Hub) sendConnectionReady(ctx context.Context, c *Client) {
 			"userId":              c.userID,
 			"serverTime":          now,
 			"activeConversations": active,
+			"presence":            h.presenceSnapshot(c.userID),
 		},
 	}
 	data, err := json.Marshal(env)
 	if err == nil {
 		c.enqueue(data)
-	}
-}
-
-func (h *Hub) broadcastPresence(userID, status string) {
-	ctx, cancel := context.WithTimeout(h.ctx, 2*time.Second)
-	defer cancel()
-
-	peers, err := h.queries.ListPresencePeersForUser(ctx, userID)
-	if err != nil {
-		if !errors.Is(err, context.Canceled) {
-			h.obs.Event(ctx, slog.LevelError, "ws.error", "error", "presence_peers", "error", err.Error())
-		}
-		return
-	}
-	if len(peers) == 0 {
-		return
-	}
-
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	env := map[string]interface{}{
-		"v":         1,
-		"id":        messaging.NewUUID(),
-		"type":      "presence.updated",
-		"timestamp": now,
-		"payload": map[string]interface{}{
-			"userId":     userID,
-			"status":     status,
-			"lastSeenAt": now,
-		},
-	}
-	data, err := json.Marshal(env)
-	if err != nil {
-		return
-	}
-
-	for _, peerID := range peers {
-		if !h.isPairBlockedMem(userID, peerID) {
-			h.enqueueToUser(peerID, data)
-		}
 	}
 }
 
@@ -1121,6 +1093,7 @@ type Client struct {
 	pendingCloseCode   websocket.StatusCode
 	pendingCloseReason string
 	verified           bool   // protected by hub.mu
+	away               bool   // in the background; protected by hub.mu
 	connID             string // random per-connection correlation ID; never a session or user ID
 	connectedAt        time.Time
 	readCloseCode      atomic.Int32 // 0 unset, -1 read ended without a close status
@@ -1303,6 +1276,8 @@ func (h *Hub) handleInbound(ctx context.Context, c *Client, raw []byte) {
 		h.handleMessageDelivered(ctx, c, f.Payload)
 	case "message.read":
 		h.handleMessageRead(ctx, c, f.Payload)
+	case "presence.set":
+		h.handlePresenceSet(c, f.Payload)
 	case "typing.started":
 		h.handleTyping(ctx, c, f.Payload, true)
 	case "typing.stopped":
@@ -1310,6 +1285,21 @@ func (h *Hub) handleInbound(ctx context.Context, c *Client, raw []byte) {
 	default:
 		h.sendErrorFrame(c, "BAD_REQUEST", "Unknown event type.", "")
 	}
+}
+
+func (h *Hub) handlePresenceSet(c *Client, raw json.RawMessage) {
+	var p struct {
+		Away *bool `json:"away"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil || p.Away == nil {
+		h.sendErrorFrame(c, "BAD_REQUEST", "Invalid presence payload.", "")
+		return
+	}
+	// Each change costs a query; no one switches apps this often.
+	if !h.awayLimiter.Allow(c.userID) {
+		return
+	}
+	h.setAway(c, *p.Away)
 }
 
 func (h *Hub) sendPongFrame(c *Client) {

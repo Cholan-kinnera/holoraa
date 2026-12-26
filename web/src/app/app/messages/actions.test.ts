@@ -32,6 +32,24 @@ describe("Messaging Server Actions", () => {
     vi.restoreAllMocks();
   });
 
+  it("does not report a sign-out when the API can't be reached for a socket ticket", async () => {
+    vi.spyOn(authServer, "requestContext").mockResolvedValue({
+      ok: true,
+      origin: "http://localhost:3000",
+      client: {} as unknown as ApiClient,
+    });
+    vi.spyOn(authServer, "getSession").mockResolvedValue({ state: "unavailable" });
+    vi.stubEnv("HOLORAA_API_BASE_URL", "http://localhost:9");
+
+    const res = await issueRealtimeTicketAction();
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.expired).toBeUndefined();
+      expect(res.message.toLowerCase()).not.toMatch(/session|sign in/);
+    }
+    vi.unstubAllEnvs();
+  });
+
   describe("Input validation enforcement", () => {
     it("getOrCreateDirectConversationAction rejects invalid username before calling flow", async () => {
       const spy = vi.spyOn(flows, "getOrCreateDirectConversation");
@@ -186,7 +204,7 @@ describe("Messaging Server Actions", () => {
       vi.spyOn(authServer, "currentCookieHeader").mockResolvedValue("sess=123");
       vi.spyOn(flows, "getMySettings").mockResolvedValue({
         ok: true,
-        settings: { readReceiptsEnabled: true },
+        settings: { readReceiptsEnabled: true, showLastSeen: true },
       });
 
       const res = await getMySettingsAction();

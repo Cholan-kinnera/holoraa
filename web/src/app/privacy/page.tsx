@@ -36,6 +36,14 @@ export default function PrivacyPage() {
             people can see it; it is not end-to-end encrypted.
           </li>
           <li>Your messages and conversations, so they can be delivered to the people you talk to.</li>
+          <li>
+            When you were last connected, so the people you chat with can see it. You can turn that off in your profile,
+            and then you can&apos;t see theirs either.
+          </li>
+          <li>
+            Reactions are end-to-end encrypted like messages. We can see who reacted to which message and when, not
+            what they chose.
+          </li>
           <li>One session cookie that keeps you signed in. It cannot be read by scripts on the page.</li>
         </ul>
 

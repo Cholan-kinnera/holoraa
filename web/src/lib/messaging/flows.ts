@@ -672,13 +672,14 @@ export async function updateMySettings(
     origin: string;
     cookieHeader: string | null;
     csrfToken: string;
-    readReceiptsEnabled: boolean;
+    readReceiptsEnabled?: boolean;
+    showLastSeen?: boolean;
   },
 ): Promise<FlowResult<{ settings: UserSettings }>> {
   return attempt(async (): Promise<FlowResult<{ settings: UserSettings }>> => {
     const { data, error, response } = await client.PATCH("/v1/me/settings", {
       headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
-      body: { readReceiptsEnabled: input.readReceiptsEnabled },
+      body: { readReceiptsEnabled: input.readReceiptsEnabled, showLastSeen: input.showLastSeen },
     });
 
     if (response.status === 200 && data) {
@@ -690,6 +691,51 @@ export async function updateMySettings(
     if (response.status === 403) {
       return { ok: false, message: extractErrorDetail(error, MESSAGES.refused) };
     }
+    return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 15. reactions (encrypted; see useChatFeel)
+// ---------------------------------------------------------------------------
+export type ServerReaction = components["schemas"]["Reaction"];
+
+export async function getReactions(
+  client: ApiClient,
+  input: { cookieHeader: string | null; conversationId: string },
+): Promise<FlowResult<{ reactions: ServerReaction[] }>> {
+  return attempt(async (): Promise<FlowResult<{ reactions: ServerReaction[] }>> => {
+    const { data, error, response } = await client.GET("/v1/conversations/{id}/reactions", {
+      params: { path: { id: input.conversationId } },
+      headers: requestHeaders(input.cookieHeader),
+    });
+    if (response.status === 200 && data) return { ok: true, reactions: data.reactions };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
+  });
+}
+
+export async function setReaction(
+  client: ApiClient,
+  input: {
+    origin: string;
+    cookieHeader: string | null;
+    csrfToken: string;
+    conversationId: string;
+    messageId: string;
+    /** Null removes the reaction. */
+    reaction: { clientReactionId: string; content: string } | null;
+  },
+): Promise<FlowResult> {
+  return attempt(async (): Promise<FlowResult> => {
+    const path = "/v1/conversations/{id}/messages/{messageId}/reaction";
+    const params = { path: { id: input.conversationId, messageId: input.messageId } };
+    const headers = requestHeaders(input.cookieHeader, input.origin, input.csrfToken);
+    const { error, response } = input.reaction
+      ? await client.PUT(path, { params, headers, body: input.reaction })
+      : await client.DELETE(path, { params, headers });
+    if (response.status === 204) return { ok: true };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
     return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
   });
 }

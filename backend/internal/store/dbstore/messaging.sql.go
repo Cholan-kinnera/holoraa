@@ -442,6 +442,23 @@ func (q *Queries) DeleteOwnMessage(ctx context.Context, arg DeleteOwnMessagePara
 	return i, err
 }
 
+const deleteReaction = `-- name: DeleteReaction :execrows
+DELETE FROM message_reactions WHERE message_id = $1::uuid AND user_id = $2::uuid
+`
+
+type DeleteReactionParams struct {
+	MessageID string `json:"message_id"`
+	UserID    string `json:"user_id"`
+}
+
+func (q *Queries) DeleteReaction(ctx context.Context, arg DeleteReactionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteReaction, arg.MessageID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getBlockRelationship = `-- name: GetBlockRelationship :one
 SELECT
     EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $1::uuid AND blocked_id = $2::uuid) AS caller_blocked_peer,
@@ -881,7 +898,7 @@ func (q *Queries) GetMessageInConversation(ctx context.Context, arg GetMessageIn
 }
 
 const getUserSettings = `-- name: GetUserSettings :one
-SELECT user_id, read_receipts_enabled, updated_at
+SELECT user_id, read_receipts_enabled, updated_at, show_last_seen
 FROM user_settings
 WHERE user_id = $1
 `
@@ -889,12 +906,17 @@ WHERE user_id = $1
 func (q *Queries) GetUserSettings(ctx context.Context, userID string) (UserSetting, error) {
 	row := q.db.QueryRow(ctx, getUserSettings, userID)
 	var i UserSetting
-	err := row.Scan(&i.UserID, &i.ReadReceiptsEnabled, &i.UpdatedAt)
+	err := row.Scan(
+		&i.UserID,
+		&i.ReadReceiptsEnabled,
+		&i.UpdatedAt,
+		&i.ShowLastSeen,
+	)
 	return i, err
 }
 
 const getUserSettingsForUpdate = `-- name: GetUserSettingsForUpdate :one
-SELECT user_id, read_receipts_enabled, updated_at
+SELECT user_id, read_receipts_enabled, updated_at, show_last_seen
 FROM user_settings
 WHERE user_id = $1
 FOR UPDATE
@@ -903,7 +925,12 @@ FOR UPDATE
 func (q *Queries) GetUserSettingsForUpdate(ctx context.Context, userID string) (UserSetting, error) {
 	row := q.db.QueryRow(ctx, getUserSettingsForUpdate, userID)
 	var i UserSetting
-	err := row.Scan(&i.UserID, &i.ReadReceiptsEnabled, &i.UpdatedAt)
+	err := row.Scan(
+		&i.UserID,
+		&i.ReadReceiptsEnabled,
+		&i.UpdatedAt,
+		&i.ShowLastSeen,
+	)
 	return i, err
 }
 
@@ -1375,9 +1402,14 @@ func (q *Queries) ListMessagesLatest(ctx context.Context, arg ListMessagesLatest
 
 const listPresencePeersForUser = `-- name: ListPresencePeersForUser :many
 SELECT
-    (CASE WHEN c.user_a_id = $1::uuid THEN c.user_b_id ELSE c.user_a_id END)::uuid AS peer_id
+    u.id AS peer_id,
+    u.last_seen_at,
+    (COALESCE(mine.show_last_seen, true) AND COALESCE(theirs.show_last_seen, true))::boolean AS visible
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1::uuid
+JOIN users u ON u.id = (CASE WHEN c.user_a_id = $1::uuid THEN c.user_b_id ELSE c.user_a_id END)
+LEFT JOIN user_settings mine ON mine.user_id = $1::uuid
+LEFT JOIN user_settings theirs ON theirs.user_id = u.id
 WHERE c.status = 'accepted'
   AND NOT EXISTS (
       SELECT 1 FROM blocks b
@@ -1386,24 +1418,91 @@ WHERE c.status = 'accepted'
   )
 `
 
-func (q *Queries) ListPresencePeersForUser(ctx context.Context, userID string) ([]string, error) {
+type ListPresencePeersForUserRow struct {
+	PeerID     string             `json:"peer_id"`
+	LastSeenAt pgtype.Timestamptz `json:"last_seen_at"`
+	Visible    bool               `json:"visible"`
+}
+
+// Accepted, unblocked peers. `visible` is true only when both people share last
+// seen: whoever hides theirs cannot see other people's either.
+func (q *Queries) ListPresencePeersForUser(ctx context.Context, userID string) ([]ListPresencePeersForUserRow, error) {
 	rows, err := q.db.Query(ctx, listPresencePeersForUser, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListPresencePeersForUserRow{}
 	for rows.Next() {
-		var peer_id string
-		if err := rows.Scan(&peer_id); err != nil {
+		var i ListPresencePeersForUserRow
+		if err := rows.Scan(&i.PeerID, &i.LastSeenAt, &i.Visible); err != nil {
 			return nil, err
 		}
-		items = append(items, peer_id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	return items, nil
+}
+
+const listReactions = `-- name: ListReactions :many
+SELECT r.message_id, r.user_id, r.client_reaction_id, r.content
+FROM message_reactions r
+JOIN messages m ON m.id = r.message_id
+WHERE m.conversation_id = $1::uuid
+ORDER BY r.updated_at DESC
+LIMIT 500
+`
+
+type ListReactionsRow struct {
+	MessageID        string `json:"message_id"`
+	UserID           string `json:"user_id"`
+	ClientReactionID string `json:"client_reaction_id"`
+	Content          string `json:"content"`
+}
+
+// ponytail: newest 500 per chat; page by message when chats outgrow it.
+func (q *Queries) ListReactions(ctx context.Context, conversationID string) ([]ListReactionsRow, error) {
+	rows, err := q.db.Query(ctx, listReactions, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReactionsRow{}
+	for rows.Next() {
+		var i ListReactionsRow
+		if err := rows.Scan(
+			&i.MessageID,
+			&i.UserID,
+			&i.ClientReactionID,
+			&i.Content,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockMessageInConversation = `-- name: LockMessageInConversation :one
+SELECT id FROM messages WHERE id = $1::uuid AND conversation_id = $2::uuid FOR SHARE
+`
+
+type LockMessageInConversationParams struct {
+	MessageID      string `json:"message_id"`
+	ConversationID string `json:"conversation_id"`
+}
+
+// Reactions
+func (q *Queries) LockMessageInConversation(ctx context.Context, arg LockMessageInConversationParams) (string, error) {
+	row := q.db.QueryRow(ctx, lockMessageInConversation, arg.MessageID, arg.ConversationID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
 
 const markIncomingMessagesDeliveredUpTo = `-- name: MarkIncomingMessagesDeliveredUpTo :many
@@ -1690,6 +1789,29 @@ func (q *Queries) ScheduleOutboxRetry(ctx context.Context, arg ScheduleOutboxRet
 	return result.RowsAffected(), nil
 }
 
+const setShowLastSeen = `-- name: SetShowLastSeen :exec
+UPDATE user_settings SET show_last_seen = $1::boolean, updated_at = now() WHERE user_id = $2::uuid
+`
+
+type SetShowLastSeenParams struct {
+	Show   bool   `json:"show"`
+	UserID string `json:"user_id"`
+}
+
+func (q *Queries) SetShowLastSeen(ctx context.Context, arg SetShowLastSeenParams) error {
+	_, err := q.db.Exec(ctx, setShowLastSeen, arg.Show, arg.UserID)
+	return err
+}
+
+const touchLastSeen = `-- name: TouchLastSeen :exec
+UPDATE users SET last_seen_at = now() WHERE id = $1::uuid
+`
+
+func (q *Queries) TouchLastSeen(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, touchLastSeen, userID)
+	return err
+}
+
 const updateConversationStatus = `-- name: UpdateConversationStatus :one
 UPDATE conversations
 SET status = $2, updated_at = now(),
@@ -1756,7 +1878,7 @@ UPDATE user_settings
 SET read_receipts_enabled = $2,
     updated_at = now()
 WHERE user_id = $1
-RETURNING user_id, read_receipts_enabled, updated_at
+RETURNING user_id, read_receipts_enabled, updated_at, show_last_seen
 `
 
 type UpdateUserSettingsParams struct {
@@ -1767,7 +1889,12 @@ type UpdateUserSettingsParams struct {
 func (q *Queries) UpdateUserSettings(ctx context.Context, arg UpdateUserSettingsParams) (UserSetting, error) {
 	row := q.db.QueryRow(ctx, updateUserSettings, arg.UserID, arg.ReadReceiptsEnabled)
 	var i UserSetting
-	err := row.Scan(&i.UserID, &i.ReadReceiptsEnabled, &i.UpdatedAt)
+	err := row.Scan(
+		&i.UserID,
+		&i.ReadReceiptsEnabled,
+		&i.UpdatedAt,
+		&i.ShowLastSeen,
+	)
 	return i, err
 }
 
@@ -1780,5 +1907,29 @@ ON CONFLICT (user_id) DO NOTHING
 // User Settings
 func (q *Queries) UpsertDefaultUserSettings(ctx context.Context, userID string) error {
 	_, err := q.db.Exec(ctx, upsertDefaultUserSettings, userID)
+	return err
+}
+
+const upsertReaction = `-- name: UpsertReaction :exec
+INSERT INTO message_reactions (message_id, user_id, client_reaction_id, content)
+VALUES ($1::uuid, $2::uuid, $3::uuid, $4::text)
+ON CONFLICT (message_id, user_id) DO UPDATE
+SET client_reaction_id = EXCLUDED.client_reaction_id, content = EXCLUDED.content, updated_at = now()
+`
+
+type UpsertReactionParams struct {
+	MessageID        string `json:"message_id"`
+	UserID           string `json:"user_id"`
+	ClientReactionID string `json:"client_reaction_id"`
+	Content          string `json:"content"`
+}
+
+func (q *Queries) UpsertReaction(ctx context.Context, arg UpsertReactionParams) error {
+	_, err := q.db.Exec(ctx, upsertReaction,
+		arg.MessageID,
+		arg.UserID,
+		arg.ClientReactionID,
+		arg.Content,
+	)
 	return err
 }

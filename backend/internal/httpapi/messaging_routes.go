@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"math"
 	"net/http"
@@ -31,6 +32,9 @@ func (d Deps) registerMessagingRoutes(v1 chi.Router) {
 	v1.With(origin, session, csrf).Post("/conversations/{id}/delivered", d.markConversationDelivered)
 	v1.With(origin, session, csrf).Post("/conversations/{id}/messages/{messageId}/delivered", d.markMessageDelivered)
 	v1.With(origin, session, csrf).Delete("/conversations/{id}/messages/{messageId}", d.deleteMessage)
+	v1.With(session).Get("/conversations/{id}/reactions", d.listReactions)
+	v1.With(origin, session, csrf).Put("/conversations/{id}/messages/{messageId}/reaction", d.putReaction)
+	v1.With(origin, session, csrf).Delete("/conversations/{id}/messages/{messageId}/reaction", d.deleteReaction)
 	v1.With(session).Get("/conversations/{id}/devices", d.listConversationDevices)
 	v1.With(origin, session, csrf).Put("/devices", d.publishDevice)
 	v1.With(origin, session, csrf).Delete("/devices/{deviceId}", d.deleteDevice)
@@ -72,6 +76,9 @@ func (d Deps) getOrCreateDirectConversation(w http.ResponseWriter, r *http.Reque
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
+	}
+	if conv.Status == "accepted" && created && d.Hub != nil {
+		d.Hub.SyncPresence(sess.UserID)
 	}
 	writeJSON(w, r, status, conv)
 }
@@ -122,6 +129,9 @@ func (d Deps) acceptConversation(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		d.messagingProblem(w, r, err)
 		return
+	}
+	if d.Hub != nil {
+		d.Hub.SyncPresence(sess.UserID)
 	}
 	writeJSON(w, r, http.StatusOK, conv)
 }
@@ -366,6 +376,7 @@ func (d Deps) blockUser(w http.ResponseWriter, r *http.Request) {
 		d.messagingProblem(w, r, err)
 		return
 	}
+	d.syncPresenceWith(r.Context(), sess.UserID, chi.URLParam(r, "username"))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -380,6 +391,80 @@ func (d Deps) unblockUser(w http.ResponseWriter, r *http.Request) {
 		d.messagingProblem(w, r, err)
 		return
 	}
+	d.syncPresenceWith(r.Context(), sess.UserID, chi.URLParam(r, "username"))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// syncPresenceWith refreshes what two people can see of each other after a
+// block or unblock.
+func (d Deps) syncPresenceWith(ctx context.Context, callerID, username string) {
+	if d.Hub == nil {
+		return
+	}
+	d.Hub.SyncPresence(callerID)
+	other, err := d.Profiles.PublicWithRelationship(ctx, callerID, username)
+	if err != nil {
+		d.Log.ErrorContext(ctx, "sync presence", "error", err.Error())
+		return
+	}
+	d.Hub.SyncPresence(other.ID)
+}
+
+// ---------- Reactions ----------
+
+func (d Deps) listReactions(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	list, err := d.Messaging.Reactions(r.Context(), sess.UserID, chi.URLParam(r, "id"))
+	if err != nil {
+		d.messagingProblem(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string][]messaging.Reaction{"reactions": list})
+}
+
+func (d Deps) putReaction(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ClientReactionID string `json:"clientReactionId"`
+		Content          string `json:"content"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		d.writeDecodeProblem(w, r, err)
+		return
+	}
+	// Reactions are only ever stored encrypted.
+	if !messaging.IsEnvelope(body.Content) {
+		d.writeProblem(w, r, http.StatusBadRequest, "content must be an encrypted envelope.")
+		return
+	}
+	d.setReaction(w, r, body.ClientReactionID, &body.Content)
+}
+
+func (d Deps) deleteReaction(w http.ResponseWriter, r *http.Request) {
+	d.setReaction(w, r, "", nil)
+}
+
+func (d Deps) setReaction(w http.ResponseWriter, r *http.Request, clientReactionID string, content *string) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	if d.MessageLimiter != nil {
+		if allowed, retry := d.MessageLimiter.Allow(sess.UserID); !allowed {
+			setRetryAfter(w, int64(math.Ceil(retry.Seconds())))
+			d.writeProblem(w, r, http.StatusTooManyRequests, "Too many messages. Wait a moment.")
+			return
+		}
+	}
+	err := d.Messaging.SetReaction(r.Context(), sess.UserID, chi.URLParam(r, "id"), chi.URLParam(r, "messageId"), clientReactionID, content)
+	if err != nil {
+		d.messagingProblem(w, r, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -387,6 +472,7 @@ func (d Deps) unblockUser(w http.ResponseWriter, r *http.Request) {
 
 type updateSettingsReq struct {
 	ReadReceiptsEnabled *bool `json:"readReceiptsEnabled"`
+	ShowLastSeen        *bool `json:"showLastSeen"`
 }
 
 func (d Deps) getMySettings(w http.ResponseWriter, r *http.Request) {
@@ -417,12 +503,27 @@ func (d Deps) updateMySettings(w http.ResponseWriter, r *http.Request) {
 		d.writeDecodeProblem(w, r, err)
 		return
 	}
-	if body.ReadReceiptsEnabled == nil {
-		d.writeProblem(w, r, http.StatusBadRequest, "readReceiptsEnabled is required.")
+	if body.ReadReceiptsEnabled == nil && body.ShowLastSeen == nil {
+		d.writeProblem(w, r, http.StatusBadRequest, "Send readReceiptsEnabled or showLastSeen.")
 		return
 	}
 
-	settings, err := d.Messaging.UpdateSettings(r.Context(), sess.UserID, *body.ReadReceiptsEnabled)
+	if body.ShowLastSeen != nil {
+		if err := d.Messaging.SetShowLastSeen(r.Context(), sess.UserID, *body.ShowLastSeen); err != nil {
+			d.messagingProblem(w, r, err)
+			return
+		}
+		if d.Hub != nil {
+			d.Hub.SyncPresence(sess.UserID)
+		}
+	}
+	var settings messaging.UserSettings
+	var err error
+	if body.ReadReceiptsEnabled != nil {
+		settings, err = d.Messaging.UpdateSettings(r.Context(), sess.UserID, *body.ReadReceiptsEnabled)
+	} else {
+		settings, err = d.Messaging.GetSettings(r.Context(), sess.UserID)
+	}
 	if err != nil {
 		d.messagingProblem(w, r, err)
 		return

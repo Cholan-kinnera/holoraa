@@ -26,6 +26,7 @@ export interface ConnectionReadyPayload {
   userId: string;
   serverTime: string;
   activeConversations: string[];
+  presence?: PresenceUpdatedPayload[];
 }
 
 export interface MessageCreatedPayload {
@@ -84,7 +85,15 @@ export interface MessageDeletedPayload {
 export interface PresenceUpdatedPayload {
   userId: string;
   status: string;
-  lastSeenAt: string;
+  lastSeenAt: string | null;
+}
+
+export interface ReactionUpdatedPayload {
+  conversationId: string;
+  messageId: string;
+  userId: string;
+  clientReactionId: string | null;
+  content: string | null;
 }
 
 export interface TypingPayload {
@@ -109,6 +118,8 @@ export interface RealtimeEventMap {
   "presence.updated": PresenceUpdatedPayload;
   "typing.started": TypingPayload;
   "typing.stopped": TypingPayload;
+  "reaction.updated": ReactionUpdatedPayload;
+  "presence.snapshot": { presence: PresenceUpdatedPayload[] };
 }
 
 export type RealtimeEventType = keyof RealtimeEventMap;
@@ -151,6 +162,13 @@ export interface InboundSendFrame {
   };
 }
 
+export interface InboundPresenceFrame {
+  v: 1;
+  id: string;
+  type: "presence.set";
+  payload: { away: boolean };
+}
+
 export interface InboundTypingFrame {
   v: 1;
   id: string;
@@ -165,4 +183,5 @@ export type InboundFrame =
   | InboundDeliveredFrame
   | InboundReadFrame
   | InboundSendFrame
-  | InboundTypingFrame;
+  | InboundTypingFrame
+  | InboundPresenceFrame;

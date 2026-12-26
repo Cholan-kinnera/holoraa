@@ -36,6 +36,8 @@ import {
   useRealtimeSocket,
   type UseRealtimeSocketOptions,
 } from "./useRealtimeSocket";
+import { useChatFeel } from "./useChatFeel";
+import { encodeReply } from "./reply";
 import {
   highestSequenceMessage,
   initialMessagingState,
@@ -46,6 +48,12 @@ import {
 } from "./state";
 
 export interface MessagingContextValue extends MessagingState {
+  presence: ReturnType<typeof useChatFeel>["presence"];
+  typing: ReturnType<typeof useChatFeel>["typing"];
+  reactions: ReturnType<typeof useChatFeel>["reactions"];
+  loadReactions: ReturnType<typeof useChatFeel>["loadReactions"];
+  react: ReturnType<typeof useChatFeel>["react"];
+  sendTyping: (conversationId: string, isTyping: boolean) => boolean;
   activeConversation: Conversation | null;
   activeMessages: UiMessage[];
   pendingRequestsCount: number;
@@ -61,6 +69,7 @@ export interface MessagingContextValue extends MessagingState {
   sendMessage: (
     conversationId: string,
     content: string,
+    replyTo?: string | null,
   ) => Promise<{ ok: boolean; clientMessageId?: string; error?: string }>;
   retryMessage: (
     conversationId: string,
@@ -218,6 +227,8 @@ export function MessagingProvider({
       error: realtime.error,
     });
   }, [realtime.state, realtime.error]);
+
+  const feel = useChatFeel(realtime.subscribe, realtime.sendAway, user.id);
 
   // Subscribe to typed realtime events. `subscribe` is stable, so this runs once
   // (depending on the whole `realtime` object re-subscribed on every render).
@@ -643,11 +654,13 @@ export function MessagingProvider({
   );
 
   const sendMessage = useCallback(
-    async (conversationId: string, content: string) => {
-      const trimmed = content.trim();
-      if (!trimmed) {
+    async (conversationId: string, content: string, replyTo: string | null = null) => {
+      const text = content.trim();
+      if (!text) {
         return { ok: false, error: "Message cannot be empty." };
       }
+
+      const trimmed = encodeReply(replyTo, text);
 
       const clientMessageId = generateUuid();
       const optimisticId = `opt-${clientMessageId}`;
@@ -853,6 +866,8 @@ export function MessagingProvider({
       markAsRead,
       refreshConversations,
       reconnectRealtime: realtime.reconnect,
+      sendTyping: realtime.sendTyping,
+      ...feel,
     }),
     [
       state,
@@ -871,6 +886,8 @@ export function MessagingProvider({
       markAsRead,
       refreshConversations,
       realtime.reconnect,
+      realtime.sendTyping,
+      feel,
     ],
   );
 

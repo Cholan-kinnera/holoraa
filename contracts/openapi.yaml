@@ -386,6 +386,93 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/conversations/{id}/reactions:
+    get:
+      operationId: listReactions
+      summary: List the encrypted reactions in a conversation
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Newest reactions first.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [reactions]
+                properties:
+                  reactions:
+                    type: array
+                    items: { $ref: "#/components/schemas/Reaction" }
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/conversations/{id}/messages/{messageId}/reaction:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: messageId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      operationId: putReaction
+      summary: Set my reaction to a message
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clientReactionId, content]
+              properties:
+                clientReactionId: { type: string, format: uuid }
+                content: { type: string, maxLength: 8192, description: Encrypted envelope. }
+      responses:
+        "204":
+          description: Saved.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteReaction
+      summary: Remove my reaction from a message
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        "204":
+          description: Removed, or there was none.
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/me/settings:
     get:
       operationId: getMySettings
@@ -1592,19 +1679,33 @@ components:
         expiresIn:
           type: integer
           example: 60
+    Reaction:
+      type: object
+      additionalProperties: false
+      required: [messageId, userId, clientReactionId, content]
+      properties:
+        messageId: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        clientReactionId: { type: string, format: uuid }
+        content: { type: string }
     UserSettings:
       type: object
       additionalProperties: false
-      required: [readReceiptsEnabled]
+      required: [readReceiptsEnabled, showLastSeen]
       properties:
         readReceiptsEnabled:
           type: boolean
           description: Whether the user emits and receives read receipts.
+        showLastSeen:
+          type: boolean
+          description: Whether online status and last seen are shared. Off also hides other people's.
     UpdateUserSettingsRequest:
       type: object
       additionalProperties: false
-      required: [readReceiptsEnabled]
+      minProperties: 1
       properties:
         readReceiptsEnabled:
           type: boolean
           description: Toggle whether read receipts are enabled.
+        showLastSeen:
+          type: boolean

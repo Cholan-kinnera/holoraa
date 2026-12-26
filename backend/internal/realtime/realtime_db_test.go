@@ -386,6 +386,16 @@ func TestSlowClientBackpressureIsolation(t *testing.T) {
 	slowConn := dialWSWithTicket(t, srv, tSlow)
 	// Do NOT read from slowConn so its TCP buffer and outbound queue saturate.
 
+	// Wait until the slow device is live too (its connection.ready is queued,
+	// then it is activated), or the frames below would skip it.
+	for deadline := time.Now().Add(2 * time.Second); hub.TotalEnqueuedFrames(alice) < 2; {
+		if time.Now().After(deadline) {
+			t.Fatal("slow device never became ready")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+
 	// Push 16 KiB frames (total ~3.2 MiB > loopback TCP buffer) with brief yield so fastConn drains continuously.
 	pad := strings.Repeat("x", 16*1024)
 	for i := 0; i < 200; i++ {

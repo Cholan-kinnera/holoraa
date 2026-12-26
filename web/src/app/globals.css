@@ -6039,3 +6039,138 @@ html:has(.thread) body {
     padding-bottom: 0;
   }
 }
+
+/* M12b: presence, replies, reactions and privacy switches. */
+.people-row__ring--online {
+  border-color: #22c55e;
+}
+
+.msg-actions {
+  display: inline-flex;
+  flex: none;
+}
+
+.msg-action {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  color: var(--paper-muted);
+  opacity: 0;
+}
+
+.msg-row:hover .msg-action,
+.msg-action:focus-visible,
+.msg-action[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.msg-action:hover {
+  background: var(--bg-oled-hover);
+}
+
+@media (hover: none) {
+  .msg-action {
+    opacity: 0.6;
+  }
+}
+
+.msg-picker {
+  display: inline-flex;
+  gap: 0.25rem;
+  margin: 0.25rem 0.375rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--ink-850);
+  font-size: 1.25rem;
+}
+
+.msg-reactions {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0.125rem 0.375rem;
+}
+
+.msg-reaction {
+  padding: 0.0625rem 0.375rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--ink-850);
+  font-size: 0.875rem;
+}
+
+.msg-reaction--mine {
+  border-color: var(--accent-pink);
+}
+
+.msg-quote {
+  display: -webkit-box;
+  margin-bottom: 0.25rem;
+  padding-left: 0.5rem;
+  overflow: hidden;
+  border-left: 2px solid currentColor;
+  font-size: 0.8125rem;
+  opacity: 0.75;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.composer__reply {
+  display: flex;
+  flex-basis: 100%;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: 0.8125rem;
+  color: var(--paper-muted);
+}
+
+.composer__reply-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-settings {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.chat-settings__row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.composer__reply {
+  grid-column: 1 / -1;
+}
+
+.people-row__ring--away {
+  border-color: #f59e0b;
+}
+
+/* Three icons beside every bubble crowd a phone: show them for the tapped one. */
+@media (hover: none) {
+  .msg-row .msg-actions,
+  .msg-row .msg-delete {
+    display: none;
+  }
+
+  .msg-row:focus-within .msg-actions {
+    display: inline-flex;
+  }
+
+  .msg-row:focus-within .msg-delete {
+    display: inline-grid;
+  }
+
+  .msg-row:focus-within .msg-action,
+  .msg-row:focus-within .msg-delete {
+    opacity: 1;
+  }
+}
