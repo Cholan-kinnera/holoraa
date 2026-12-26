@@ -38,6 +38,8 @@ export function ProfileMenu({ user, signOut }: { user: User; signOut: () => Prom
         ref={toggle}
         type="button"
         className="menu__toggle"
+        aria-label={`Account: ${label}`}
+        title={label}
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((value) => !value)}

@@ -2,17 +2,17 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
-import { signOutAction } from "@/app/app/actions";
-import { wipeDevice } from "@/lib/e2e/client";
 import { Search } from "@/components/ui/Icons";
 import { SearchOverlay } from "@/components/workspace/SearchOverlay";
 import { UserProfileModal } from "@/components/workspace/UserProfileModal";
 import type { User, UserSummary } from "@/lib/auth/flows";
+import { signOutHere } from "@/lib/auth/signOutHere";
 import type { Conversation } from "@/lib/messaging/flows";
 
 import { AppNav } from "./AppNav";
 import { ConversationList } from "./ConversationList";
-import { OpenProfileContext } from "./OpenProfile";
+import { OpenProfileContext, OpenSearchContext } from "./OpenProfile";
+import { PeopleRow } from "./PeopleRow";
 import { ProfileMenu } from "./ProfileMenu";
 import { ShellFrame } from "./ShellFrame";
 import { MessagingProvider } from "@/lib/messaging/MessagingProvider";
@@ -38,6 +38,8 @@ export function AppShell({
   const [profileName, setProfileName] = useState<string | null>(null);
   const openProfile = useCallback((username: string) => setProfileName(username), []);
 
+  const openSearch = useCallback(() => setIsSearchOpen(true), []);
+
   // Global keyboard shortcut: Cmd+K / Ctrl+K opens search
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -53,10 +55,20 @@ export function AppShell({
   return (
     <MessagingProvider user={user} initialConversations={initialConversations}>
       <OpenProfileContext.Provider value={openProfile}>
+      <OpenSearchContext.Provider value={openSearch}>
       <ShellFrame
-        nav={<AppNav />}
+        nav={<AppNav account={<ProfileMenu user={user} signOut={() => signOutHere(user.id)} />} />}
         sidebar={
           <>
+            <div className="list-head">
+              <button type="button" className="list-head__new" onClick={openSearch} aria-label="New chat">
+                +
+              </button>
+              <p className="list-head__title">
+                <span className="list-head__wide">Chats</span>
+                <span className="list-head__phone">Holoraa</span>
+              </p>
+            </div>
             <div className="shell__search-container">
               <button
                 type="button"
@@ -71,22 +83,14 @@ export function AppShell({
                 <kbd className="shell__search-kbd">⌘K</kbd>
               </button>
             </div>
-            <ConversationList onStartSearch={() => setIsSearchOpen(true)} />
+            <PeopleRow />
+            <ConversationList onStartSearch={openSearch} />
           </>
-        }
-        account={
-          <ProfileMenu
-            user={user}
-            signOut={async () => {
-              // Signing out removes this browser's keys, here and on the server.
-              await wipeDevice(user.id, true);
-              await signOutAction();
-            }}
-          />
         }
       >
         {children}
       </ShellFrame>
+      </OpenSearchContext.Provider>
       </OpenProfileContext.Provider>
 
       <SearchOverlay

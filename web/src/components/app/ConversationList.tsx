@@ -79,7 +79,7 @@ export function ConversationList({ onStartSearch }: { onStartSearch: () => void 
         </p>
       )}
       <section aria-labelledby="conv-chats-heading">
-        <h2 id="conv-chats-heading" className="shell__heading">
+        <h2 id="conv-chats-heading" className="sr-only">
           Chats
         </h2>
         <ul className="conv-list__items">{chats.map(renderRow)}</ul>

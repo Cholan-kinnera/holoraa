@@ -46,8 +46,10 @@ test.describe("M11: navigation, requests and notifications", () => {
     await expect(a.getByRole("dialog").getByRole("button", { name: /Following|Unfollow/ })).toBeVisible();
     await a.keyboard.press("Escape");
 
+    // On a phone, notifications is the heart above the chat list.
     const nav = b.getByRole("navigation", { name: "Main" });
-    await nav.getByRole("link", { name: /Notifications/ }).click();
+    await nav.getByRole("link", { name: /Chats/ }).click();
+    await b.getByRole("link", { name: /Notifications/ }).click();
     await expect(b.getByText("started following you")).toBeVisible();
     await expect(b.getByText("sent you a message request")).toBeVisible();
     if (shots) await b.screenshot({ path: `${shots}/m11-notifications.png` });
@@ -71,6 +73,21 @@ test.describe("M11: navigation, requests and notifications", () => {
     await a.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Notifications/ }).click();
     await expect(a.getByText("accepted your message request")).toBeVisible();
     if (shots) await a.screenshot({ path: `${shots}/m11-desktop.png` });
+
+    await a.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Profile/ }).click();
+    await expect(a.getByText("followers")).toBeVisible();
+    if (shots) await a.screenshot({ path: `${shots}/m12a-profile.png` });
+    await b.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Profile/ }).click();
+    await expect(b.getByText("followers")).toBeVisible();
+    if (shots) await b.screenshot({ path: `${shots}/m12a-profile-phone.png` });
+    await a.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Chats/ }).click();
+    await a.locator("a.conv-row").click();
+    await expect(a.locator("section.thread:visible .msg").first()).toBeVisible();
+    await a.waitForTimeout(1200);
+    if (shots) await a.screenshot({ path: `${shots}/m12a-thread.png` });
+    await a.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Chats/ }).click();
+    await a.waitForTimeout(1200);
+    if (shots) await a.screenshot({ path: `${shots}/m12a-home.png` });
 
     const landing = await browser.newPage({ baseURL: stack.webUrl, viewport: { width: 1280, height: 800 } });
     await landing.goto("/");

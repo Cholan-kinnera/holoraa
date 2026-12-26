@@ -61,6 +61,13 @@ func TestNotificationsFollowSeenAndBlock(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &public); err != nil || !public.IsFollowing {
 		t.Fatalf("public profile should say bob follows alice: %d %s", rec.Code, rec.Body.String())
 	}
+	var counts struct {
+		Followers *int `json:"followersCount"`
+		Following *int `json:"followingCount"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &counts); err != nil || counts.Followers == nil || *counts.Followers != 1 || *counts.Following != 0 {
+		t.Fatalf("alice should show one follower and follow nobody: %s", rec.Body)
+	}
 
 	if _, err := f.pool.Exec(t.Context(), `INSERT INTO blocks (blocker_id, blocked_id)
 		SELECT a.id, b.id FROM users a, users b WHERE a.username = 'n_alice' AND b.username = 'n_bob'`); err != nil {

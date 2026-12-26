@@ -16,7 +16,7 @@ function shellClass(pathname: string): string {
   const root = createRoot(container);
   act(() => {
     root.render(
-      <ShellFrame nav={<nav />} sidebar={<p>Side</p>} account={<span />}>
+      <ShellFrame nav={<nav />} sidebar={<p>Side</p>}>
         <p>Main</p>
       </ShellFrame>,
     );

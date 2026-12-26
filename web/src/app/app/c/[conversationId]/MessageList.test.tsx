@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MessageDeliveryStatus, UiMessage } from "@/lib/messaging/state";
 
+import { ENVELOPE_PREFIX } from "@/lib/e2e/envelope";
+
 import { MessageList } from "./MessageList";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -46,6 +48,14 @@ describe("MessageList", () => {
 
   const render = (messages: UiMessage[]) =>
     act(() => root.render(<MessageList messages={messages} currentUserId={ME} />));
+
+  it("puts one divider after old messages and calls out plain text that appears later", async () => {
+    const encrypted = { ...msg(BOB, 2), content: `${ENVELOPE_PREFIX}x.y` };
+    await render([msg(BOB, 0), msg(BOB, 1), encrypted, msg(BOB, 3)]);
+
+    expect(container.querySelectorAll(".thread__legacy")).toHaveLength(1);
+    expect(container.querySelectorAll(".msg-note--warn")).toHaveLength(1);
+  });
 
   it("renders a day separator and groups bubbles by sender", async () => {
     await render([msg(BOB, 0), msg(BOB, 1), msg(ME, 2, "read")]);

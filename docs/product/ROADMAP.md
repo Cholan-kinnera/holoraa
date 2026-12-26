@@ -9,6 +9,7 @@
 - One-to-one chat over WebSocket: message requests, delivery and read receipts, offline catch-up.
 - End-to-end encrypted messages ([ADR 0011](../adr/0011-end-to-end-encryption.md)).
 - Delete a message for both people; delete your account.
+- Navigation, message requests screen, in-app notifications and tappable profiles.
 - Profile pictures and the navy refresh ([ADR 0012](../adr/0012-profile-pictures.md)).
 
 Not done from authentication: Google sign-in (M9 slice 3).
@@ -17,17 +18,22 @@ Not done from authentication: Google sign-in (M9 slice 3).
 
 | Milestone | What you get | Depends on / notes |
 |---|---|---|
-| M11 Navigation and profiles | Chats, Requests, Notifications, Profile bar; tap any person to see their profile; navy landing page | Reuses the existing profile popup and accept/decline actions |
-| M12 Chat feel | Typing, online and last seen, reply, reactions, unread and privacy settings | The API already tracks typing and presence; the web does not show them yet. Replies and reactions are encrypted |
+| M12a Full-screen layout | No empty space, Instagram-style header and people circles, fuller profile | Web, plus follower counts |
+| M12b Chat feel | Typing, online and last seen, reply, encrypted reactions, privacy settings | Last seen is on by default and can be hidden, both ways |
+| M12c Notes | 60-character note above your circle, gone after 24 hours, seen by accepted chats only | Not end-to-end encrypted, and the screen says so |
 | M13 Temp chat | Messages deleted for both when either person leaves, read or not | Cannot stop screenshots, and the screen says so |
 | M14 App-like and reliable | Install on phone, push notifications with no message text, instant reopen, clear offline state | `TODO(owner)`: paid always-on hosting (the free tier sleeps) |
 | M15 Photos and voice notes | Encrypted in the browser before upload | `TODO(owner)`: file storage provider |
 | M16 Voice calls | 1:1 calls: ring, accept, mute, end, missed call | Needs M14 to ring a closed app. `TODO(owner)`: TURN relay provider |
-| M17 Video calls | Camera on and off, switch camera, screen share | Builds on M16 |
+| M17 Video calls | Camera on and off, switch camera | Builds on M16 |
+| M17b Screen share | Share a screen or window inside a call, clear "you are sharing" bar, one-tap stop | Starts from desktop browsers only; phones can watch |
 | M18 Groups | Small encrypted groups with admins | Needs its own encryption design and a size cap |
 | M19 Safety and account | Report, mute, data export, age rule, history on a new device | Must land before M20 |
 | M20 People nearby | Opt-in suggestions from a rough area | Safety rules below |
-| Later | Group calls, spaces, rooms, notes, stories | Group calls need a media server (LiveKit) |
+| M21 Spaces | Servers, text and voice channels, invites, roles | Builds on groups and calls |
+| Later | Group calls and group screen share, personal rooms | Group calls need a media server (LiveKit) |
+
+No posts, photo stories, feeds or recommendations (owner decision, 2026-12-26).
 
 ## Rules for risky features
 

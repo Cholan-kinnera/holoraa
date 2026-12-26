@@ -221,6 +221,8 @@ type publicProfileBody struct {
 	Bio         *string `json:"bio"`
 	AvatarURL   *string `json:"avatarUrl"`
 	IsFollowing bool    `json:"isFollowing"`
+	Followers   int64   `json:"followersCount"`
+	Following   int64   `json:"followingCount"`
 }
 
 func (d Deps) getPublicProfile(w http.ResponseWriter, r *http.Request) {
@@ -241,6 +243,8 @@ func (d Deps) getPublicProfile(w http.ResponseWriter, r *http.Request) {
 		Bio:         p.Bio,
 		AvatarURL:   p.AvatarURL,
 		IsFollowing: p.IsFollowing,
+		Followers:   int64(p.FollowersCount),
+		Following:   int64(p.FollowingCount),
 	})
 }
 

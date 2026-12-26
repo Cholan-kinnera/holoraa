@@ -23,10 +23,9 @@ export function MessageText({ conversationId, message }: { conversationId: strin
   return <>{d.text}</>;
 }
 
-/** A small note under a bubble: sent before encryption, or from a device the chat doesn't list. */
+/** A small note under a bubble from a device the chat doesn't list. */
 export function MessageNote({ conversationId, message }: { conversationId: string; message: MessageRef }) {
   const d = useDecrypted(conversationId, message);
-  if (d?.kind === "legacy") return <span className="msg-note">Sent before encryption</span>;
   if (d?.kind === "text" && !d.verified) {
     return <span className="msg-note msg-note--warn">From a device this chat doesn&apos;t list. Check the safety number.</span>;
   }
