@@ -21,6 +21,7 @@ Not done from authentication: Google sign-in (M9 slice 3).
 | M12a Full-screen layout | No empty space, Instagram-style header and people circles, fuller profile | Web, plus follower counts |
 | M12b Chat feel | Typing, online and last seen, reply, encrypted reactions, privacy settings | Last seen is on by default and can be hidden, both ways |
 | M12c Notes | 60-character note above your circle, gone after 24 hours, seen by accepted chats only | Not end-to-end encrypted, and the screen says so |
+| M12d Chat delight | Typing character, swipe to reply, hold to react, sounds, unread count in the tab | Web only |
 | M13 Temp chat | Messages deleted for both when either person leaves, read or not | Cannot stop screenshots, and the screen says so |
 | M14 App-like and reliable | Install on phone, push notifications with no message text, instant reopen, clear offline state | `TODO(owner)`: paid always-on hosting (the free tier sleeps) |
 | M15 Photos and voice notes | Encrypted in the browser before upload | `TODO(owner)`: file storage provider |
@@ -28,6 +29,7 @@ Not done from authentication: Google sign-in (M9 slice 3).
 | M17 Video calls | Camera on and off, switch camera | Builds on M16 |
 | M17b Screen share | Share a screen or window inside a call, clear "you are sharing" bar, one-tap stop | Starts from desktop browsers only; phones can watch |
 | M18 Groups | Small encrypted groups with admins | Needs its own encryption design and a size cap |
+| Character builder | Make your own character: face, colour, hair, accessories | Used everywhere, including the typing pop-up. Position in the order: `TODO(owner)` |
 | M19 Safety and account | Report, mute, data export, age rule, history on a new device | Must land before M20 |
 | M20 People nearby | Opt-in suggestions from a rough area | Safety rules below |
 | M21 Spaces | Servers, text and voice channels, invites, roles | Builds on groups and calls |

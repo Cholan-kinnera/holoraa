@@ -36,6 +36,7 @@ import {
   useRealtimeSocket,
   type UseRealtimeSocketOptions,
 } from "./useRealtimeSocket";
+import { useMessageAlerts } from "./useMessageAlerts";
 import { useChatFeel } from "./useChatFeel";
 import { encodeReply } from "./reply";
 import {
@@ -229,6 +230,12 @@ export function MessagingProvider({
   }, [realtime.state, realtime.error]);
 
   const feel = useChatFeel(realtime.subscribe, realtime.sendAway, user.id);
+  useMessageAlerts(
+    realtime.subscribe,
+    user.id,
+    state.activeConversationId,
+    state.conversations.reduce((sum, c) => sum + c.unreadCount, 0),
+  );
 
   // Subscribe to typed realtime events. `subscribe` is stable, so this runs once
   // (depending on the whole `realtime` object re-subscribed on every render).

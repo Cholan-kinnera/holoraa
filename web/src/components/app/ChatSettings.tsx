@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { getMySettingsAction, updateMySettingsAction } from "@/app/app/messages/actions";
+import { playSound, setSoundsOn, soundsOn, unlockSounds } from "@/lib/sounds";
 
 const OPTIONS = [
   { key: "readReceiptsEnabled", label: "Read receipts", note: "Show when you’ve read a message, and see when others have." },
@@ -14,6 +15,13 @@ type Settings = Record<(typeof OPTIONS)[number]["key"], boolean>;
 export function ChatSettings() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sounds, setSounds] = useState(true);
+
+  // Stored on this device, so it is read after the page loads.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSounds(soundsOn()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     getMySettingsAction()
@@ -30,7 +38,7 @@ export function ChatSettings() {
 
   return (
     <fieldset className="chat-settings">
-      <legend>Privacy</legend>
+      <legend>Privacy and sounds</legend>
       {OPTIONS.map((o) => (
         <label key={o.key} className="chat-settings__row">
           <input type="checkbox" checked={settings?.[o.key] ?? false} disabled={!settings} onChange={(e) => void change(o.key, e.target.checked)} />
@@ -40,6 +48,22 @@ export function ChatSettings() {
           </span>
         </label>
       ))}
+      <label className="chat-settings__row">
+        <input
+          type="checkbox"
+          checked={sounds}
+          onChange={(e) => {
+            setSoundsOn(e.target.checked);
+            setSounds(e.target.checked);
+            unlockSounds();
+            playSound("received");
+          }}
+        />
+        <span>
+          <span className="person__name">Sounds</span>
+          <span className="person__note">For messages sent and received, on this device.</span>
+        </span>
+      </label>
       {error && (
         <p className="alert" role="alert">
           {error}

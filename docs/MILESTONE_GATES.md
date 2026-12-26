@@ -223,6 +223,13 @@ Approved by the owner in chat on 2026-12-26.
 - **Scope:** one 60-character note per person for 24 hours, seen only by accepted, unblocked chats; tapping it starts a reply in chat. Notes are not end-to-end encrypted and the editor says so.
 - **Gates:** `make check-all` and the two-browser tests pass; database tests cover audience, block and expiry; desktop and phone screenshots.
 
+## M12d: Chat delight
+
+Approved by the owner in chat on 2026-12-26.
+
+- **Scope:** typing character, swipe to reply, hold and double-tap to react, message sounds with a per-device switch, unread count in the tab, security code behind a button. Web only.
+- **Gates:** `make check-all` and the two-browser tests pass, with touch gestures covered on a phone-sized browser.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

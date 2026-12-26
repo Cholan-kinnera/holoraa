@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { MessageText } from "@/components/app/MessageText";
 import { useNotes } from "@/components/app/Notes";
+import { playSound } from "@/lib/sounds";
 import { useOpenProfile } from "@/components/app/OpenProfile";
 import { presenceLabel } from "@/lib/messaging/presence";
 import { targetKey } from "@/lib/messaging/reply";
@@ -162,6 +163,7 @@ export function ConversationView({
       setReplyTo(null);
       answer(null);
       const full = note ? `↪ “${note}”\n${content}` : content;
+      playSound("sent");
       void sendMessage(conversationId, full, replying ? targetKey(replying) : null);
     },
     [sendMessage, conversationId, replying, answer, note],
@@ -314,6 +316,16 @@ export function ConversationView({
           )}
         </div>
       </div>
+      {typing[conversationId] && (
+        <div className="typing-peek" aria-hidden="true">
+          <Avatar src={peer.avatarUrl} alt={peerName} size="lg" />
+          <span className="typing-peek__dots">
+            <i />
+            <i />
+            <i />
+          </span>
+        </div>
+      )}
       {reactError?.chat === conversationId && (
         <p className="composer__note composer__note--error" role="alert">
           {reactError.text}

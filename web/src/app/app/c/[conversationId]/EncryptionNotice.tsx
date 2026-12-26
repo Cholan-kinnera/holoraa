@@ -1,4 +1,4 @@
-/** The note at the start of a chat. Opens the safety number. */
+/** The note at the start of a chat. Opens the encryption details. */
 export function EncryptionNotice({ peerName, onOpen }: { peerName: string; onOpen: () => void }) {
   return (
     <button type="button" className="e2e-notice" onClick={onOpen}>

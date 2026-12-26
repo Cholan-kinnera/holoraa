@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from "react";
 import { acceptPeerKeys, onKeyChange, peerKeys, type PeerKeys } from "@/lib/e2e/client";
 
 /**
- * The lock in the chat header. Opens the safety number for this chat, and
+ * The lock in the chat header. Opens the encryption details for this chat, and
  * opens by itself when the other person's devices changed since last time.
  */
 export function Encryption({
@@ -23,6 +23,8 @@ export function Encryption({
 }) {
   const [keys, setKeys] = useState<PeerKeys | null>(null);
   const [failed, setFailed] = useState(false);
+  // The digits are only needed when checking, or when something changed.
+  const [verifying, setVerifying] = useState(false);
   const panelId = useId();
   const [recheck, setRecheck] = useState(0);
 
@@ -73,7 +75,7 @@ export function Encryption({
           {keys?.changed && (
             <p className="e2e__changed" role="alert">
               {peerName}&apos;s devices changed since you last checked. If you didn&apos;t expect a new device,
-              compare the number below with them before sending anything sensitive.
+              compare the code below with them before sending anything sensitive.
             </p>
           )}
           <p>
@@ -81,21 +83,23 @@ export function Encryption({
             Holoraa.
           </p>
           {failed ? (
-            <p className="muted">The safety number couldn&apos;t be loaded. Try again in a moment.</p>
-          ) : keys === null ? (
-            <p className="muted">Loading the safety number…</p>
-          ) : keys.peerDeviceCount === 0 ? (
+            <p className="muted">The security code couldn&apos;t be loaded. Try again in a moment.</p>
+          ) : keys === null ? null : keys.peerDeviceCount === 0 ? (
             <p className="muted">{peerName} hasn&apos;t set up encryption yet. They will when they next open Holoraa.</p>
-          ) : (
+          ) : keys.changed || verifying ? (
             <>
-              <p className="e2e__number" aria-label="Safety number">
+              <p className="e2e__number" aria-label="Security code">
                 {keys.safetyNumber}
               </p>
               <p className="muted">
-                Compare this number with {peerName} in person or on a call. If both match, nobody is reading
+                Compare this code with {peerName} in person or on a call. If both match, nobody is reading
                 along. It changes when either of you adds a device.
               </p>
             </>
+          ) : (
+            <button type="button" className="link-button" onClick={() => setVerifying(true)}>
+              Verify security code
+            </button>
           )}
           <div className="e2e__actions">
             {keys?.changed ? (
@@ -103,7 +107,10 @@ export function Encryption({
                 I&apos;ve checked
               </button>
             ) : (
-              <button type="button" className="btn btn--ghost" onClick={() => setOpen(false)}>
+              <button type="button" className="btn btn--ghost" onClick={() => {
+                setVerifying(false);
+                setOpen(false);
+              }}>
                 Close
               </button>
             )}
