@@ -237,6 +237,13 @@ Approved by the owner in chat on 2026-12-26.
 - **Scope:** either person switches temp chat on in an accepted chat; messages sent while it is on are deleted for both when either leaves, at once on leaving the screen, after 1 minute when the app is hidden or the connection drops. Messages are not marked read while the tab is hidden.
 - **Gates:** `make check-all` and the two-browser tests pass; database tests cover leave, return within the minute, strangers and restart.
 
+## M14: Installable and notifications
+
+Approved by the owner in chat on 2026-12-26 ("complete all phases step by step").
+
+- **Scope:** web app manifest and icons, service worker with an offline screen (no caching of pages or messages), Web Push notifications with no content, sent only to people not in front of Holoraa, ending with the session. Free hosting tier: the API can be slow to wake.
+- **Gates:** `make check-all` and the two-browser tests pass; database tests cover ownership, the host allowlist and sign-out; review before commit.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

@@ -61,6 +61,11 @@ describe("buildContentSecurityPolicy", () => {
     expect(directive(policy, "default-src")).toEqual(["'self'"]);
   });
 
+  it("allows the service worker from this site only", () => {
+    const policy = buildContentSecurityPolicy(nonce, { isDev: false });
+    expect(directive(policy, "worker-src")).toEqual(["'self'"]);
+  });
+
   it("does not include upgrade-insecure-requests, which breaks plain-HTTP loopback", () => {
     const policy = buildContentSecurityPolicy(nonce, { isDev: false });
     expect(policy).not.toContain("upgrade-insecure-requests");

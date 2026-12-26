@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"github.com/Cholan-kinnera/holoraa/backend/internal/health"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/messaging"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/profile"
+	"github.com/Cholan-kinnera/holoraa/backend/internal/push"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/realtime"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/testdb"
 )
@@ -49,6 +51,34 @@ type realtimeFixture struct {
 	tickets  *realtime.TicketService
 	relay    *realtime.OutboxRelay
 	safeLogs *syncBuffer
+	push     *push.Service
+	pushed   *fakePush
+}
+
+// fakePush stands in for the push services, so tests never use the network.
+type fakePush struct {
+	mu     sync.Mutex
+	status int
+	got    []*http.Request
+}
+
+func (p *fakePush) RoundTrip(r *http.Request) (*http.Response, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.got = append(p.got, r)
+	return &http.Response{StatusCode: p.status, Body: http.NoBody, Request: r}, nil
+}
+
+func (p *fakePush) requests() []*http.Request {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.got)
+}
+
+func (p *fakePush) setStatus(status int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.status = status
 }
 
 func newRealtimeFixture(t *testing.T) realtimeFixture {
@@ -68,6 +98,13 @@ func newRealtimeFixtureWithHubConfig(t *testing.T, hubCfg realtime.HubConfig) re
 	relay := realtime.NewOutboxRelay(pool, hub, tickets, log, realtime.RelayConfig{PollInterval: 25 * time.Millisecond})
 	hub.SetRelayNotifier(relay)
 	msgSvc.SetRealtimeHooks(relay, hub)
+	pushed := &fakePush{status: http.StatusCreated}
+	pushSvc, err := push.New(pool, []byte(testSecret), testOrigin, log, pushed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub.SetOnAway(pushSvc.Notify)
+	t.Cleanup(pushSvc.Close)
 
 	relayCtx, relayCancel := context.WithCancel(context.Background())
 	relayDone := make(chan struct{})
@@ -84,6 +121,7 @@ func newRealtimeFixtureWithHubConfig(t *testing.T, hubCfg realtime.HubConfig) re
 		Messaging: msgSvc,
 		Tickets:   tickets,
 		Hub:       hub,
+		Push:      pushSvc,
 		Security:  Security{CookieName: testCookieName, CookieSecure: true, AllowedOrigins: []string{testOrigin}},
 	})
 	srv := httptest.NewServer(router)
@@ -101,6 +139,8 @@ func newRealtimeFixtureWithHubConfig(t *testing.T, hubCfg realtime.HubConfig) re
 		tickets:     tickets,
 		relay:       relay,
 		safeLogs:    safeLogs,
+		push:        pushSvc,
+		pushed:      pushed,
 	}
 }
 

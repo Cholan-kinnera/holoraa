@@ -45,6 +45,8 @@ export function buildContentSecurityPolicy(nonce: string, { isDev }: PolicyOptio
     ["font-src", ["'self'"]],
 
     ["connect-src", ["'self'"]],
+    // Without this, workers fall back to script-src, where 'strict-dynamic' ignores 'self'.
+    ["worker-src", ["'self'"]],
     ["object-src", ["'none'"]],
     ["base-uri", ["'self'"]],
     ["form-action", ["'self'"]],

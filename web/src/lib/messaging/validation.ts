@@ -66,3 +66,11 @@ export function validateEnvelope(raw: string): string | null {
   }
   return null;
 }
+
+/** A push service URL issued by the browser (contract: PushSubscriptionRequest). */
+export function validatePushEndpoint(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 1024 || !value.startsWith("https://") || !URL.canParse(value)) {
+    return "Invalid push subscription.";
+  }
+  return null;
+}

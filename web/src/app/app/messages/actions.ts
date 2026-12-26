@@ -19,6 +19,8 @@ import {
   getConversationDevices,
   getMessages,
   getMySettings,
+  getPushKey,
+  setPushSubscription,
   getOrCreateDirectConversation,
   issueRealtimeTicket,
   listConversations,
@@ -38,6 +40,7 @@ import {
 import {
   validateEnvelope,
   validatePaginationLimit,
+  validatePushEndpoint,
   validateSequenceNum,
   validateUuid,
 } from "@/lib/messaging/validation";
@@ -663,4 +666,46 @@ export async function setTempChatAction(conversationId: string, enabled: boolean
     conversationId,
     enabled,
   });
+}
+
+/** The server's public key for Web Push subscriptions. */
+export async function getPushKeyAction(): Promise<FlowResult<{ publicKey: string }>> {
+  const context = await readOnlyContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  return getPushKey(context.client, { cookieHeader: await currentCookieHeader() });
+}
+
+async function changePush(endpoint: string, enabled: boolean): Promise<FlowResult> {
+  const endpointError = validatePushEndpoint(endpoint);
+  if (endpointError) {
+    return { ok: false, message: endpointError };
+  }
+
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+
+  const session = await getSession();
+  if (session.state !== "signed-in") {
+    return { ok: false, message: "Your session has ended. Sign in again to continue.", expired: true };
+  }
+
+  return setPushSubscription(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    csrfToken: session.csrfToken,
+    endpoint,
+    enabled,
+  });
+}
+
+export async function putPushAction(endpoint: string): Promise<FlowResult> {
+  return changePush(endpoint, true);
+}
+
+export async function deletePushAction(endpoint: string): Promise<FlowResult> {
+  return changePush(endpoint, false);
 }

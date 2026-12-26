@@ -138,6 +138,13 @@ type OutboxEvent struct {
 	PublishedAt    pgtype.Timestamptz `json:"published_at"`
 }
 
+type PushSubscription struct {
+	Endpoint  string             `json:"endpoint"`
+	UserID    string             `json:"user_id"`
+	SessionID string             `json:"session_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type Session struct {
 	ID                string             `json:"id"`
 	UserID            string             `json:"user_id"`

@@ -755,6 +755,7 @@ func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessa
 		return Message{}, fmt.Errorf("commit: %w", err)
 	}
 	s.wakeRelay()
+	s.notifyMessage(peerID, convID)
 	if created.Temporary {
 		s.notifyTemporary(callerID, convID)
 	}

@@ -35,6 +35,19 @@ func (h *Hub) statusLocked(userID string) string {
 	return status
 }
 
+// SetOnAway sets what to call for a message whose recipient has no tab in front.
+// It must be called before the hub serves anything, and must not block.
+func (h *Hub) SetOnAway(notify func(recipientID, conversationID string)) {
+	h.onAway = notify
+}
+
+// OnMessage is called after a new message commits.
+func (h *Hub) OnMessage(recipientID, conversationID string) {
+	if h.onAway != nil && h.statusOf(recipientID) != "online" {
+		h.onAway(recipientID, conversationID)
+	}
+}
+
 // setAway records whether a connection is in the background.
 func (h *Hub) setAway(c *Client, away bool) {
 	h.mu.Lock()

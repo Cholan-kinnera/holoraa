@@ -52,6 +52,11 @@ export default function PrivacyPage() {
             Your note, if you write one, for 24 hours. The people you chat with can see it; it is not end-to-end
             encrypted.
           </li>
+          <li>
+            If you turn on notifications, the address your browser gives us for this device, until you turn them off or
+            sign out. Notifications go through the browser maker&apos;s push service (such as Google, Mozilla or Apple)
+            and carry no content: no message text and no names.
+          </li>
           <li>One session cookie that keeps you signed in. It cannot be read by scripts on the page.</li>
         </ul>
 
