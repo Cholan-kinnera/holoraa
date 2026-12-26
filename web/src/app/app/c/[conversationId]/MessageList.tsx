@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 
 import { MessageNote, MessageText, ReplyQuote } from "@/components/app/MessageText";
 import { isEnvelope } from "@/lib/e2e/envelope";
@@ -11,6 +11,7 @@ import { formatClockTime, formatFullTimestamp } from "@/lib/time";
 import { REACTIONS, type ReactionsByMessage } from "@/lib/messaging/useChatFeel";
 
 import { Reactions } from "./Reactions";
+import { useMessageGestures } from "./useMessageGestures";
 
 const STATUS_LABEL: Record<MessageDeliveryStatus, string> = {
   sending: "Sending",
@@ -96,6 +97,23 @@ export function MessageList({
   // The message whose reaction choices are open.
   const [picking, setPicking] = useState<string | null>(null);
 
+  // A tap or click anywhere else closes the reaction choices.
+  useEffect(() => {
+    if (!picking) return;
+    const close = (e: Event) => {
+      if (!(e.target as Element).closest?.(".msg-picker, .msg-actions")) setPicking(null);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [picking]);
+
+  const usable = (m: UiMessage) => !m.isOptimistic && m.sequenceNum > 0;
+  const gestures = useMessageGestures({
+    onReply,
+    onHold: onReact && ((m) => setPicking(m.id)),
+    onDoubleTap: onReact && ((m) => onReact(m, "❤️")),
+  });
+
   const confirmDelete = async (messageId: string) => {
     if (!onDelete) return;
     setDeleting(true);
@@ -135,11 +153,24 @@ export function MessageList({
           <li key={item.key} className={item.mine ? "msg-group msg-group--mine" : "msg-group"}>
             {item.messages.map((m) => (
               <Fragment key={m.clientMessageId}>
-                <div className="msg-row">
-                  <p className={`msg msg--${m.deliveryStatus}`} title={formatFullTimestamp(m.createdAt)} tabIndex={plain ? undefined : 0}>
+                <div className="msg-row" data-message={m.id}>
+                  <p
+                    className={`msg msg--${m.deliveryStatus}`}
+                    title={formatFullTimestamp(m.createdAt)}
+                    tabIndex={plain ? undefined : 0}
+                    {...(!plain && usable(m) && (onReply || onReact) ? gestures(m) : {})}
+                    // Holding is for reactions here, not the browser's menu.
+                    onContextMenu={(e) => {
+                      if (onReact && window.matchMedia?.("(hover: none)").matches) e.preventDefault();
+                    }}
+                  >
                     <span className="sr-only">{item.mine ? "You: " : ""}</span>
                     {!plain && <ReplyQuote conversationId={m.conversationId} message={m} messages={messages} />}
-                    {plain ? m.content : <MessageText conversationId={m.conversationId} message={m} />}
+                    {plain ? m.content : (
+                      <span data-body>
+                        <MessageText conversationId={m.conversationId} message={m} />
+                      </span>
+                    )}
                     {m.deliveryStatus === "failed" && <span className="sr-only"> (not sent)</span>}
                   </p>
                   {!m.isOptimistic && m.sequenceNum > 0 && (onReply || onReact) && (
@@ -201,6 +232,18 @@ export function MessageList({
                         {emoji}
                       </button>
                     ))}
+                    {/* Holding replaces the browser's own copy menu on touch. */}
+                    <button
+                      type="button"
+                      className="msg-picker__copy"
+                      onClick={(e) => {
+                        const body = e.currentTarget.closest(".msg-group")?.querySelector(`[data-message="${m.id}"] [data-body]`);
+                        void navigator.clipboard?.writeText(body?.textContent ?? "");
+                        setPicking(null);
+                      }}
+                    >
+                      Copy
+                    </button>
                   </div>
                 )}
                 {!plain && reactions?.[m.id] && (

@@ -28,7 +28,7 @@ export function MessageText({ conversationId, message }: { conversationId: strin
 export function MessageNote({ conversationId, message }: { conversationId: string; message: MessageRef }) {
   const d = useDecrypted(conversationId, message);
   if (d?.kind === "text" && !d.verified) {
-    return <span className="msg-note msg-note--warn">From a device this chat doesn&apos;t list. Check the safety number.</span>;
+    return <span className="msg-note msg-note--warn">From a device this chat doesn&apos;t list. Check the security code.</span>;
   }
   return null;
 }

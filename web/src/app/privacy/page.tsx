@@ -65,7 +65,7 @@ export default function PrivacyPage() {
             starts empty: it can&apos;t read messages sent before it was set up.
           </li>
           <li>
-            Each chat has a safety number. Compare it with the other person to make sure nobody is in the middle.
+            Each chat has a security code. Compare it with the other person to make sure nobody is in the middle.
           </li>
           <li>Messages sent before encryption arrived stay readable to us until their sender deletes them.</li>
         </ul>

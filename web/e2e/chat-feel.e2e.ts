@@ -51,6 +51,8 @@ test.describe("M12b: chat feel", () => {
 
     await threadA.getByRole("textbox").pressSequentially("lunch tomorrow?");
     await expect(threadB.locator(".thread__handle")).toHaveText("typing…");
+    await expect(threadB.locator(".typing-peek")).toBeVisible();
+    if (shots) await b.screenshot({ path: `${shots}/m12d-typing.png` });
     await a.keyboard.press("Enter");
     await expect(threadB.getByText("lunch tomorrow?")).toBeVisible();
     await expect(threadB.locator(".thread__handle")).toHaveText("online");
@@ -89,6 +91,33 @@ test.describe("M12b: chat feel", () => {
 
     await threadA.getByRole("button", { name: "Remove your 👍 reaction" }).click();
     await expect(b.locator("section.thread:visible .msg-reaction")).toHaveCount(0);
+
+    // Phone gestures: swipe to reply, hold for reactions, tap twice for a heart.
+    const bubble = threadB.locator(".msg", { hasText: "lunch tomorrow?" }).first();
+    const touch = (type: string, x = 100) => bubble.dispatchEvent(type, { pointerType: "touch", clientX: x, clientY: 100 });
+    await touch("pointerdown");
+    await touch("pointermove", 180);
+    await touch("pointerup", 180);
+    await expect(threadB.locator(".composer__reply")).toContainText("lunch tomorrow?");
+    await threadB.getByRole("button", { name: "Cancel" }).click();
+    await touch("pointerdown");
+    await expect(threadB.getByRole("group", { name: "Choose a reaction" })).toBeVisible();
+    await touch("pointerup");
+    if (shots) await b.screenshot({ path: `${shots}/m12d-hold.png` });
+    await threadB.locator(".thread__content").dispatchEvent("pointerdown");
+    await expect(threadB.getByRole("group", { name: "Choose a reaction" })).toHaveCount(0);
+    for (let i = 0; i < 2; i++) {
+      await touch("pointerdown");
+      await touch("pointerup");
+    }
+    await expect(threadB.getByRole("button", { name: "Remove your ❤️ reaction" })).toBeVisible();
+
+    // The security code stays out of sight until asked for.
+    await threadA.getByRole("button", { name: "Encrypted", exact: true }).click();
+    await expect(threadA.getByLabel("Security code")).toHaveCount(0);
+    await threadA.getByRole("button", { name: "Verify security code" }).click();
+    await expect(threadA.getByLabel("Security code")).toBeVisible();
+    await threadA.getByRole("button", { name: "Close" }).click();
 
     // Alice shares a note; Bob sees it on his chat list and answers it.
     await a.getByRole("button", { name: /Your note/ }).click();
