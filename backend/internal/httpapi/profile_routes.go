@@ -3,8 +3,11 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
+	"mime"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -20,6 +23,8 @@ func (d Deps) registerProfileRoutes(v1 chi.Router) {
 	v1.With(d.requireSession).Get("/me", d.getMe)
 	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Patch("/me", d.patchMe)
 	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Delete("/me", d.deleteMe)
+	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Put("/me/avatar", d.putAvatar)
+	v1.With(d.requireSession).Get("/avatars/{id}", d.getAvatar)
 	v1.With(d.requireSession).Get("/users", d.searchUsers)
 	v1.With(d.requireSession).Get("/users/{username}", d.getPublicProfile)
 	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Post("/users/{username}/follow", d.followUser)
@@ -108,6 +113,60 @@ func (d Deps) patchMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, http.StatusOK, meResponse{User: toUserBody(me)})
+}
+
+func (d Deps) putAvatar(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	if allowed, retryAfter := d.AvatarLimiter.Allow(sess.UserID); !allowed {
+		setRetryAfter(w, int64(math.Ceil(retryAfter.Seconds())))
+		d.writeProblem(w, r, http.StatusTooManyRequests, "Too many uploads. Try again later.")
+		return
+	}
+	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != "image/jpeg" {
+		d.writeProblem(w, r, http.StatusUnsupportedMediaType, "Content type must be image/jpeg.")
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, profile.MaxAvatarUpload))
+	if err != nil {
+		d.writeProblem(w, r, http.StatusRequestEntityTooLarge, "The image is too large.")
+		return
+	}
+	me, err := d.Profiles.SetAvatar(r.Context(), sess.UserID, raw)
+	if err != nil {
+		d.profileProblem(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, meResponse{User: toUserBody(me)})
+}
+
+var avatarID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// getAvatar serves an uploaded picture to signed-in users only.
+func (d Deps) getAvatar(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var img []byte
+	err := profile.ErrNotFound
+	if avatarID.MatchString(id) {
+		img, err = d.Profiles.Avatar(r.Context(), id)
+	}
+	if errors.Is(err, profile.ErrNotFound) {
+		d.writeProblem(w, r, http.StatusNotFound, "No picture has this id.")
+		return
+	}
+	if err != nil {
+		d.profileProblem(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	// A new upload gets a new id, so this one never changes.
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	if _, err := w.Write(img); err != nil {
+		d.Log.DebugContext(r.Context(), "write avatar", "error", err.Error())
+	}
 }
 
 type publicProfileBody struct {

@@ -16,6 +16,13 @@ type AuthEvent struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type Avatar struct {
+	UserID    string             `json:"user_id"`
+	ID        string             `json:"id"`
+	Image     []byte             `json:"image"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Block struct {
 	BlockerID string             `json:"blocker_id"`
 	BlockedID string             `json:"blocked_id"`
