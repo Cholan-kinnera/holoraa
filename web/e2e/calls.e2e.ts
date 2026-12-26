@@ -20,16 +20,16 @@ const trackPeers = () => {
   };
 };
 
-const audioBytes = (page: Page) =>
-  page.evaluate(async () => {
+const inboundBytes = (page: Page, kind: "audio" | "video") =>
+  page.evaluate(async (kind) => {
     let bytes = 0;
     for (const pc of (window as unknown as { __peers: RTCPeerConnection[] }).__peers) {
       (await pc.getStats()).forEach((s) => {
-        if (s.type === "inbound-rtp" && s.kind === "audio") bytes += s.bytesReceived;
+        if (s.type === "inbound-rtp" && s.kind === kind) bytes += s.bytesReceived;
       });
     }
     return bytes;
-  });
+  }, kind);
 
 test.describe("M17a: voice calls", () => {
   let stack: LocalTestStack;
@@ -46,10 +46,10 @@ test.describe("M17a: voice calls", () => {
     await stack.stopAll();
   });
 
-  test("call, accept, talk, mute, hang up; decline; missed call", async ({ browser }) => {
+  test("call, accept, talk, video, screen share, mute, hang up; decline; missed call", async ({ browser }) => {
     test.setTimeout(150_000);
     const shots = process.env.E2E_SHOTS_DIR;
-    const options = { baseURL: stack.webUrl, permissions: ["microphone"] };
+    const options = { baseURL: stack.webUrl, permissions: ["microphone", "camera"] };
     const ctxA = await browser.newContext({ ...options, viewport: { width: 1280, height: 800 } });
     const ctxB = await browser.newContext({ ...devices["Pixel 7"], ...options, viewport: { width: 360, height: 740 } });
     await ctxA.addInitScript(trackPeers);
@@ -69,8 +69,8 @@ test.describe("M17a: voice calls", () => {
     }
 
     const call = a.getByRole("button", { name: `Call ${B.displayName}` });
-    const barA = a.getByRole("region", { name: "Voice call" });
-    const barB = b.getByRole("region", { name: "Voice call" });
+    const barA = a.getByRole("region", { name: "Call", exact: true });
+    const barB = b.getByRole("region", { name: "Call", exact: true });
     const incoming = b.getByRole("dialog", { name: A.displayName });
 
     await call.click();
@@ -83,7 +83,34 @@ test.describe("M17a: voice calls", () => {
     }
     await incoming.getByRole("button", { name: "Accept" }).click();
     for (const bar of [barA, barB]) await expect(bar.locator(".call__timer")).toHaveText(/0:0[1-9]/);
-    for (const page of [a, b]) await expect.poll(() => audioBytes(page)).toBeGreaterThan(0);
+    for (const page of [a, b]) await expect.poll(() => inboundBytes(page, "audio")).toBeGreaterThan(0);
+
+    // Camera: each side sees the other; then a shared screen in its place.
+    const picture = (bar: typeof barA, from: string) => bar.getByLabel(`Video from ${from}`);
+    const playing = (bar: typeof barA, from: string) =>
+      expect.poll(() => picture(bar, from).evaluate((v: HTMLVideoElement) => v.videoWidth)).toBeGreaterThan(0);
+    await barA.getByRole("button", { name: "Camera", exact: true }).click();
+    await playing(barB, A.displayName);
+    await barB.getByRole("button", { name: "Camera", exact: true }).click();
+    await playing(barA, B.displayName);
+    for (const page of [a, b]) await expect.poll(() => inboundBytes(page, "video")).toBeGreaterThan(0);
+    await expect(barB.getByRole("button", { name: "Flip" })).toBeVisible();
+    await expect(barB.getByRole("button", { name: "Share screen" })).toBeHidden(); // phones only watch
+    if (shots) {
+      await a.screenshot({ path: `${shots}/m17b-video-desktop.png` });
+      await b.screenshot({ path: `${shots}/m17b-video-phone.png` });
+    }
+    await barA.getByRole("button", { name: "Share screen" }).click();
+    await expect(barA).toContainText("You are sharing your screen");
+    await playing(barB, A.displayName);
+    if (shots) {
+      await a.screenshot({ path: `${shots}/m17b-sharing-desktop.png` });
+      await b.screenshot({ path: `${shots}/m17b-sharing-phone.png` });
+    }
+    await barA.getByRole("button", { name: "Stop sharing" }).click();
+    await expect(picture(barB, A.displayName)).toBeHidden();
+    await barB.getByRole("button", { name: "Camera off" }).click();
+    await expect(picture(barA, B.displayName)).toBeHidden();
 
     await barA.getByRole("button", { name: "Mute" }).click();
     await expect(barA.getByRole("button", { name: "Unmute" })).toHaveAttribute("aria-pressed", "true");

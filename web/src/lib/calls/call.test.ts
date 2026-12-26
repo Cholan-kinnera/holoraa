@@ -7,12 +7,27 @@ import { CallController, DISCONNECT_GRACE_MS, GATHER_TIMEOUT_MS, type CallDeps, 
 function fakes() {
   const track = { enabled: true, stop: vi.fn() };
   const stream = { getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream;
+  const sender = {
+    replaceTrack: vi.fn(async () => {}),
+    getParameters: () => ({ encodings: [{} as { maxBitrate?: number }] }),
+    setParameters: vi.fn(async (p: { encodings: { maxBitrate?: number }[] }) => void p),
+  };
+  const channel = {
+    readyState: "open",
+    send: vi.fn(),
+    onopen: null as (() => void) | null,
+    onmessage: null as ((e: { data: unknown }) => void) | null,
+  };
+  const videoTrack = { stop: vi.fn(), onended: null as (() => void) | null };
   const pc = {
     connectionState: "new",
     iceGatheringState: "complete",
     localDescription: null as { sdp: string } | null,
     onconnectionstatechange: null as (() => void) | null,
     addTrack: vi.fn(),
+    addTransceiver: vi.fn(() => ({ sender })),
+    getTransceivers: () => [{ sender, receiver: { track: { kind: "video" } }, direction: "recvonly" }],
+    createDataChannel: vi.fn(() => channel),
     createOffer: async () => ({ type: "offer", sdp: "o" }),
     createAnswer: async () => ({ type: "answer", sdp: "a" }),
     setLocalDescription: async (d: { sdp: string }) => void (pc.localDescription = d),
@@ -27,6 +42,10 @@ function fakes() {
     me: "me",
     send: vi.fn((s: CallSignal) => sent.push(s) > 0),
     media: vi.fn(async () => stream),
+    camera: vi.fn(async () => videoTrack as unknown as MediaStreamTrack),
+    screen: vi.fn(async () => videoTrack as unknown as MediaStreamTrack),
+    onRemoteVideo: vi.fn(),
+    onLocalVideo: vi.fn(),
     peer: vi.fn((config: RTCConfiguration) => (void config, pc as unknown as RTCPeerConnection)),
     ice: vi.fn(async () => ({ iceServers: [], relayOnly: true })),
     seal: vi.fn(async (_context: unknown, role: string, sdp: string) => `${role}:${sdp}`),
@@ -42,7 +61,7 @@ function fakes() {
     pc.connectionState = s;
     pc.onconnectionstatechange?.();
   };
-  return { calls, deps, pc, track, sent, from, state, view: () => view };
+  return { calls, deps, pc, track, sender, channel, videoTrack, sent, from, state, view: () => view };
 }
 
 const tick = () => vi.advanceTimersByTimeAsync(0);
@@ -59,7 +78,7 @@ describe("CallController", () => {
     f.from("peer", "accept");
     await tick();
     expect(f.sent[1]).toMatchObject({ kind: "offer", data: "offer:o" });
-    expect(f.deps.peer).toHaveBeenCalledWith({ iceServers: [], iceTransportPolicy: "relay" });
+    expect(f.deps.peer).toHaveBeenCalledWith({ iceServers: [], iceTransportPolicy: "relay", bundlePolicy: "max-bundle" });
     f.from("peer", "answer", { data: "x" });
     await tick();
     expect(f.pc.setRemoteDescription).toHaveBeenCalledWith({ type: "answer", sdp: "sdp" });
@@ -126,6 +145,74 @@ describe("CallController", () => {
     g.calls.offline();
     expect(g.view()).toMatchObject({ phase: "ended", message: "You’re offline" });
     expect(g.track.stop).toHaveBeenCalled();
+  });
+
+  it("turns the camera and screen share on only when connected, capped, and off again", async () => {
+    const f = fakes();
+    f.from("peer", "invite");
+    await f.calls.accept();
+    await f.calls.show("camera");
+    expect(f.deps.camera).not.toHaveBeenCalled();
+    f.from("peer", "offer", { data: "x" });
+    await tick();
+    f.state("connected");
+
+    await f.calls.show("camera");
+    expect(f.sender.replaceTrack).toHaveBeenLastCalledWith(f.videoTrack);
+    expect(f.sender.setParameters).toHaveBeenLastCalledWith({ encodings: [{ maxBitrate: 800_000 }] });
+    expect(f.channel.send).toHaveBeenLastCalledWith("camera");
+
+    await f.calls.show("screen");
+    expect(f.view()?.sending).toBe("screen");
+    f.videoTrack.onended?.(); // the browser's "Stop sharing"
+    await tick();
+    expect(f.view()?.sending).toBe("off");
+    expect(f.sender.replaceTrack).toHaveBeenLastCalledWith(null);
+
+    f.channel.onmessage?.({ data: "screen" });
+    f.channel.onmessage?.({ data: "nonsense" });
+    expect(f.view()?.receiving).toBe("screen");
+
+    f.deps.camera.mockRejectedValueOnce(new Error("denied"));
+    await f.calls.show("camera");
+    expect(f.view()).toMatchObject({ phase: "active", sending: "off", notice: "Camera unavailable" });
+
+    // No way to cap it: nothing is sent.
+    f.sender.setParameters.mockRejectedValueOnce(new Error("no"));
+    await f.calls.show("camera");
+    expect(f.view()).toMatchObject({ sending: "off", notice: "Video isn’t available in this browser" });
+    expect(f.sender.replaceTrack).toHaveBeenLastCalledWith(null);
+
+    await f.calls.show("camera");
+    f.videoTrack.stop.mockClear();
+    f.calls.hangUp();
+    expect(f.videoTrack.stop).toHaveBeenCalled();
+  });
+
+  it("lets the latest tap win over a slow camera, and stops the track on hang up", async () => {
+    const f = fakes();
+    f.from("peer", "invite");
+    await f.calls.accept();
+    f.from("peer", "offer", { data: "x" });
+    await tick();
+    f.state("connected");
+
+    let allow: (t: MediaStreamTrack) => void = () => {};
+    f.deps.camera.mockImplementationOnce(() => new Promise((resolve) => (allow = resolve)));
+    const slow = f.calls.show("camera");
+    await f.calls.show("off");
+    allow(f.videoTrack as unknown as MediaStreamTrack);
+    await slow;
+    expect(f.view()?.sending).toBe("off");
+    expect(f.sender.replaceTrack).not.toHaveBeenCalledWith(f.videoTrack);
+    expect(f.videoTrack.stop).toHaveBeenCalled();
+
+    f.videoTrack.stop.mockClear();
+    f.sender.replaceTrack.mockImplementationOnce(() => new Promise(() => {})); // never settles
+    void f.calls.show("camera");
+    await tick();
+    f.calls.hangUp();
+    expect(f.videoTrack.stop).toHaveBeenCalled();
   });
 
   it("ends with a plain message when the call can't be verified", async () => {
