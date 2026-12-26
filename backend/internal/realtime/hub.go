@@ -52,6 +52,10 @@ var (
 
 // HubConfig configures WebSocket connection management, timeouts, and backpressure limits.
 type HubConfig struct {
+	// ChatGrace is how long a hidden or disconnected person may take to return
+	// before temporary messages are deleted.
+	ChatGrace time.Duration
+
 	QueueSize               int
 	SendBufferSize          int
 	WriteTimeout            time.Duration
@@ -293,9 +297,18 @@ type Hub struct {
 	pairLocks          map[pairKey]*pairLockEntry
 	sendLimiter        *userLimiter
 	awayLimiter        *userLimiter
+	chatLimiter        *userLimiter
+	chatTimers         map[chatKey]*time.Timer // pending "left the chat"; protected by mu
 }
 
 // NewHub initializes a realtime WebSocket Hub and starts its bounded dispatch worker.
+func (h *Hub) chatGrace() time.Duration {
+	if h.cfg.ChatGrace > 0 {
+		return h.cfg.ChatGrace
+	}
+	return time.Minute
+}
+
 func NewHub(pool *pgxpool.Pool, msgSvc *messaging.Service, log *slog.Logger, cfg HubConfig) *Hub {
 	if log == nil {
 		log = slog.Default()
@@ -322,6 +335,8 @@ func NewHub(pool *pgxpool.Pool, msgSvc *messaging.Service, log *slog.Logger, cfg
 		pairLocks:          make(map[pairKey]*pairLockEntry),
 		sendLimiter:        newUserLimiter(defaultWSSendLimit, defaultWSSendWindow),
 		awayLimiter:        newUserLimiter(60, time.Minute),
+		chatLimiter:        newUserLimiter(240, time.Minute),
+		chatTimers:         make(map[chatKey]*time.Timer),
 	}
 	h.wg.Add(2)
 	go func() {
@@ -728,6 +743,10 @@ func (h *Hub) Close() {
 			clients = append(clients, c)
 		}
 	}
+	for k, t := range h.chatTimers {
+		t.Stop()
+		delete(h.chatTimers, k)
+	}
 	for k, ent := range h.typing {
 		ent.timer.Stop()
 		delete(h.typing, k)
@@ -1046,6 +1065,19 @@ func (h *Hub) unregister(c *Client) {
 		h.emitTyping(stoppedConvs[i], c.userID, ent.peerID, "typing.stopped")
 	}
 
+	// Browsers close with "going away" when a tab is closed or reloaded, which is
+	// leaving. Any other drop gives the person a moment to come back.
+	h.mu.RLock()
+	chat := c.chat
+	h.mu.RUnlock()
+	if chat != "" {
+		if websocket.StatusCode(c.readCloseCode.Load()) == websocket.StatusGoingAway && !c.gaveUp.Load() && !h.isClosed() {
+			h.leftChat(c.userID, chat)
+		} else {
+			h.leftChatLater(c.userID, chat)
+		}
+	}
+
 	// Leaving can take the user offline, or leave only background tabs.
 	if wasVerified && h.statusOf(c.userID) != before {
 		h.broadcastPresence(c.userID)
@@ -1094,8 +1126,10 @@ type Client struct {
 	pendingCloseReason string
 	verified           bool   // protected by hub.mu
 	away               bool   // in the background; protected by hub.mu
+	chat               string // the conversation on screen; protected by hub.mu
 	connID             string // random per-connection correlation ID; never a session or user ID
 	connectedAt        time.Time
+	gaveUp             atomic.Bool  // this server closed with "going away"
 	readCloseCode      atomic.Int32 // 0 unset, -1 read ended without a close status
 	lastReadUnixNano   atomic.Int64
 	enqueuedCount      atomic.Int64
@@ -1120,6 +1154,10 @@ func (c *Client) terminate(code websocket.StatusCode, reason string) {
 
 func (c *Client) closeWithCode(code websocket.StatusCode, reason string) {
 	c.closeOnce.Do(func() {
+		// The browser echoes our code back; that is not the person leaving.
+		if code == websocket.StatusGoingAway {
+			c.gaveUp.Store(true)
+		}
 		_ = c.conn.Close(code, reason)
 	})
 }
@@ -1276,6 +1314,10 @@ func (h *Hub) handleInbound(ctx context.Context, c *Client, raw []byte) {
 		h.handleMessageDelivered(ctx, c, f.Payload)
 	case "message.read":
 		h.handleMessageRead(ctx, c, f.Payload)
+	case "chat.enter":
+		h.handleChat(c, f.Payload, true)
+	case "chat.leave":
+		h.handleChat(c, f.Payload, false)
 	case "presence.set":
 		h.handlePresenceSet(c, f.Payload)
 	case "typing.started":
@@ -1300,6 +1342,7 @@ func (h *Hub) handlePresenceSet(c *Client, raw json.RawMessage) {
 		return
 	}
 	h.setAway(c, *p.Away)
+	h.awayChanged(c, *p.Away)
 }
 
 func (h *Hub) sendPongFrame(c *Client) {

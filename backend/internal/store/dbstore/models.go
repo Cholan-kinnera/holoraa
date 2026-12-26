@@ -40,6 +40,7 @@ type Conversation struct {
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 	AcceptedAt          pgtype.Timestamptz `json:"accepted_at"`
+	TempOn              bool               `json:"temp_on"`
 }
 
 type ConversationMember struct {
@@ -103,6 +104,7 @@ type Message struct {
 	DeliveredAt     pgtype.Timestamptz `json:"delivered_at"`
 	ReadAt          pgtype.Timestamptz `json:"read_at"`
 	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
+	Temporary       bool               `json:"temporary"`
 }
 
 type MessageReaction struct {

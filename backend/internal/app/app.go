@@ -60,6 +60,12 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	hub.SetRelayNotifier(relay)
 	msgSvc.SetRealtimeHooks(relay, hub)
 
+	// A restart means everyone left their chats. If this fails, the next leave
+	// in each chat deletes them.
+	if err := msgSvc.PurgeAllTemporary(ctx); err != nil {
+		log.ErrorContext(ctx, "purge temporary messages", "error", err.Error())
+	}
+
 	relayCtx, relayCancel := context.WithCancel(ctx)
 	relayDone := make(chan struct{})
 	go func() {
@@ -114,6 +120,14 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	relayCancel()
 	hub.Close()
 	<-relayDone
+	// After the last request: messages sent here must not outlive this process.
+	defer func() {
+		purgeCtx, purgeCancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer purgeCancel()
+		if err := msgSvc.PurgeAllTemporary(purgeCtx); err != nil {
+			log.ErrorContext(purgeCtx, "purge temporary messages", "error", err.Error())
+		}
+	}()
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()

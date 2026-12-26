@@ -32,6 +32,7 @@ func (d Deps) registerMessagingRoutes(v1 chi.Router) {
 	v1.With(origin, session, csrf).Post("/conversations/{id}/delivered", d.markConversationDelivered)
 	v1.With(origin, session, csrf).Post("/conversations/{id}/messages/{messageId}/delivered", d.markMessageDelivered)
 	v1.With(origin, session, csrf).Delete("/conversations/{id}/messages/{messageId}", d.deleteMessage)
+	v1.With(origin, session, csrf).Put("/conversations/{id}/temp", d.setTempChat)
 	v1.With(session).Get("/conversations/{id}/reactions", d.listReactions)
 	v1.With(origin, session, csrf).Put("/conversations/{id}/messages/{messageId}/reaction", d.putReaction)
 	v1.With(origin, session, csrf).Delete("/conversations/{id}/messages/{messageId}/reaction", d.deleteReaction)
@@ -156,6 +157,7 @@ func (d Deps) declineConversation(w http.ResponseWriter, r *http.Request) {
 type sendMessageReq struct {
 	ClientMessageID string `json:"clientMessageId"`
 	Content         string `json:"content"`
+	Temporary       bool   `json:"temporary"`
 }
 
 func (d Deps) sendMessage(w http.ResponseWriter, r *http.Request) {
@@ -184,7 +186,7 @@ func (d Deps) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	msg, err := d.Messaging.SendMessage(r.Context(), sess.UserID, chi.URLParam(r, "id"), body.ClientMessageID, body.Content)
+	msg, err := d.Messaging.SendMessage(r.Context(), sess.UserID, chi.URLParam(r, "id"), body.ClientMessageID, body.Content, body.Temporary)
 	if err != nil {
 		d.messagingProblem(w, r, err)
 		return
@@ -462,6 +464,37 @@ func (d Deps) setReaction(w http.ResponseWriter, r *http.Request, clientReaction
 	}
 	err := d.Messaging.SetReaction(r.Context(), sess.UserID, chi.URLParam(r, "id"), chi.URLParam(r, "messageId"), clientReactionID, content)
 	if err != nil {
+		d.messagingProblem(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d Deps) setTempChat(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		d.writeDecodeProblem(w, r, err)
+		return
+	}
+	if body.Enabled == nil {
+		d.writeProblem(w, r, http.StatusBadRequest, "enabled must be true or false.")
+		return
+	}
+	if d.MessageLimiter != nil {
+		if allowed, retry := d.MessageLimiter.Allow(sess.UserID); !allowed {
+			setRetryAfter(w, int64(math.Ceil(retry.Seconds())))
+			d.writeProblem(w, r, http.StatusTooManyRequests, "Too many changes. Wait a moment.")
+			return
+		}
+	}
+	if err := d.Messaging.SetTemporary(r.Context(), sess.UserID, chi.URLParam(r, "id"), *body.Enabled); err != nil {
 		d.messagingProblem(w, r, err)
 		return
 	}

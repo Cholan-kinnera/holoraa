@@ -172,6 +172,8 @@ export interface UseRealtimeSocketReturn {
   sendTyping: (conversationId: string, isTyping: boolean) => boolean;
   /** Says whether this tab is in the background. */
   sendAway: (away: boolean) => boolean;
+  /** Says which chat is on screen, or that it was left. */
+  sendChat: (type: "chat.enter" | "chat.leave", conversationId: string) => boolean;
   reconnect: () => void;
   disconnect: () => void;
 }
@@ -716,6 +718,12 @@ export function useRealtimeSocket(options: UseRealtimeSocketOptions = {}): UseRe
     [sendInboundFrame],
   );
 
+  const sendChat = useCallback(
+    (type: "chat.enter" | "chat.leave", conversationId: string): boolean =>
+      sendInboundFrame({ v: 1, id: generateUuid(), type, payload: { conversationId } }),
+    [sendInboundFrame],
+  );
+
   const subscribe = useCallback(
     <K extends RealtimeEventType>(
       type: K,
@@ -765,6 +773,7 @@ export function useRealtimeSocket(options: UseRealtimeSocketOptions = {}): UseRe
     markRead,
     sendTyping,
     sendAway,
+    sendChat,
     reconnect,
     disconnect,
   };

@@ -230,6 +230,13 @@ Approved by the owner in chat on 2026-12-26.
 - **Scope:** typing character, swipe to reply, hold and double-tap to react, message sounds with a per-device switch, unread count in the tab, security code behind a button. Web only.
 - **Gates:** `make check-all` and the two-browser tests pass, with touch gestures covered on a phone-sized browser.
 
+## M13: Temp chat
+
+Approved by the owner in chat on 2026-12-26.
+
+- **Scope:** either person switches temp chat on in an accepted chat; messages sent while it is on are deleted for both when either leaves, at once on leaving the screen, after 1 minute when the app is hidden or the connection drops. Messages are not marked read while the tab is hidden.
+- **Gates:** `make check-all` and the two-browser tests pass; database tests cover leave, return within the minute, strangers and restart.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

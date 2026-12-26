@@ -45,6 +45,10 @@ export default function PrivacyPage() {
             what they chose.
           </li>
           <li>
+            Temp chat messages only until either of you leaves the chat (after 1 minute if the app is only hidden or
+            the connection drops). Screenshots and copies can&apos;t be prevented.
+          </li>
+          <li>
             Your note, if you write one, for 24 hours. The people you chat with can see it; it is not end-to-end
             encrypted.
           </li>

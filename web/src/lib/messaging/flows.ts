@@ -300,6 +300,8 @@ export async function sendMessage(
     conversationId: string;
     clientMessageId: string;
     content: string;
+    /** The sender's screen showed temp chat on. */
+    temporary?: boolean;
   },
 ): Promise<FlowResult<{ message: Message }>> {
   const conversationId = input.conversationId.trim();
@@ -310,7 +312,7 @@ export async function sendMessage(
     const { data, error, response } = await client.POST("/v1/conversations/{id}/messages", {
       headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
       params: { path: { id: conversationId } },
-      body: { clientMessageId, content },
+      body: { clientMessageId, content, ...(input.temporary ? { temporary: true } : {}) },
     });
 
     if (response.status === 201 && data) {
@@ -710,6 +712,28 @@ export async function getReactions(
       headers: requestHeaders(input.cookieHeader),
     });
     if (response.status === 200 && data) return { ok: true, reactions: data.reactions };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
+  });
+}
+
+export async function setTempChat(
+  client: ApiClient,
+  input: {
+    origin: string;
+    cookieHeader: string | null;
+    csrfToken: string;
+    conversationId: string;
+    enabled: boolean;
+  },
+): Promise<FlowResult> {
+  return attempt(async (): Promise<FlowResult> => {
+    const { error, response } = await client.PUT("/v1/conversations/{id}/temp", {
+      params: { path: { id: input.conversationId } },
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+      body: { enabled: input.enabled },
+    });
+    if (response.status === 204) return { ok: true };
     if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
     return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
   });

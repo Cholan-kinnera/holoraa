@@ -119,6 +119,31 @@ test.describe("M12b: chat feel", () => {
     await expect(threadA.getByLabel("Security code")).toBeVisible();
     await threadA.getByRole("button", { name: "Close" }).click();
 
+    // Temp chat: messages go when either person leaves; older ones stay.
+    await threadA.getByRole("button", { name: "Temp chat" }).click();
+    await expect(threadB.locator(".temp-banner")).toBeVisible();
+    await threadA.getByRole("textbox").fill("this will vanish");
+    await threadA.getByRole("button", { name: "Send message" }).click();
+    await expect(threadB.getByText("this will vanish")).toBeVisible();
+    if (shots) await b.screenshot({ path: `${shots}/m13-phone.png` });
+    await threadB.getByRole("link", { name: "Back to chats" }).click();
+    await expect(threadA.getByText("this will vanish")).toHaveCount(0);
+    await b.locator("a.conv-row").first().click();
+    await expect(threadB.locator(".msg", { hasText: "one o'clock" })).toBeVisible();
+    await expect(threadB.getByText("this will vanish")).toHaveCount(0);
+
+    // Closing or reloading the tab counts as leaving too.
+    await threadA.getByRole("textbox").fill("gone on reload");
+    await threadA.getByRole("button", { name: "Send message" }).click();
+    await expect(threadB.getByText("gone on reload")).toBeVisible();
+    b.on("console", (m) => console.log("BROWSER", m.text()));
+    await b.reload();
+    await expect(threadA.getByText("gone on reload")).toHaveCount(0);
+    await expect(threadB.locator(".msg", { hasText: "one o'clock" })).toBeVisible();
+    await expect(threadB.getByText("gone on reload")).toHaveCount(0);
+    await threadA.getByRole("button", { name: "Temp chat" }).click();
+    await expect(threadB.locator(".temp-banner")).toHaveCount(0);
+
     // Alice shares a note; Bob sees it on his chat list and answers it.
     await a.getByRole("button", { name: /Your note/ }).click();
     await a.getByRole("textbox", { name: "Note" }).fill("at the library");
