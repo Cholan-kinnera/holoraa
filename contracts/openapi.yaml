@@ -473,6 +473,74 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/notes:
+    get:
+      operationId: listNotes
+      summary: Notes the caller may see
+      description: The caller's own note and those of people with an accepted, unblocked chat, under 24 hours old.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [notes]
+                properties:
+                  notes:
+                    type: array
+                    items: { $ref: "#/components/schemas/Note" }
+        "401":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/me/note:
+    put:
+      operationId: putNote
+      summary: Set my note
+      description: Notes are not end-to-end encrypted.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [body]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 60 }
+      responses:
+        "204":
+          description: Saved.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteNote
+      summary: Delete my note
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        "204":
+          description: Deleted, or there was none.
+        "401":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/me/settings:
     get:
       operationId: getMySettings
@@ -1679,6 +1747,14 @@ components:
         expiresIn:
           type: integer
           example: 60
+    Note:
+      type: object
+      additionalProperties: false
+      required: [userId, body, createdAt]
+      properties:
+        userId: { type: string, format: uuid }
+        body: { type: string }
+        createdAt: { type: string, format: date-time }
     Reaction:
       type: object
       additionalProperties: false

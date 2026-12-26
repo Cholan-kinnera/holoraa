@@ -8,6 +8,7 @@ import type { PublicProfile, UserSummary } from "@/lib/auth/flows";
 import { useOptionalMessaging } from "@/lib/messaging/MessagingProvider";
 import { Avatar } from "../ui/Avatar";
 import { FollowButton } from "../ui/FollowButton";
+import { useNotes } from "../app/Notes";
 import { X } from "../ui/Icons";
 import { ProfileModalSkeleton } from "../ui/Skeleton";
 
@@ -48,6 +49,7 @@ function UserProfileModalContent({
   const [isPending, setIsPending] = useState(false);
   const router = useRouter();
   const messaging = useOptionalMessaging();
+  const { reload: reloadNotes } = useNotes();
   const [opening, setOpening] = useState(false);
   const [blockStep, setBlockStep] = useState<"idle" | "confirm" | "blocked">("idle");
 
@@ -173,6 +175,7 @@ function UserProfileModalContent({
       }
       setBlockStep(block ? "blocked" : "idle");
       await messaging?.refreshConversations();
+      await reloadNotes();
     } catch {
       setErrorMessage("Action failed. Try again.");
     } finally {

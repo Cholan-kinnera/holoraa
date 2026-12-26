@@ -28,6 +28,9 @@ func (d Deps) registerProfileRoutes(v1 chi.Router) {
 	v1.With(d.requireSession).Get("/avatars/{id}", d.getAvatar)
 	v1.With(d.requireSession).Get("/notifications", d.listNotifications)
 	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Post("/notifications/seen", d.seenNotifications)
+	v1.With(d.requireSession).Get("/notes", d.listNotes)
+	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Put("/me/note", d.putNote)
+	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Delete("/me/note", d.deleteNote)
 	v1.With(d.requireSession).Get("/users", d.searchUsers)
 	v1.With(d.requireSession).Get("/users/{username}", d.getPublicProfile)
 	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Post("/users/{username}/follow", d.followUser)
@@ -170,6 +173,65 @@ func (d Deps) getAvatar(w http.ResponseWriter, r *http.Request) {
 	if _, err := w.Write(img); err != nil {
 		d.Log.DebugContext(r.Context(), "write avatar", "error", err.Error())
 	}
+}
+
+func (d Deps) listNotes(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	notes, err := d.Profiles.Notes(r.Context(), sess.UserID)
+	if err != nil {
+		d.profileProblem(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string][]profile.Note{"notes": notes})
+}
+
+func (d Deps) putNote(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	var body struct {
+		Body string `json:"body"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		d.writeDecodeProblem(w, r, err)
+		return
+	}
+	note, valid := profile.CleanNote(body.Body)
+	if !valid {
+		d.writeProblem(w, r, http.StatusBadRequest, "A note is 1 to 60 characters on one line.")
+		return
+	}
+	if d.MessageLimiter != nil {
+		if allowed, retry := d.MessageLimiter.Allow(sess.UserID); !allowed {
+			setRetryAfter(w, int64(math.Ceil(retry.Seconds())))
+			d.writeProblem(w, r, http.StatusTooManyRequests, "Too many changes. Wait a moment.")
+			return
+		}
+	}
+	if err := d.Profiles.SetNote(r.Context(), sess.UserID, note); err != nil {
+		d.profileProblem(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d Deps) deleteNote(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	if err := d.Profiles.DeleteNote(r.Context(), sess.UserID); err != nil {
+		d.profileProblem(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 type notificationsResponse struct {

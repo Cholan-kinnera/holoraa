@@ -90,6 +90,33 @@ test.describe("M12b: chat feel", () => {
     await threadA.getByRole("button", { name: "Remove your 👍 reaction" }).click();
     await expect(b.locator("section.thread:visible .msg-reaction")).toHaveCount(0);
 
+    // Alice shares a note; Bob sees it on his chat list and answers it.
+    await a.getByRole("button", { name: /Your note/ }).click();
+    await a.getByRole("textbox", { name: "Note" }).fill("at the library");
+    await expect(a.getByText("Notes are not end-to-end encrypted.")).toBeVisible();
+    await a.getByRole("button", { name: "Share" }).click();
+    await expect(a.locator(".note-bubble", { hasText: "at the library" })).toBeVisible();
+    await b.goto("/app");
+    await expect(b.locator(".note-bubble", { hasText: "at the library" })).toBeVisible();
+    if (shots) await b.screenshot({ path: `${shots}/m12c-phone.png` });
+    await b.locator("a.people-row__item").click();
+    const box2 = b.locator("section.thread:visible").getByRole("textbox");
+    await expect(b.locator("section.thread:visible .composer__reply")).toContainText("note “at the library”");
+    await box2.pressSequentially("save me a seat");
+    await b.locator("section.thread:visible").getByRole("button", { name: "Send message" }).click();
+    await expect(threadA.getByText(/↪ “at the library”\s+save me a seat/)).toBeVisible();
+    await expect(b.locator("section.thread:visible .composer__reply")).toHaveCount(0);
+
+    // Leaving without sending drops the answer.
+    await threadB.getByRole("link", { name: "Back to chats" }).click();
+    await b.locator("a.people-row__item").click();
+    await expect(threadB.locator(".composer__reply")).toBeVisible();
+    await threadB.getByRole("link", { name: "Back to chats" }).click();
+    await b.locator("a.conv-row").first().click();
+    await expect(threadB.getByRole("textbox")).toBeVisible();
+    await expect(threadB.locator(".composer__reply")).toHaveCount(0);
+    if (shots) await a.screenshot({ path: `${shots}/m12c-desktop.png` });
+
     // Alice hides last seen: Bob no longer sees her status, nor she his.
     await a.goto("/app/profile");
     const toggle = a.getByRole("checkbox", { name: /Online and last seen/ });

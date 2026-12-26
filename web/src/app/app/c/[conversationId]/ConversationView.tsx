@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { MessageText } from "@/components/app/MessageText";
+import { useNotes } from "@/components/app/Notes";
 import { useOpenProfile } from "@/components/app/OpenProfile";
 import { presenceLabel } from "@/lib/messaging/presence";
 import { targetKey } from "@/lib/messaging/reply";
@@ -76,9 +77,14 @@ export function ConversationView({
   } = useMessaging();
 
   const router = useRouter();
+  const { notes, answering, answer } = useNotes();
   const [reactError, setReactError] = useState<{ chat: string; text: string } | null>(null);
   const [replyTo, setReplyTo] = useState<{ chat: string; message: UiMessage } | null>(null);
   const replying = replyTo?.chat === conversationId ? replyTo.message : null;
+  // A note being answered. It travels inside the encrypted message.
+  // Gone once the note expires or changes.
+  const peerNote = notes[initialConversation.peer.id];
+  const note = answering && answering.userId === initialConversation.peer.id && answering.body === peerNote && !replying ? peerNote : null;
   useEffect(() => {
     void loadReactions(conversationId);
   }, [conversationId, loadReactions]);
@@ -154,9 +160,11 @@ export function ConversationView({
   const send = useCallback(
     (content: string) => {
       setReplyTo(null);
-      void sendMessage(conversationId, content, replying ? targetKey(replying) : null);
+      answer(null);
+      const full = note ? `↪ “${note}”\n${content}` : content;
+      void sendMessage(conversationId, full, replying ? targetKey(replying) : null);
     },
-    [sendMessage, conversationId, replying],
+    [sendMessage, conversationId, replying, answer, note],
   );
   const retry = useCallback(
     (clientMessageId: string) => void retryMessage(conversationId, clientMessageId),
@@ -329,8 +337,11 @@ export function ConversationView({
             peerName={peerName}
             disabledReason={disabledReason}
             onSend={send}
-            replyingTo={replying && <MessageText conversationId={conversationId} message={replying} />}
-            onCancelReply={() => setReplyTo(null)}
+            replyingTo={replying ? <MessageText conversationId={conversationId} message={replying} /> : note && `note “${note}”`}
+            onCancelReply={() => {
+              setReplyTo(null);
+              answer(null);
+            }}
             onTyping={
               conversation.status === "accepted" ? (isTyping) => void sendTyping(conversationId, isTyping) : undefined
             }

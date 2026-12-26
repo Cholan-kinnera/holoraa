@@ -216,6 +216,13 @@ Approved by the owner in chat on 2026-12-26.
 - **Gates:** `make check-all` and the two-browser tests pass; database tests cover reaction access, blocking and the setting; desktop and phone screenshots.
 - **Out of scope:** notes (M12c), temp chat (M13).
 
+## M12c: Notes
+
+Approved by the owner in chat on 2026-12-26.
+
+- **Scope:** one 60-character note per person for 24 hours, seen only by accepted, unblocked chats; tapping it starts a reply in chat. Notes are not end-to-end encrypted and the editor says so.
+- **Gates:** `make check-all` and the two-browser tests pass; database tests cover audience, block and expiry; desktop and phone screenshots.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.
