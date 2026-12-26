@@ -60,6 +60,8 @@ test.describe("M11: navigation, requests and notifications", () => {
     await expect(nav).toBeHidden();
     const composer = await b.locator("section.thread:visible").getByRole("textbox").boundingBox();
     expect(composer!.y + composer!.height).toBeGreaterThan(780 - 60);
+    await expect(b.locator("section.thread:visible .msg").first()).toBeVisible();
+    await b.waitForTimeout(1200);
     if (shots) await b.screenshot({ path: `${shots}/m11-thread-phone.png` });
     await b.getByRole("link", { name: "Back to chats" }).click();
     await expect(b.locator("a.conv-row")).toBeVisible();
