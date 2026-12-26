@@ -328,6 +328,64 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/notifications:
+    get:
+      operationId: listNotifications
+      summary: New followers, requests and accepted requests
+      description: The newest 50. Blocked people are left out.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [notifications]
+                properties:
+                  notifications:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Notification"
+        "401":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/notifications/seen:
+    post:
+      operationId: markNotificationsSeen
+      summary: Mark notifications as read
+      description: Marks everything up to the newest notification the caller was shown.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [through]
+              properties:
+                through:
+                  type: string
+                  format: date-time
+      responses:
+        "204":
+          description: Marked.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/me/settings:
     get:
       operationId: getMySettings
@@ -433,7 +491,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PublicProfile"
+                $ref: "#/components/schemas/UserSummary"
         "401":
           $ref: "#/components/responses/Problem"
         "404":
@@ -1258,6 +1316,29 @@ components:
           description: |
             A built-in character path such as /avatars/nova.svg. Null clears it.
             Photos are set with PUT /v1/me/avatar.
+    Notification:
+      type: object
+      additionalProperties: false
+      required: [kind, at, conversationId, username, displayName, avatarUrl, unread]
+      properties:
+        kind:
+          type: string
+          enum: [follow, request, accepted]
+        at:
+          type: string
+          format: date-time
+        conversationId:
+          type: [string, "null"]
+          format: uuid
+        username:
+          type: string
+        displayName:
+          type: [string, "null"]
+        avatarUrl:
+          type: [string, "null"]
+          maxLength: 2048
+        unread:
+          type: boolean
     PublicProfile:
       type: object
       additionalProperties: false

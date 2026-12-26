@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useOpenProfile } from "@/components/app/OpenProfile";
 import { Avatar } from "@/components/ui/Avatar";
 import type { Conversation, Message } from "@/lib/messaging/flows";
 import type { RealtimeConnectionState } from "@/lib/messaging/realtime-types";
@@ -65,6 +66,7 @@ export function ConversationView({
   } = useMessaging();
 
   const router = useRouter();
+  const openProfile = useOpenProfile();
   // The conversation whose encryption panel is open, so it closes on switching chats.
   const [encryptionFor, setEncryptionFor] = useState<string | null>(null);
   const setEncryptionOpen = useCallback(
@@ -174,13 +176,20 @@ export function ConversationView({
             <path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </Link>
-        <Avatar src={peer.avatarUrl} alt={peerName} size="lg" />
-        <div className="thread__who">
-          <h1 id="active-chat-title" className="thread__name">
-            {peerName}
-          </h1>
-          <p className="thread__handle">@{peer.username}</p>
-        </div>
+        <button
+          type="button"
+          className="thread__peer"
+          onClick={() => openProfile(peer.username)}
+          title="View profile"
+        >
+          <Avatar src={peer.avatarUrl} alt={peerName} size="lg" />
+          <span className="thread__who">
+            <h1 id="active-chat-title" className="thread__name">
+              {peerName}
+            </h1>
+            <span className="thread__handle">@{peer.username}</span>
+          </span>
+        </button>
         <div className="thread__aside">
           {conversation.status !== "accepted" && (
             <span className={`thread-chip thread-chip--${conversation.status}`}>

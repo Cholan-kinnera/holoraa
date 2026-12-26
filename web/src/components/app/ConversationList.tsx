@@ -17,7 +17,7 @@ const ROW_SPRING = { type: "spring", stiffness: 520, damping: 42 } as const;
 
 /**
  * Sidebar list of the signed-in user's conversations, newest first.
- * Incoming requests are listed above chats; declined conversations are hidden.
+ * Incoming requests live on their own screen; declined conversations are hidden.
  */
 export function ConversationList({ onStartSearch }: { onStartSearch: () => void }) {
   const {
@@ -30,11 +30,11 @@ export function ConversationList({ onStartSearch }: { onStartSearch: () => void 
   const pathname = usePathname();
   const now = useNow(TICK_MS);
 
-  const visible = conversations.filter((c) => c.status !== "declined");
-  const requests = visible.filter((c) => c.status === "pending" && c.initiatedBy !== currentUserId);
-  const chats = visible.filter((c) => !requests.includes(c));
+  const chats = conversations.filter(
+    (c) => c.status === "accepted" || (c.status === "pending" && c.initiatedBy === currentUserId),
+  );
 
-  if (visible.length === 0) {
+  if (chats.length === 0) {
     if (conversationsError) {
       return (
         <div className="conv-list__state" role="alert">
@@ -78,23 +78,11 @@ export function ConversationList({ onStartSearch }: { onStartSearch: () => void 
           </button>
         </p>
       )}
-      {requests.length > 0 && (
-        <section aria-labelledby="conv-requests-heading">
-          <h2 id="conv-requests-heading" className="shell__heading">
-            Requests <span className="conv-list__count">{requests.length}</span>
-          </h2>
-          <ul className="conv-list__items">{requests.map(renderRow)}</ul>
-        </section>
-      )}
       <section aria-labelledby="conv-chats-heading">
         <h2 id="conv-chats-heading" className="shell__heading">
           Chats
         </h2>
-        {chats.length > 0 ? (
-          <ul className="conv-list__items">{chats.map(renderRow)}</ul>
-        ) : (
-          <p className="empty conv-list__hint">No chats yet.</p>
-        )}
+        <ul className="conv-list__items">{chats.map(renderRow)}</ul>
       </section>
     </div>
   );

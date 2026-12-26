@@ -52,7 +52,7 @@ func TestContractForSignInAndProfiles(t *testing.T) {
 		`{"username":"Contract_User","displayName":"Contract","bio":"Hello"}`,
 		writeHeaders, cookie, http.StatusOK)
 
-	// The public profile matches PublicProfile.
+	// The public profile matches UserSummary, follow state included.
 	exchange(t, doc, http.MethodGet, "/v1/users/{username}", "/v1/users/contract_user", h, "", nil, cookie, http.StatusOK)
 
 	// User discovery search matches UserSearchResponse.

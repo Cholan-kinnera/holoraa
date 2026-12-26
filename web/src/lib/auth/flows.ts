@@ -253,6 +253,43 @@ export async function uploadAvatar(
   });
 }
 
+export type Notification = components["schemas"]["Notification"];
+
+export async function getNotifications(
+  client: ApiClient,
+  cookieHeader: string | null,
+): Promise<FlowResult<{ notifications: Notification[] }>> {
+  return attempt(async (): Promise<FlowResult<{ notifications: Notification[] }>> => {
+    const { data, response } = await client.GET("/v1/notifications", {
+      headers: cookieHeader ? { cookie: cookieHeader } : {},
+    });
+    if (response.status === 200 && data) {
+      return { ok: true, notifications: data.notifications };
+    }
+    if (response.status === 401) {
+      return { ok: false, message: MESSAGES.profile.expired, expired: true };
+    }
+    return { ok: false, message: GENERIC };
+  });
+}
+
+export async function markNotificationsSeen(
+  client: ApiClient,
+  input: { origin: string; cookieHeader: string | null; through: string },
+): Promise<FlowResult> {
+  return attempt(async (): Promise<FlowResult> => {
+    const session = await loadSession(client, input.cookieHeader);
+    if (session.state !== "signed-in") {
+      return { ok: false, message: MESSAGES.profile.expired, expired: true };
+    }
+    const { response } = await client.POST("/v1/notifications/seen", {
+      body: { through: input.through },
+      headers: requestHeaders(input.origin, input.cookieHeader, session.csrfToken),
+    });
+    return response.status === 204 ? { ok: true } : { ok: false, message: GENERIC };
+  });
+}
+
 export type UserSummary = components["schemas"]["UserSummary"];
 export type PublicProfile = components["schemas"]["PublicProfile"];
 
@@ -290,12 +327,12 @@ export async function searchUsers(
 export async function getPublicProfile(
   client: ApiClient,
   input: { cookieHeader: string | null; username: string },
-): Promise<FlowResult<{ profile: PublicProfile }>> {
+): Promise<FlowResult<{ profile: UserSummary }>> {
   const trimmed = input.username.trim();
   if (!trimmed) {
     return { ok: false, message: "No profile has this username." };
   }
-  return attempt(async (): Promise<FlowResult<{ profile: PublicProfile }>> => {
+  return attempt(async (): Promise<FlowResult<{ profile: UserSummary }>> => {
     const { data, response } = await client.GET("/v1/users/{username}", {
       headers: input.cookieHeader ? { cookie: input.cookieHeader } : {},
       params: {

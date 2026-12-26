@@ -192,6 +192,14 @@ Approved by the owner in chat on 2026-12-26 and merged in PR #22. It allows prof
 
 The owner approved the order on 2026-12-26; it is in [ROADMAP.md](product/ROADMAP.md). Gates for each are written here, and approved, before its code starts. Every one needs `make check-all`, the two-browser tests, database tests for new routes (access, blocks, limits) and, for UI, desktop and phone screenshots.
 
+## M11: Navigation and profiles
+
+Approved by the owner in chat on 2026-12-26.
+
+- **Scope:** Chats, Requests, Notifications and Profile navigation; profiles open from chats, requests and notifications; in-app notifications (followers, requests, accepted requests); navy landing page.
+- **Gates:** `make check-all` and the two-browser tests pass; database tests cover notification access, CSRF and blocking; desktop and phone screenshots.
+- **Out of scope:** typing, presence, replies, reactions (M12); push notifications (M14).
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

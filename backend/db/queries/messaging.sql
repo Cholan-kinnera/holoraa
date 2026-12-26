@@ -35,18 +35,18 @@ WHERE blocker_id = $1 AND blocked_id = $2;
 
 -- Conversations
 -- name: GetConversationByID :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
 FROM conversations
 WHERE id = $1;
 
 -- name: GetConversationForUpdate :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
 FROM conversations
 WHERE id = $1
 FOR UPDATE;
 
 -- name: GetDirectConversationByUsers :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
 FROM conversations
 WHERE user_a_id = LEAST(@user_a::uuid, @user_b::uuid)
   AND user_b_id = GREATEST(@user_a::uuid, @user_b::uuid);
@@ -58,13 +58,14 @@ INSERT INTO conversations (
 VALUES (
     $1, 'direct', $2, LEAST(@user_a::uuid, @user_b::uuid), GREATEST(@user_a::uuid, @user_b::uuid), @initiated_by::uuid
 )
-RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at;
+RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at;
 
 -- name: UpdateConversationStatus :one
 UPDATE conversations
-SET status = $2, updated_at = now()
+SET status = $2, updated_at = now(),
+    accepted_at = CASE WHEN $2 = 'accepted' THEN now() ELSE accepted_at END
 WHERE id = $1
-RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at;
+RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at;
 
 -- name: IncrementConversationSequence :one
 UPDATE conversations

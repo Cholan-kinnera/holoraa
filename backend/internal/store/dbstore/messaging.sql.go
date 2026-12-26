@@ -268,7 +268,7 @@ INSERT INTO conversations (
 VALUES (
     $1, 'direct', $2, LEAST($3::uuid, $4::uuid), GREATEST($3::uuid, $4::uuid), $5::uuid
 )
-RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at
+RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
 `
 
 type CreateDirectConversationParams struct {
@@ -298,6 +298,7 @@ func (q *Queries) CreateDirectConversation(ctx context.Context, arg CreateDirect
 		&i.LastMessageSequence,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AcceptedAt,
 	)
 	return i, err
 }
@@ -465,7 +466,7 @@ func (q *Queries) GetBlockRelationship(ctx context.Context, arg GetBlockRelation
 }
 
 const getConversationByID = `-- name: GetConversationByID :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
 FROM conversations
 WHERE id = $1
 `
@@ -484,12 +485,13 @@ func (q *Queries) GetConversationByID(ctx context.Context, id string) (Conversat
 		&i.LastMessageSequence,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AcceptedAt,
 	)
 	return i, err
 }
 
 const getConversationForUpdate = `-- name: GetConversationForUpdate :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
 FROM conversations
 WHERE id = $1
 FOR UPDATE
@@ -508,6 +510,7 @@ func (q *Queries) GetConversationForUpdate(ctx context.Context, id string) (Conv
 		&i.LastMessageSequence,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AcceptedAt,
 	)
 	return i, err
 }
@@ -765,7 +768,7 @@ func (q *Queries) GetConversationMembers(ctx context.Context, conversationID str
 }
 
 const getDirectConversationByUsers = `-- name: GetDirectConversationByUsers :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
 FROM conversations
 WHERE user_a_id = LEAST($1::uuid, $2::uuid)
   AND user_b_id = GREATEST($1::uuid, $2::uuid)
@@ -789,6 +792,7 @@ func (q *Queries) GetDirectConversationByUsers(ctx context.Context, arg GetDirec
 		&i.LastMessageSequence,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AcceptedAt,
 	)
 	return i, err
 }
@@ -1688,9 +1692,10 @@ func (q *Queries) ScheduleOutboxRetry(ctx context.Context, arg ScheduleOutboxRet
 
 const updateConversationStatus = `-- name: UpdateConversationStatus :one
 UPDATE conversations
-SET status = $2, updated_at = now()
+SET status = $2, updated_at = now(),
+    accepted_at = CASE WHEN $2 = 'accepted' THEN now() ELSE accepted_at END
 WHERE id = $1
-RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at
+RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at
 `
 
 type UpdateConversationStatusParams struct {
@@ -1711,6 +1716,7 @@ func (q *Queries) UpdateConversationStatus(ctx context.Context, arg UpdateConver
 		&i.LastMessageSequence,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AcceptedAt,
 	)
 	return i, err
 }
