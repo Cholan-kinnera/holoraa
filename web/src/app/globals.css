@@ -2815,50 +2815,6 @@ html:has(.thread) body {
   flex-direction: row-reverse;
 }
 
-.msg-delete {
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--paper-muted);
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out),
-    background var(--dur-base) var(--ease-out);
-}
-
-.msg-row:hover .msg-delete,
-.msg-delete:focus-visible {
-  opacity: 1;
-}
-
-.msg-delete:hover {
-  color: var(--state-bad);
-  background: rgb(248 113 113 / 0.1);
-}
-
-/* Touch screens have no hover: keep the action faintly visible. */
-@media (hover: none) {
-  .msg-delete {
-    opacity: 0.6;
-  }
-}
-
-.msg-confirm {
-  margin: 0 0.375rem;
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.75rem;
-  font-size: 0.75rem;
-  color: var(--paper-muted);
-}
-
 .link-button--danger {
   color: var(--state-bad);
 }
@@ -5765,16 +5721,16 @@ html:has(.thread) body {
 /* M10: encryption notice, avatar colours and picker, chat backdrop. */
 .e2e-notice {
   align-self: center;
-  max-width: 30rem;
   margin: 0 auto var(--space-4);
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
+  padding: 0.25rem var(--space-3);
+  border-radius: var(--radius-pill);
   background: var(--bg-oled-elevated);
   border: 1px solid var(--line);
   color: var(--warn-pale);
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  text-align: center;
+  font: inherit;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 .e2e-notice:hover {
@@ -6305,13 +6261,11 @@ html:has(.thread) body {
 }
 
 .msg-picker {
-  display: inline-flex;
-  gap: 0.25rem;
-  margin: 0.25rem 0.375rem;
-  padding: 0.25rem 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--ink-850);
+  display: flex;
+  justify-content: space-between;
+  gap: 0.125rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--line);
   font-size: 1.25rem;
 }
 
@@ -6386,8 +6340,7 @@ html:has(.thread) body {
 
 /* Three icons beside every bubble crowd a phone: show them for the tapped one. */
 @media (hover: none) {
-  .msg-row .msg-actions,
-  .msg-row .msg-delete {
+  .msg-row .msg-actions {
     display: none;
   }
 
@@ -6395,12 +6348,7 @@ html:has(.thread) body {
     display: inline-flex;
   }
 
-  .msg-row:focus-within .msg-delete {
-    display: inline-grid;
-  }
-
-  .msg-row:focus-within .msg-action,
-  .msg-row:focus-within .msg-delete {
+  .msg-row:focus-within .msg-action {
     opacity: 1;
   }
 }
@@ -6497,12 +6445,6 @@ html:has(.thread) body {
   opacity: 1;
 }
 
-.msg-picker .msg-picker__copy {
-  font-size: 0.75rem;
-  padding-inline: 0.5rem;
-  width: auto;
-}
-
 .typing-peek {
   display: flex;
   flex: none;
@@ -6571,23 +6513,6 @@ html:has(.thread) body {
 }
 
 /* M13: temp chat. */
-.temp-toggle {
-  display: inline-grid;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: none;
-  color: var(--paper-muted);
-  cursor: pointer;
-}
-
-.temp-toggle--on {
-  border-color: #f59e0b;
-  color: var(--warn-strong);
-}
-
 .temp-banner {
   margin: 0;
   padding: var(--space-2) var(--space-3);
@@ -6599,4 +6524,201 @@ html:has(.thread) body {
 
 .msg.msg--temp {
   border: 1px dashed #f59e0b;
+}
+
+/* M15d: menus, chat list filter and marks, emoji, pull to toggle temp chat. */
+.popover {
+  display: flex;
+  flex-direction: column;
+  min-width: 12rem;
+  padding: 0.25rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--ink-800);
+  color: var(--paper);
+  box-shadow: var(--shadow-2);
+}
+
+.popover button {
+  min-height: 2.5rem;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.popover button:hover,
+.popover button:focus-visible {
+  background: var(--bg-oled-hover);
+}
+
+.popover .popover__danger {
+  color: var(--state-bad);
+}
+
+.popover p {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  font-size: 0.8125rem;
+}
+
+.popover__error {
+  color: var(--state-bad);
+}
+
+.msg-menu {
+  flex: none;
+  margin: 0.25rem 0.375rem;
+}
+
+.msg-menu__confirm {
+  display: flex;
+  flex-direction: column;
+}
+
+.popover .msg-picker button {
+  min-width: 2.5rem;
+  padding: 0;
+  font-size: 1.25rem;
+  text-align: center;
+}
+
+.thread__more {
+  position: relative;
+}
+
+.thread__more-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--paper-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.thread__more-btn--temp {
+  border-color: var(--warn-strong);
+  color: var(--warn-strong);
+}
+
+.thread__menu {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 30;
+}
+
+.pull-hint {
+  flex: none;
+  margin: 0;
+  padding: var(--space-2);
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--paper-muted);
+}
+
+.pull-hint--release {
+  color: var(--warn-strong);
+  font-weight: 600;
+}
+
+.conv-list__filter {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.conv-list__filter button {
+  min-height: 2rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--paper-muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.conv-list__filter button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--paper);
+  background: var(--bg-oled-elevated);
+}
+
+.conv-row__menu {
+  margin: 0.25rem var(--space-2);
+}
+
+.conv-row__icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--paper-muted);
+}
+
+.conv-row__bottom .msg-status {
+  flex: none;
+}
+
+.conv-row__draft {
+  color: var(--warn-strong);
+}
+
+@media (hover: none) {
+  .conv-row {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+}
+
+.composer {
+  position: relative;
+}
+
+.composer__emoji {
+  display: none;
+}
+
+@media (pointer: fine) {
+  .composer:has(.composer__emoji) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .composer__emoji {
+    display: inline-grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: none;
+    color: var(--paper-muted);
+    font-size: 1.25rem;
+    cursor: pointer;
+  }
+}
+
+.popover.composer__emoji-grid {
+  position: absolute;
+  bottom: calc(100% - 0.25rem);
+  left: var(--space-5);
+  z-index: 30;
+  display: grid;
+  grid-template-columns: repeat(6, 2.5rem);
+  min-width: 0;
+}
+
+.popover.composer__emoji-grid button {
+  padding: 0;
+  font-size: 1.25rem;
+  text-align: center;
 }

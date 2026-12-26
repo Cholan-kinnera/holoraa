@@ -459,6 +459,41 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/conversations/{id}/preferences:
+    put:
+      operationId: setConversationPreferences
+      summary: Pin or mute a conversation for the caller
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConversationPreferences"
+      responses:
+        "204":
+          description: Saved.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/conversations/{id}/temp:
     put:
       operationId: setTempChat
@@ -1834,12 +1869,28 @@ components:
         unreadCount:
           type: integer
           minimum: 0
+        pinned:
+          type: boolean
+          description: The caller's own choice; the other person is never told.
+        muted:
+          type: boolean
+          description: The caller gets no sound or notification for this chat.
         updatedAt:
           type: string
           format: date-time
         createdAt:
           type: string
           format: date-time
+    ConversationPreferences:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Only the fields sent are changed.
+      properties:
+        pinned:
+          type: boolean
+        muted:
+          type: boolean
     Message:
       type: object
       additionalProperties: false
@@ -1883,6 +1934,15 @@ components:
       additionalProperties: false
       required: [id, senderId, clientMessageId, content, createdAt]
       properties:
+        sequenceNum:
+          type: integer
+          minimum: 1
+        deliveredAt:
+          type: string
+          format: date-time
+        readAt:
+          type: string
+          format: date-time
         temporary:
           type: boolean
         id:

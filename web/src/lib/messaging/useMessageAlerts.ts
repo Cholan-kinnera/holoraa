@@ -4,15 +4,21 @@ import { useEffect, useRef, useState } from "react";
 
 import { playSound, unlockSounds } from "@/lib/sounds";
 
+import type { Conversation } from "./flows";
 import type { UseRealtimeSocketReturn } from "./useRealtimeSocket";
 
-/** Sounds for incoming messages, and the unread count in the browser tab. */
+/** Sounds for incoming messages, and the unread count in the browser tab. Muted chats get neither. */
 export function useMessageAlerts(
   subscribe: UseRealtimeSocketReturn["subscribe"],
   userId: string,
   activeConversationId: string | null,
-  unread: number,
+  conversations: Conversation[],
 ) {
+  const unread = conversations.reduce((sum, c) => sum + (c.muted ? 0 : c.unreadCount), 0);
+  const muted = useRef(new Set<string>());
+  useEffect(() => {
+    muted.current = new Set(conversations.filter((c) => c.muted).map((c) => c.id));
+  }, [conversations]);
   const active = useRef(activeConversationId);
   useEffect(() => {
     active.current = activeConversationId;
@@ -27,7 +33,7 @@ export function useMessageAlerts(
     window.addEventListener("keydown", unlockSounds);
     document.addEventListener("visibilitychange", seen);
     const unsubscribe = subscribe("message.created", (p) => {
-      if (p.senderId === userId) return;
+      if (p.senderId === userId || muted.current.has(p.conversationId)) return;
       const open = active.current === p.conversationId;
       playSound(open && !document.hidden ? "received" : "elsewhere");
       if (open && document.hidden) setMissed((n) => n + 1);

@@ -621,6 +621,8 @@ SELECT
     c.temp_on,
     cm.last_read_sequence,
     cm.receipt_sequence,
+    cm.pinned,
+    cm.muted,
     (CASE WHEN c.user_a_id = $1::uuid THEN c.user_b_id ELSE c.user_a_id END)::uuid AS peer_id,
     u.username AS peer_username,
     u.display_name AS peer_display_name,
@@ -639,12 +641,17 @@ SELECT
     COALESCE(lm.content, '')::text AS last_message_content,
     COALESCE(lm.client_message_id::text, '')::text AS last_message_client_id,
     lm.created_at AS last_message_created_at,
-    COALESCE(lm.temporary, false)::boolean AS last_message_temporary
+    COALESCE(lm.temporary, false)::boolean AS last_message_temporary,
+    COALESCE(lm.sequence_num, 0)::bigint AS last_message_sequence_num,
+    -- The same stored times the thread shows, so a block or a receipts change
+    -- never turns an old tick backwards.
+    lm.delivered_at AS last_message_delivered_at,
+    lm.read_at AS last_message_read_at
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = $1::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, client_message_id, content, created_at, temporary
+    SELECT id, sender_id, client_message_id, content, created_at, temporary, sequence_num, delivered_at, read_at
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC
@@ -659,28 +666,33 @@ type GetConversationForUserParams struct {
 }
 
 type GetConversationForUserRow struct {
-	ID                   string             `json:"id"`
-	Type                 string             `json:"type"`
-	Status               string             `json:"status"`
-	InitiatedBy          string             `json:"initiated_by"`
-	LastMessageSequence  int64              `json:"last_message_sequence"`
-	CreatedAt            pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
-	TempOn               bool               `json:"temp_on"`
-	LastReadSequence     int64              `json:"last_read_sequence"`
-	ReceiptSequence      int64              `json:"receipt_sequence"`
-	PeerID               string             `json:"peer_id"`
-	PeerUsername         *string            `json:"peer_username"`
-	PeerDisplayName      *string            `json:"peer_display_name"`
-	PeerBio              *string            `json:"peer_bio"`
-	PeerAvatarUrl        *string            `json:"peer_avatar_url"`
-	UnreadCount          int64              `json:"unread_count"`
-	LastMessageID        string             `json:"last_message_id"`
-	LastMessageSenderID  string             `json:"last_message_sender_id"`
-	LastMessageContent   string             `json:"last_message_content"`
-	LastMessageClientID  string             `json:"last_message_client_id"`
-	LastMessageCreatedAt pgtype.Timestamptz `json:"last_message_created_at"`
-	LastMessageTemporary bool               `json:"last_message_temporary"`
+	ID                     string             `json:"id"`
+	Type                   string             `json:"type"`
+	Status                 string             `json:"status"`
+	InitiatedBy            string             `json:"initiated_by"`
+	LastMessageSequence    int64              `json:"last_message_sequence"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	TempOn                 bool               `json:"temp_on"`
+	LastReadSequence       int64              `json:"last_read_sequence"`
+	ReceiptSequence        int64              `json:"receipt_sequence"`
+	Pinned                 bool               `json:"pinned"`
+	Muted                  bool               `json:"muted"`
+	PeerID                 string             `json:"peer_id"`
+	PeerUsername           *string            `json:"peer_username"`
+	PeerDisplayName        *string            `json:"peer_display_name"`
+	PeerBio                *string            `json:"peer_bio"`
+	PeerAvatarUrl          *string            `json:"peer_avatar_url"`
+	UnreadCount            int64              `json:"unread_count"`
+	LastMessageID          string             `json:"last_message_id"`
+	LastMessageSenderID    string             `json:"last_message_sender_id"`
+	LastMessageContent     string             `json:"last_message_content"`
+	LastMessageClientID    string             `json:"last_message_client_id"`
+	LastMessageCreatedAt   pgtype.Timestamptz `json:"last_message_created_at"`
+	LastMessageTemporary   bool               `json:"last_message_temporary"`
+	LastMessageSequenceNum int64              `json:"last_message_sequence_num"`
+	LastMessageDeliveredAt pgtype.Timestamptz `json:"last_message_delivered_at"`
+	LastMessageReadAt      pgtype.Timestamptz `json:"last_message_read_at"`
 }
 
 func (q *Queries) GetConversationForUser(ctx context.Context, arg GetConversationForUserParams) (GetConversationForUserRow, error) {
@@ -697,6 +709,8 @@ func (q *Queries) GetConversationForUser(ctx context.Context, arg GetConversatio
 		&i.TempOn,
 		&i.LastReadSequence,
 		&i.ReceiptSequence,
+		&i.Pinned,
+		&i.Muted,
 		&i.PeerID,
 		&i.PeerUsername,
 		&i.PeerDisplayName,
@@ -709,6 +723,9 @@ func (q *Queries) GetConversationForUser(ctx context.Context, arg GetConversatio
 		&i.LastMessageClientID,
 		&i.LastMessageCreatedAt,
 		&i.LastMessageTemporary,
+		&i.LastMessageSequenceNum,
+		&i.LastMessageDeliveredAt,
+		&i.LastMessageReadAt,
 	)
 	return i, err
 }
@@ -716,7 +733,7 @@ func (q *Queries) GetConversationForUser(ctx context.Context, arg GetConversatio
 const getConversationMember = `-- name: GetConversationMember :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
        receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
-       delivered_sequence, delivered_at, joined_at
+       delivered_sequence, delivered_at, joined_at, pinned, muted
 FROM conversation_members
 WHERE conversation_id = $1 AND user_id = $2
 `
@@ -739,6 +756,8 @@ type GetConversationMemberRow struct {
 	DeliveredSequence       int64              `json:"delivered_sequence"`
 	DeliveredAt             pgtype.Timestamptz `json:"delivered_at"`
 	JoinedAt                pgtype.Timestamptz `json:"joined_at"`
+	Pinned                  bool               `json:"pinned"`
+	Muted                   bool               `json:"muted"`
 }
 
 func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversationMemberParams) (GetConversationMemberRow, error) {
@@ -757,6 +776,8 @@ func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversation
 		&i.DeliveredSequence,
 		&i.DeliveredAt,
 		&i.JoinedAt,
+		&i.Pinned,
+		&i.Muted,
 	)
 	return i, err
 }
@@ -764,7 +785,7 @@ func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversation
 const getConversationMemberForUpdate = `-- name: GetConversationMemberForUpdate :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
        receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
-       delivered_sequence, delivered_at, joined_at
+       delivered_sequence, delivered_at, joined_at, pinned, muted
 FROM conversation_members
 WHERE conversation_id = $1 AND user_id = $2
 FOR UPDATE
@@ -788,6 +809,8 @@ type GetConversationMemberForUpdateRow struct {
 	DeliveredSequence       int64              `json:"delivered_sequence"`
 	DeliveredAt             pgtype.Timestamptz `json:"delivered_at"`
 	JoinedAt                pgtype.Timestamptz `json:"joined_at"`
+	Pinned                  bool               `json:"pinned"`
+	Muted                   bool               `json:"muted"`
 }
 
 func (q *Queries) GetConversationMemberForUpdate(ctx context.Context, arg GetConversationMemberForUpdateParams) (GetConversationMemberForUpdateRow, error) {
@@ -806,6 +829,8 @@ func (q *Queries) GetConversationMemberForUpdate(ctx context.Context, arg GetCon
 		&i.DeliveredSequence,
 		&i.DeliveredAt,
 		&i.JoinedAt,
+		&i.Pinned,
+		&i.Muted,
 	)
 	return i, err
 }
@@ -813,7 +838,7 @@ func (q *Queries) GetConversationMemberForUpdate(ctx context.Context, arg GetCon
 const getConversationMembers = `-- name: GetConversationMembers :many
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
        receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
-       delivered_sequence, delivered_at, joined_at
+       delivered_sequence, delivered_at, joined_at, pinned, muted
 FROM conversation_members
 WHERE conversation_id = $1
 ORDER BY joined_at ASC
@@ -832,6 +857,8 @@ type GetConversationMembersRow struct {
 	DeliveredSequence       int64              `json:"delivered_sequence"`
 	DeliveredAt             pgtype.Timestamptz `json:"delivered_at"`
 	JoinedAt                pgtype.Timestamptz `json:"joined_at"`
+	Pinned                  bool               `json:"pinned"`
+	Muted                   bool               `json:"muted"`
 }
 
 func (q *Queries) GetConversationMembers(ctx context.Context, conversationID string) ([]GetConversationMembersRow, error) {
@@ -856,6 +883,8 @@ func (q *Queries) GetConversationMembers(ctx context.Context, conversationID str
 			&i.DeliveredSequence,
 			&i.DeliveredAt,
 			&i.JoinedAt,
+			&i.Pinned,
+			&i.Muted,
 		); err != nil {
 			return nil, err
 		}
@@ -1296,6 +1325,8 @@ SELECT
     c.temp_on,
     cm.last_read_sequence,
     cm.receipt_sequence,
+    cm.pinned,
+    cm.muted,
     (CASE WHEN c.user_a_id = $1::uuid THEN c.user_b_id ELSE c.user_a_id END)::uuid AS peer_id,
     u.username AS peer_username,
     u.display_name AS peer_display_name,
@@ -1314,12 +1345,17 @@ SELECT
     COALESCE(lm.content, '')::text AS last_message_content,
     COALESCE(lm.client_message_id::text, '')::text AS last_message_client_id,
     lm.created_at AS last_message_created_at,
-    COALESCE(lm.temporary, false)::boolean AS last_message_temporary
+    COALESCE(lm.temporary, false)::boolean AS last_message_temporary,
+    COALESCE(lm.sequence_num, 0)::bigint AS last_message_sequence_num,
+    -- The same stored times the thread shows, so a block or a receipts change
+    -- never turns an old tick backwards.
+    lm.delivered_at AS last_message_delivered_at,
+    lm.read_at AS last_message_read_at
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = $1::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, client_message_id, content, created_at, temporary
+    SELECT id, sender_id, client_message_id, content, created_at, temporary, sequence_num, delivered_at, read_at
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC
@@ -1329,28 +1365,33 @@ ORDER BY c.updated_at DESC
 `
 
 type ListConversationsForUserRow struct {
-	ID                   string             `json:"id"`
-	Type                 string             `json:"type"`
-	Status               string             `json:"status"`
-	InitiatedBy          string             `json:"initiated_by"`
-	LastMessageSequence  int64              `json:"last_message_sequence"`
-	CreatedAt            pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
-	TempOn               bool               `json:"temp_on"`
-	LastReadSequence     int64              `json:"last_read_sequence"`
-	ReceiptSequence      int64              `json:"receipt_sequence"`
-	PeerID               string             `json:"peer_id"`
-	PeerUsername         *string            `json:"peer_username"`
-	PeerDisplayName      *string            `json:"peer_display_name"`
-	PeerBio              *string            `json:"peer_bio"`
-	PeerAvatarUrl        *string            `json:"peer_avatar_url"`
-	UnreadCount          int64              `json:"unread_count"`
-	LastMessageID        string             `json:"last_message_id"`
-	LastMessageSenderID  string             `json:"last_message_sender_id"`
-	LastMessageContent   string             `json:"last_message_content"`
-	LastMessageClientID  string             `json:"last_message_client_id"`
-	LastMessageCreatedAt pgtype.Timestamptz `json:"last_message_created_at"`
-	LastMessageTemporary bool               `json:"last_message_temporary"`
+	ID                     string             `json:"id"`
+	Type                   string             `json:"type"`
+	Status                 string             `json:"status"`
+	InitiatedBy            string             `json:"initiated_by"`
+	LastMessageSequence    int64              `json:"last_message_sequence"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	TempOn                 bool               `json:"temp_on"`
+	LastReadSequence       int64              `json:"last_read_sequence"`
+	ReceiptSequence        int64              `json:"receipt_sequence"`
+	Pinned                 bool               `json:"pinned"`
+	Muted                  bool               `json:"muted"`
+	PeerID                 string             `json:"peer_id"`
+	PeerUsername           *string            `json:"peer_username"`
+	PeerDisplayName        *string            `json:"peer_display_name"`
+	PeerBio                *string            `json:"peer_bio"`
+	PeerAvatarUrl          *string            `json:"peer_avatar_url"`
+	UnreadCount            int64              `json:"unread_count"`
+	LastMessageID          string             `json:"last_message_id"`
+	LastMessageSenderID    string             `json:"last_message_sender_id"`
+	LastMessageContent     string             `json:"last_message_content"`
+	LastMessageClientID    string             `json:"last_message_client_id"`
+	LastMessageCreatedAt   pgtype.Timestamptz `json:"last_message_created_at"`
+	LastMessageTemporary   bool               `json:"last_message_temporary"`
+	LastMessageSequenceNum int64              `json:"last_message_sequence_num"`
+	LastMessageDeliveredAt pgtype.Timestamptz `json:"last_message_delivered_at"`
+	LastMessageReadAt      pgtype.Timestamptz `json:"last_message_read_at"`
 }
 
 func (q *Queries) ListConversationsForUser(ctx context.Context, userID string) ([]ListConversationsForUserRow, error) {
@@ -1373,6 +1414,8 @@ func (q *Queries) ListConversationsForUser(ctx context.Context, userID string) (
 			&i.TempOn,
 			&i.LastReadSequence,
 			&i.ReceiptSequence,
+			&i.Pinned,
+			&i.Muted,
 			&i.PeerID,
 			&i.PeerUsername,
 			&i.PeerDisplayName,
@@ -1385,6 +1428,9 @@ func (q *Queries) ListConversationsForUser(ctx context.Context, userID string) (
 			&i.LastMessageClientID,
 			&i.LastMessageCreatedAt,
 			&i.LastMessageTemporary,
+			&i.LastMessageSequenceNum,
+			&i.LastMessageDeliveredAt,
+			&i.LastMessageReadAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1946,6 +1992,33 @@ func (q *Queries) ScheduleOutboxRetry(ctx context.Context, arg ScheduleOutboxRet
 		arg.ID,
 		arg.WorkerID,
 		arg.ClaimToken,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setConversationPreferences = `-- name: SetConversationPreferences :execrows
+UPDATE conversation_members
+SET pinned = COALESCE($1::boolean, pinned),
+    muted = COALESCE($2::boolean, muted)
+WHERE conversation_id = $3::uuid AND user_id = $4::uuid
+`
+
+type SetConversationPreferencesParams struct {
+	Pinned         *bool  `json:"pinned"`
+	Muted          *bool  `json:"muted"`
+	ConversationID string `json:"conversation_id"`
+	UserID         string `json:"user_id"`
+}
+
+func (q *Queries) SetConversationPreferences(ctx context.Context, arg SetConversationPreferencesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setConversationPreferences,
+		arg.Pinned,
+		arg.Muted,
+		arg.ConversationID,
+		arg.UserID,
 	)
 	if err != nil {
 		return 0, err

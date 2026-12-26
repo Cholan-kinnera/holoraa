@@ -28,8 +28,10 @@ import {
   markConversationDeliveredAction,
   markConversationReadAction,
   sendMessageAction,
+  setConversationPreferencesAction,
 } from "@/app/app/messages/actions";
 import type { User } from "@/lib/auth/flows";
+import { draftKey, writeDraft, clearOtherDrafts } from "@/lib/drafts";
 import type { Conversation, Message } from "./flows";
 import {
   generateUuid,
@@ -82,6 +84,11 @@ export interface MessagingContextValue extends MessagingState {
   /** Deletes one of your own messages for everyone. */
   deleteMessage: (conversationId: string, messageId: string) => Promise<{ ok: boolean; error?: string }>;
   markAsRead: (conversationId: string) => Promise<void>;
+  /** Pins or mutes a chat for me only. */
+  setPreferences: (
+    conversationId: string,
+    preferences: { pinned?: boolean; muted?: boolean },
+  ) => Promise<{ ok: boolean; error?: string }>;
   refreshConversations: () => Promise<void>;
   reconnectRealtime: () => void;
 }
@@ -233,13 +240,14 @@ export function MessagingProvider({
   }, [realtime.state, realtime.error]);
 
   const feel = useChatFeel(realtime.subscribe, realtime.sendAway, user.id);
+  useEffect(() => clearOtherDrafts(user.id), [user.id]);
   useChatRoom(realtime.subscribe, realtime.sendChat, state.activeConversationId);
-  useMessageAlerts(
-    realtime.subscribe,
-    user.id,
-    state.activeConversationId,
-    state.conversations.reduce((sum, c) => sum + c.unreadCount, 0),
-  );
+  useMessageAlerts(realtime.subscribe, user.id, state.activeConversationId, state.conversations);
+
+  // A draft is never kept while temp chat is on in that chat.
+  useEffect(() => {
+    for (const c of state.conversations) if (c.tempOn) writeDraft(draftKey(user.id, c.id), "");
+  }, [state.conversations, user.id]);
 
   // Subscribe to typed realtime events. `subscribe` is stable, so this runs once
   // (depending on the whole `realtime` object re-subscribed on every render).
@@ -875,6 +883,22 @@ export function MessagingProvider({
     }
   }, []);
 
+  const setPreferences = useCallback(
+    async (conversationId: string, { pinned, muted }: { pinned?: boolean; muted?: boolean }) => {
+      try {
+        const res = await setConversationPreferencesAction(conversationId, pinned, muted);
+        if (!res.ok) return { ok: false, error: res.message };
+        dispatch({ type: "PREFERENCES_UPDATED", conversationId, pinned, muted });
+        // A list fetch already in flight may carry the old flags; read once more.
+        void refreshConversations();
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "Couldn't save that. Try again." };
+      }
+    },
+    [refreshConversations],
+  );
+
   // Derived states
   const activeConversation = useMemo(() => {
     if (!state.activeConversationId) return null;
@@ -908,6 +932,7 @@ export function MessagingProvider({
       declineRequest,
       deleteMessage,
       markAsRead,
+      setPreferences,
       refreshConversations,
       reconnectRealtime: realtime.reconnect,
       sendTyping: realtime.sendTyping,
@@ -928,6 +953,7 @@ export function MessagingProvider({
       declineRequest,
       deleteMessage,
       markAsRead,
+      setPreferences,
       refreshConversations,
       realtime.reconnect,
       realtime.sendTyping,

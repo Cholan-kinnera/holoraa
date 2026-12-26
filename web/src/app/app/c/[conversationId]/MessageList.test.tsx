@@ -106,21 +106,43 @@ describe("MessageList", () => {
     expect(bubble?.textContent).toBe("<b>hi</b>\nthere");
   });
 
-  it("deletes my own message only after I confirm", async () => {
+  it("deletes my own message from its menu, only after I confirm", async () => {
     const mine = msg(ME, 5);
     const theirs = msg(BOB, 6);
     const onDelete = vi.fn().mockResolvedValue({ ok: true });
     act(() => root.render(<MessageList messages={[mine, theirs]} currentUserId={ME} onDelete={onDelete} />));
+    const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === text);
+    const options = container.querySelectorAll<HTMLButtonElement>('button[aria-label="Message options"]');
 
-    const buttons = container.querySelectorAll<HTMLButtonElement>('button[aria-label="Delete message"]');
-    expect(buttons).toHaveLength(1);
-    act(() => buttons[0]!.click());
+    // Theirs (the second) can be copied, not deleted.
+    act(() => options[1]!.click());
+    expect(button("Copy")).toBeDefined();
+    expect(button("Delete for everyone")).toBeUndefined();
+    act(() => options[1]!.click());
+
+    act(() => options[0]!.click());
+    act(() => button("Delete for everyone")!.click());
     expect(onDelete).not.toHaveBeenCalled();
     expect(container.textContent).toContain("Delete for everyone?");
 
-    const confirm = Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "Delete")!;
-    await act(async () => confirm.click());
+    await act(async () => button("Delete")!.click());
     expect(onDelete).toHaveBeenCalledWith(mine.id);
     expect(container.textContent).not.toContain("Delete for everyone?");
+  });
+
+  it.each([
+    ["right-click", new MouseEvent("contextmenu", { bubbles: true, cancelable: true })],
+    ["Enter", new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })],
+  ])("opens the menu with %s and closes it with Escape, giving focus back", (_, event) => {
+    act(() => root.render(<MessageList messages={[msg(BOB, 0)]} currentUserId={ME} onReply={vi.fn()} />));
+    const bubble = container.querySelector<HTMLElement>(".msg")!;
+    act(() => bubble.focus());
+    act(() => void bubble.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(true);
+    expect(container.querySelector('[aria-label="Message options"].popover')?.contains(document.activeElement)).toBe(true);
+
+    act(() => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+    expect(container.querySelector(".popover")).toBeNull();
+    expect(document.activeElement).toBe(bubble);
   });
 });

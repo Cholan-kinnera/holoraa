@@ -78,7 +78,7 @@ test.describe("M12b: chat feel", () => {
     await expect(a.locator("a.conv-row .conv-row__preview")).toHaveText("yes, one o'clock");
 
     // Alice reacts to the reply; Bob sees it, Alice can take it back.
-    await threadA.locator(".msg-row", { hasText: "one o'clock" }).getByRole("button", { name: "React" }).click();
+    await threadA.locator(".msg-row", { hasText: "one o'clock" }).getByRole("button", { name: "Message options" }).click();
     await threadA.getByRole("button", { name: "👍" }).click();
     await expect(threadB.locator(".msg-reaction")).toHaveText("👍");
     await expect(threadA.locator(".msg-reaction")).toHaveText("👍");
@@ -98,7 +98,7 @@ test.describe("M12b: chat feel", () => {
     await expect(threadA.getByRole("textbox")).toBeFocused();
     await threadA.getByRole("button", { name: "Cancel" }).click();
 
-    // Phone gestures: swipe to reply, hold for reactions, tap twice for a heart.
+    // Phone gestures: swipe to reply, hold for the menu, tap twice for a heart.
     const bubble = threadB.locator(".msg", { hasText: "lunch tomorrow?" }).first();
     const touch = (type: string, x = 100) => bubble.dispatchEvent(type, { pointerType: "touch", clientX: x, clientY: 100 });
     await touch("pointerdown");
@@ -126,7 +126,8 @@ test.describe("M12b: chat feel", () => {
     await threadA.getByRole("button", { name: "Close" }).click();
 
     // Temp chat: messages go when either person leaves; older ones stay.
-    await threadA.getByRole("button", { name: "Temp chat" }).click();
+    await threadA.getByRole("button", { name: "Chat options" }).click();
+    await threadA.getByRole("button", { name: "Turn temp chat on" }).click();
     await expect(threadB.locator(".temp-banner")).toBeVisible();
     await threadA.getByRole("textbox").fill("this will vanish");
     await threadA.getByRole("button", { name: "Send message" }).click();
@@ -146,7 +147,8 @@ test.describe("M12b: chat feel", () => {
     await expect(threadA.getByText("gone on reload")).toHaveCount(0);
     await expect(threadB.locator(".msg", { hasText: "one o'clock" })).toBeVisible();
     await expect(threadB.getByText("gone on reload")).toHaveCount(0);
-    await threadA.getByRole("button", { name: "Temp chat" }).click();
+    await threadA.getByRole("button", { name: "Chat options" }).click();
+    await threadA.getByRole("button", { name: "Turn temp chat off" }).click();
     await expect(threadB.locator(".temp-banner")).toHaveCount(0);
 
     // Alice shares a note; Bob sees it on his chat list and answers it.

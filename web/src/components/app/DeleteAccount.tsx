@@ -3,6 +3,7 @@
 import { useActionState, useId, useState } from "react";
 
 import { deleteAccountAction, type DeleteAccountState } from "@/app/app/actions";
+import { clearDrafts } from "@/lib/drafts";
 import { wipeDevice } from "@/lib/e2e/client";
 
 const INITIAL: DeleteAccountState = { message: null };
@@ -27,6 +28,7 @@ export function DeleteAccount({ username, userId }: { username: string; userId: 
         <form
           action={async (formData) => {
             // The server deletes the device keys with the account; this clears the browser's copy.
+            clearDrafts(userId);
             await wipeDevice(userId, false);
             action(formData);
           }}

@@ -47,7 +47,12 @@ export default function PrivacyPage() {
           </li>
           <li>
             Temp chat messages only until either of you leaves the chat (after 1 minute if the app is only hidden or
-            the connection drops). Screenshots and copies can&apos;t be prevented.
+            the connection drops). Screenshots and copies can&apos;t be prevented. You turn it on or off from the
+            chat&apos;s ⋯ menu, or on a phone by pulling up past the newest message.
+          </li>
+          <li>
+            Unsent drafts stay in this browser only. They are not sent to us, and signing out deletes them. Nothing is
+            kept while temp chat is on.
           </li>
           <li>
             Your note, if you write one, for 24 hours. The people you chat with can see it; it is not end-to-end
