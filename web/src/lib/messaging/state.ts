@@ -222,7 +222,8 @@ export function reconcileMessages(
       updated[existingOptimisticIndex] = {
         ...opt,
         ...incoming,
-        isOptimistic: false,
+        // A retry is still waiting; only a confirmed message is not.
+        isOptimistic: !!incoming.isOptimistic,
         error: undefined,
       };
     }
