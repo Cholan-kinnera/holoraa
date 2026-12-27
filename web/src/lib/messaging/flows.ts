@@ -838,6 +838,22 @@ export async function setChatLook(
   });
 }
 
+export async function setNickname(
+  client: ApiClient,
+  input: { origin: string; cookieHeader: string | null; csrfToken: string; conversationId: string; nickname: string },
+): Promise<FlowResult> {
+  return attempt(async (): Promise<FlowResult> => {
+    const { error, response } = await client.PUT("/v1/conversations/{id}/nickname", {
+      params: { path: { id: input.conversationId } },
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+      body: { nickname: input.nickname },
+    });
+    if (response.status === 204) return { ok: true };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
+  });
+}
+
 export async function setConversationPreferences(
   client: ApiClient,
   input: {

@@ -5,6 +5,7 @@ import { cache } from "react";
 
 import { getConversationAction, getMessagesAction } from "@/app/app/messages/actions";
 import { getSession } from "@/lib/auth/server";
+import { chatName } from "@/lib/messaging/look";
 import { validateUuid } from "@/lib/messaging/validation";
 
 import { ConversationView } from "./ConversationView";
@@ -25,8 +26,7 @@ export async function generateMetadata({
   if (validateUuid(conversationId, "conversation ID")) return fallback;
   const res = await loadConversation(conversationId);
   if (!res.ok) return fallback;
-  const { peer } = res.conversation;
-  return { title: peer.displayName || `@${peer.username}` };
+  return { title: chatName(res.conversation) };
 }
 
 export default async function ConversationDetailPage({

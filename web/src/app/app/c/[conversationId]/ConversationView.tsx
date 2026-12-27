@@ -5,10 +5,9 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useCalls } from "@/components/app/Calls";
-import { ChatPreferenceItems } from "@/components/app/ChatPreferenceItems";
 import { MessageText } from "@/components/app/MessageText";
 import { keepMessageAction, setTempChatAction } from "@/app/app/messages/actions";
-import { ChatLook } from "./ChatLook";
+import { ChatDetails } from "./ChatDetails";
 import { useNotes } from "@/components/app/Notes";
 import { playSound } from "@/lib/sounds";
 import { useOpenProfile } from "@/components/app/OpenProfile";
@@ -17,10 +16,10 @@ import { targetKey } from "@/lib/messaging/reply";
 import type { UiMessage } from "@/lib/messaging/state";
 import { Avatar } from "@/components/ui/Avatar";
 import { Phone } from "@/components/ui/Icons";
-import { Popover } from "@/components/ui/Popover";
 import { draftKey } from "@/lib/drafts";
 import type { Conversation, Message } from "@/lib/messaging/flows";
 import type { RealtimeConnectionState } from "@/lib/messaging/realtime-types";
+import { chatName, ownName } from "@/lib/messaging/look";
 import { useChatNotices } from "@/lib/messaging/useChatNotices";
 import { useMessaging } from "@/lib/messaging/useMessaging";
 
@@ -101,9 +100,8 @@ export function ConversationView({
   // A deleted message can no longer be answered.
   const replying =
     replyTo?.chat === conversationId && activeMessages.some((m) => m.id === replyTo.message.id) ? replyTo.message : null;
-  // The conversation whose "more" menu is open.
-  const [menuFor, setMenuFor] = useState<string | null>(null);
-  const [lookFor, setLookFor] = useState<string | null>(null);
+  // The conversation whose details panel is open.
+  const [detailsFor, setDetailsFor] = useState<string | null>(null);
   // A note being answered. It travels inside the encrypted message.
   // Gone once the note expires or changes.
   const peerNote = notes[initialConversation.peer.id];
@@ -166,7 +164,7 @@ export function ConversationView({
 
   const conversation = activeConversation ?? initialConversation;
   const peer = conversation.peer;
-  const peerName = peer.displayName || peer.username;
+  const peerName = chatName(conversation);
   // Pagination exists once this conversation's first page is in state. Until
   // then (including the server render) show a placeholder, so timestamps are
   // only ever formatted in the viewer's own time zone.
@@ -253,7 +251,6 @@ export function ConversationView({
       });
   };
   const pull = usePullUp(conversation.status === "accepted", toggleTemp);
-  const menuOpen = menuFor === conversationId;
 
   return (
     <section
@@ -276,7 +273,7 @@ export function ConversationView({
           onClick={() => openProfile(peer.username)}
           title="View profile"
         >
-          <Avatar src={peer.avatarUrl} alt={peerName} size="lg" />
+          <Avatar src={peer.avatarUrl} alt={ownName(peer)} size="lg" />
           <span className="thread__who">
             <h1 id="active-chat-title" className="thread__name">
               {peerName}
@@ -308,7 +305,7 @@ export function ConversationView({
           <Encryption
             conversationId={conversationId}
             peerId={peer.id}
-            peerName={peerName}
+            peerName={ownName(peer)}
             open={encryptionFor === conversationId}
             onOpenChange={setEncryptionOpen}
           />
@@ -323,55 +320,25 @@ export function ConversationView({
               <button
                 type="button"
                 className={conversation.tempOn ? "thread__more-btn thread__more-btn--temp" : "thread__more-btn"}
-                aria-label="Chat options"
-                title="Chat options"
-                aria-expanded={menuOpen}
-                onClick={() => setMenuFor(menuOpen ? null : conversationId)}
+                aria-label="Chat details"
+                title="Chat details"
+                aria-haspopup="dialog"
+                onClick={() => setDetailsFor(conversationId)}
               >
                 ⋯
               </button>
-              {menuOpen && (
-                <Popover label="Chat options" className="thread__menu" onClose={() => setMenuFor(null)}>
-                  {conversation.status === "accepted" && (
-                    <button
-                      type="button"
-                      disabled={tempBusy}
-                      onClick={() => {
-                        setMenuFor(null);
-                        toggleTemp();
-                      }}
-                    >
-                      {conversation.tempOn ? "Turn temp chat off" : "Turn temp chat on"}
-                    </button>
-                  )}
-                  {conversation.status === "accepted" && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuFor(null);
-                        setLookFor(conversationId);
-                      }}
-                    >
-                      Chat look
-                    </button>
-                  )}
-                  {conversation.status === "accepted" && (
-                    <Link href={`/app/c/${conversationId}/holorie`}>Our Holorie</Link>
-                  )}
-                  <ChatPreferenceItems conversation={conversation} onDone={() => setMenuFor(null)} />
-                </Popover>
-              )}
             </div>
           )}
         </div>
       </header>
 
-      {lookFor === conversationId && (
-        <ChatLook
-          conversationId={conversationId}
-          theme={conversation.theme ?? "default"}
-          wallpaper={conversation.wallpaper ?? "default"}
-          onClose={() => setLookFor(null)}
+      {detailsFor === conversationId && (
+        <ChatDetails
+          conversation={conversation}
+          tempBusy={tempBusy}
+          onToggleTemp={toggleTemp}
+          onViewProfile={() => openProfile(peer.username)}
+          onClose={() => setDetailsFor(null)}
         />
       )}
 
@@ -406,7 +373,7 @@ export function ConversationView({
             <ThreadGhosts />
           ) : activeMessages.length === 0 ? (
             <div className="thread__empty thread__empty--hello">
-              <Avatar src={peer.avatarUrl} alt={peerName} size="2xl" />
+              <Avatar src={peer.avatarUrl} alt={ownName(peer)} size="2xl" />
               <p className="thread__empty-title">Say hello to {peerName}</p>
               <p>No messages yet. Your conversation starts here.</p>
               <EncryptionNotice onOpen={() => setEncryptionOpen(true)} />
@@ -441,7 +408,8 @@ export function ConversationView({
                 reactions={reactions[conversationId]}
                 notices={shownNotices}
                 peerName={peerName}
-                onChangeLook={conversation.status === "accepted" ? () => setLookFor(conversationId) : undefined}
+                peerOwnName={ownName(peer)}
+                onChangeDetails={conversation.status === "accepted" ? () => setDetailsFor(conversationId) : undefined}
                 {...(conversation.status === "accepted"
                   ? {
                       onKeep: (message: UiMessage) => {
@@ -475,7 +443,7 @@ export function ConversationView({
       )}
       {typing[conversationId] && (
         <div className="typing-peek" aria-hidden="true">
-          <Avatar src={peer.avatarUrl} alt={peerName} size="lg" />
+          <Avatar src={peer.avatarUrl} alt={ownName(peer)} size="lg" />
           <span className="typing-peek__dots">
             <i />
             <i />

@@ -104,6 +104,9 @@ type Conversation struct {
 	// Theme and Wallpaper are the chat's shared look.
 	Theme     string `json:"theme"`
 	Wallpaper string `json:"wallpaper"`
+	// Nickname is what the caller calls the peer here, MyNickname the reverse. Empty means none.
+	Nickname   string `json:"nickname"`
+	MyNickname string `json:"myNickname"`
 	// Pinned and Muted are the caller's own choices.
 	Pinned bool `json:"pinned"`
 	Muted  bool `json:"muted"`
@@ -1513,6 +1516,8 @@ func convFromRow(r dbstore.GetConversationForUserRow) Conversation {
 		TempOn:              r.TempOn,
 		Theme:               r.Theme,
 		Wallpaper:           r.Wallpaper,
+		Nickname:            r.Nickname,
+		MyNickname:          r.MyNickname,
 		Peer:                PeerProfile{ID: r.PeerID, Username: peer, DisplayName: r.PeerDisplayName, Bio: r.PeerBio, AvatarURL: r.PeerAvatarUrl},
 		LastMessage:         snippet, UnreadCount: r.UnreadCount,
 		Pinned: r.Pinned, Muted: r.Muted,

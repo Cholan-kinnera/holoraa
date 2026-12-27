@@ -36,9 +36,8 @@ test.describe("M18: chat looks", () => {
       await expect(page.locator('section.thread:visible[data-connection-state="CONNECTED"]')).toBeVisible();
     }
 
-    await b.getByRole("button", { name: "Chat options" }).click();
-    await b.getByRole("button", { name: "Chat look" }).click();
-    const dialog = b.getByRole("dialog", { name: "Chat look" });
+    await b.getByRole("button", { name: "Chat details" }).click();
+    const dialog = b.getByRole("dialog", { name: "Chat details" });
     await dialog.getByText("Forest").click();
     await expect(dialog.getByRole("radio", { name: "Forest" })).toBeChecked();
     await dialog.getByText("Aurora").click();
@@ -61,7 +60,7 @@ test.describe("M18: chat looks", () => {
     const line = a.locator(".thread-event", { hasText: "changed the wallpaper to Aurora" });
     await expect(line).toContainText("Ben Look");
     await line.getByRole("button", { name: "Change" }).click();
-    await a.getByRole("dialog", { name: "Chat look" }).getByRole("button", { name: "Done" }).click();
+    await a.getByRole("dialog", { name: "Chat details" }).getByRole("button", { name: "Done" }).click();
     await expect(b.locator("section.thread:visible").getByText("new colours")).toBeVisible();
     await a.reload();
     await expect(a.locator("section.thread:visible")).toHaveAttribute("data-chat-theme", "forest");

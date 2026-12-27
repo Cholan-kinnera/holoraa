@@ -1,5 +1,6 @@
 "use client";
 
+import { chatName, ownName } from "@/lib/messaging/look";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -38,7 +39,7 @@ export function PeopleRow() {
         </button>
       </li>
       {people.map((c) => {
-        const name = c.peer.displayName?.trim() || c.peer.username;
+        const name = chatName(c);
         return (
           <li key={c.id}>
             <Link
@@ -61,7 +62,7 @@ export function PeopleRow() {
                 className={`people-row__ring${online(c.peer.id) ? " people-row__ring--online" : ""}${presence[c.peer.id]?.away ? " people-row__ring--away" : ""}`}
                 aria-hidden="true"
               >
-                <Avatar src={c.peer.avatarUrl} alt={name} size="lg" />
+                <Avatar src={c.peer.avatarUrl} alt={ownName(c.peer)} size="lg" />
               </span>
               <span className="people-row__name">{name.split(" ")[0]}</span>
               {(online(c.peer.id) === 1 || presence[c.peer.id]?.away) && (

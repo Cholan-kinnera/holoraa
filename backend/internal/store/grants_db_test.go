@@ -57,6 +57,7 @@ func TestRuntimeRoleCanDoWhatTheCodeDoes(t *testing.T) {
 	exec("SET LOCAL ROLE holoraa_app")
 	exec("UPDATE conversations SET temp_on = true WHERE false")
 	exec("UPDATE conversations SET theme = 'ocean', wallpaper = 'grid' WHERE false")
+	exec("UPDATE conversations SET nickname_a = 'x', nickname_b = 'y' WHERE false")
 	exec("UPDATE conversations SET status = 'accepted', accepted_at = now(), updated_at = now() WHERE false")
 	exec("UPDATE users SET last_seen_at = now() WHERE false")
 	exec("SELECT 1 FROM conversation_members WHERE false FOR UPDATE")

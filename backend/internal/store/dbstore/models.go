@@ -62,6 +62,10 @@ type Conversation struct {
 	TempOn              bool               `json:"temp_on"`
 	Theme               string             `json:"theme"`
 	Wallpaper           string             `json:"wallpaper"`
+	// What user_b calls user_a in this chat
+	NicknameA string `json:"nickname_a"`
+	// What user_a calls user_b in this chat
+	NicknameB string `json:"nickname_b"`
 }
 
 type ConversationMember struct {

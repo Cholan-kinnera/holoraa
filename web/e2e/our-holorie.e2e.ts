@@ -66,7 +66,7 @@ test.describe("M15f: Our Holorie", () => {
       [a, threadA, "desktop"],
       [b, threadB, "phone"],
     ] as const) {
-      await thread.getByRole("button", { name: "Chat options" }).click();
+      await thread.getByRole("button", { name: "Chat details" }).click();
       await thread.getByRole("link", { name: "Our Holorie" }).click();
       await expect(page).toHaveURL(new RegExp(`${chat}/holorie$`));
       await expect(page.locator(".kept")).toContainText(text);

@@ -86,7 +86,8 @@ export function MessageList({
   plain = false,
   notices,
   peerName = "",
-  onChangeLook,
+  peerOwnName = peerName,
+  onChangeDetails,
 }: {
   messages: UiMessage[];
   currentUserId: string | null;
@@ -104,7 +105,9 @@ export function MessageList({
   /** Lines about changes to the chat, oldest first. */
   notices?: ChatNotice[];
   peerName?: string;
-  onChangeLook?: () => void;
+  /** Their own name, when a nickname is shown instead. */
+  peerOwnName?: string;
+  onChangeDetails?: () => void;
 }) {
   const items = useMemo(
     () => buildThread(messages, currentUserId, undefined, undefined, notices),
@@ -164,9 +167,9 @@ export function MessageList({
           const { notice } = item;
           return (
             <li key={item.key} className="thread-event" title={formatFullTimestamp(notice.createdAt)}>
-              {noticeText(notice, notice.userId === currentUserId ? "You" : peerName)}
-              {onChangeLook && notice.id === newestNotice && (
-                <button type="button" className="link-button" onClick={onChangeLook}>
+              {noticeText(notice, notice.userId === currentUserId, { name: peerName, ownName: peerOwnName })}
+              {onChangeDetails && notice.id === newestNotice && (
+                <button type="button" className="link-button" onClick={onChangeDetails}>
                   Change
                 </button>
               )}

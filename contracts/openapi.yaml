@@ -532,11 +532,51 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
 
+  /v1/conversations/{id}/nickname:
+    put:
+      operationId: setNickname
+      summary: Set what the caller calls the other person in this chat
+      description: Seen by both people, in this chat only. Accepted, unblocked chats only. Not end-to-end encrypted.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [nickname]
+              properties:
+                nickname:
+                  type: string
+                  maxLength: 40
+                  description: Empty removes the nickname.
+      responses:
+        "204":
+          description: Saved.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
   /v1/conversations/{id}/notices:
     get:
       operationId: listChatNotices
       summary: Lines about changes to a chat
-      description: Who changed the theme or wallpaper, for the two people in the conversation only. Not end-to-end encrypted; never holds message text.
+      description: Who changed the theme, wallpaper or a nickname, for the two people in the conversation only. Not end-to-end encrypted; never holds message text.
       security:
         - sessionCookie: []
       parameters:
@@ -2158,11 +2198,11 @@ components:
           type: string
           format: uuid
           description: Who made the change.
-        kind: { type: string, enum: [theme, wallpaper] }
+        kind: { type: string, enum: [theme, wallpaper, nickname] }
         value:
           type: string
           maxLength: 64
-          description: The new theme or wallpaper.
+          description: The new theme, wallpaper or nickname. The nickname is the other person's, and empty when it was removed.
         createdAt: { type: string, format: date-time }
     ChatTheme:
       type: string
@@ -2181,6 +2221,14 @@ components:
           $ref: "#/components/schemas/ChatTheme"
         wallpaper:
           $ref: "#/components/schemas/ChatWallpaper"
+        nickname:
+          type: string
+          maxLength: 40
+          description: What the caller calls the other person in this chat. Empty means none.
+        myNickname:
+          type: string
+          maxLength: 40
+          description: What the other person calls the caller in this chat. Empty means none.
         id:
           type: string
           format: uuid
