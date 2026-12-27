@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { setChatLookAction } from "@/app/app/messages/actions";
 import { CHAT_THEMES, CHAT_WALLPAPERS, type ChatTheme, type ChatWallpaper } from "@/lib/messaging/look";
+import { useMessaging } from "@/lib/messaging/useMessaging";
 
-/** Picks the chat's theme and wallpaper. The change arrives back as an event, for both people. */
+/** Picks the chat's theme and wallpaper. The other person gets the change as an event. */
 export function ChatLook({
   conversationId,
   theme,
@@ -21,6 +22,7 @@ export function ChatLook({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => ref.current?.showModal(), []);
+  const { applyLook } = useMessaging();
 
   const pick = (nextTheme: ChatTheme, nextWallpaper: ChatWallpaper) => {
     setBusy(true);
@@ -29,7 +31,8 @@ export function ChatLook({
       .catch(() => ({ ok: false as const, message: "Couldn’t change the look." }))
       .then((res) => {
         setBusy(false);
-        if (!res.ok) setError(res.message);
+        if (res.ok) applyLook(conversationId, nextTheme, nextWallpaper);
+        else setError(res.message);
       });
   };
 

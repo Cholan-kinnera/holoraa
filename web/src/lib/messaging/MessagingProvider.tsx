@@ -50,6 +50,7 @@ import {
   type MessagingState,
   type UiMessage,
 } from "./state";
+import type { ChatTheme, ChatWallpaper } from "./look";
 
 export interface MessagingContextValue extends MessagingState {
   presence: ReturnType<typeof useChatFeel>["presence"];
@@ -62,6 +63,8 @@ export interface MessagingContextValue extends MessagingState {
   activeMessages: UiMessage[];
   pendingRequestsCount: number;
   selectConversation: (conversationId: string | null) => void;
+  /** Shows a saved look at once; the socket event may be late or lost. */
+  applyLook: (conversationId: string, theme: ChatTheme, wallpaper: ChatWallpaper) => void;
   hydrateConversationMessages: (
     conversationId: string,
     messages: Message[],
@@ -570,6 +573,10 @@ export function MessagingProvider({
     };
   }, [refreshConversations]);
 
+  const applyLook = useCallback((conversationId: string, theme: ChatTheme, wallpaper: ChatWallpaper) => {
+    dispatch({ type: "LOOK_UPDATED", conversationId, theme, wallpaper });
+  }, []);
+
   // 2. Select conversation
   const selectConversation = useCallback((conversationId: string | null) => {
     dispatch({ type: "SELECT_CONVERSATION", conversationId });
@@ -930,6 +937,7 @@ export function MessagingProvider({
       activeMessages,
       pendingRequestsCount,
       selectConversation,
+      applyLook,
       hydrateConversationMessages,
       loadConversationMessages,
       loadOlderMessages,
@@ -953,6 +961,7 @@ export function MessagingProvider({
       activeMessages,
       pendingRequestsCount,
       selectConversation,
+      applyLook,
       hydrateConversationMessages,
       loadConversationMessages,
       loadOlderMessages,
