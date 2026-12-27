@@ -1,5 +1,7 @@
 import type { components } from "@/lib/api/schema";
 
+type ChatNotice = components["schemas"]["ChatNotice"];
+
 export type ChatTheme = components["schemas"]["ChatTheme"];
 export type ChatWallpaper = components["schemas"]["ChatWallpaper"];
 
@@ -19,3 +21,10 @@ export const CHAT_WALLPAPERS = [
   { id: "dusk", label: "Dusk" },
   { id: "grid", label: "Grid" },
 ] as const satisfies ReadonlyArray<{ id: ChatWallpaper; label: string }>;
+
+/** "Ana changed the theme to Forest". */
+export function noticeText(notice: ChatNotice, name: string): string {
+  const choices: ReadonlyArray<{ id: string; label: string }> = notice.kind === "theme" ? CHAT_THEMES : CHAT_WALLPAPERS;
+  const label = choices.find((c) => c.id === notice.value)?.label;
+  return `${name} changed the ${notice.kind}${label ? ` to ${label}` : ""}`;
+}

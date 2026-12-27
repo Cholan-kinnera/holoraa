@@ -94,6 +94,21 @@ test.describe("M15d: chat essentials", () => {
     await b.locator("a.conv-row").first().click();
     await expect(rowBob.getByRole("img", { name: "Read" })).toBeVisible();
 
+    // Also read when it lands while Bob's app is still connecting: his list doesn't know it yet.
+    const early = await b.context().newPage();
+    await early.routeWebSocket(/\/v1\/realtime\//, () => {}); // never connects
+    await b.goto("about:blank");
+    await early.goto("/app");
+    await expect(early.locator("a.conv-row").first()).toBeVisible();
+    await send(threadA, "early bird");
+    await expect(rowBob.getByRole("img", { name: "Read" })).toHaveCount(0);
+    await early.locator("a.conv-row").first().click();
+    await expect(early.locator("section.thread:visible").getByText("early bird")).toBeVisible();
+    await expect(rowBob.getByRole("img", { name: "Read" })).toBeVisible();
+    await early.close();
+    await b.goto("/app");
+    await b.locator("a.conv-row").first().click();
+
     // Unread filter.
     await send(threadC, "from carol");
     await a.getByRole("button", { name: "Unread", exact: true }).click();

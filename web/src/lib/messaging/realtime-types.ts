@@ -3,6 +3,7 @@
  * and contracts in contracts/events/*.json.
  */
 
+import type { ChatNotice } from "./flows";
 import type { ChatTheme, ChatWallpaper } from "./look";
 
 export const REALTIME_SUBPROTOCOL_BASE = "holoraa" as const;
@@ -151,6 +152,7 @@ export interface RealtimeEventMap {
   "reaction.updated": ReactionUpdatedPayload;
   "presence.snapshot": { presence: PresenceUpdatedPayload[] };
   "temp.updated": { conversationId: string; enabled: boolean };
+  "chat.notice": { conversationId: string; notice: ChatNotice };
   "look.updated": { conversationId: string; theme: ChatTheme; wallpaper: ChatWallpaper };
   "call.signal": CallSignalPayload;
 }

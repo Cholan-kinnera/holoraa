@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { AppShell } from "@/components/app/AppShell";
+import { Splash } from "@/components/app/Splash";
 import { Unavailable } from "@/components/app/Unavailable";
 import { getConversationsAction } from "@/app/app/messages/actions";
 import { getSession } from "@/lib/auth/server";
@@ -14,7 +15,15 @@ export const dynamic = "force-dynamic";
  * Session gate for everything under /app. It fails closed: anything other than a
  * confirmed session never shows application content.
  */
-export default async function AppLayout({ children }: { children: ReactNode }) {
+export default function AppLayout({ children }: { children: ReactNode }) {
+  return (
+    <Suspense fallback={<Splash />}>
+      <SessionGate>{children}</SessionGate>
+    </Suspense>
+  );
+}
+
+async function SessionGate({ children }: { children: ReactNode }) {
   const session = await getSession();
   if (session.state === "unavailable") {
     return <Unavailable />;

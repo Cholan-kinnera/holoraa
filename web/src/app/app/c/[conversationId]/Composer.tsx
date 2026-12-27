@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 
+import { EmojiGrid } from "@/components/ui/EmojiGrid";
 import { Popover } from "@/components/ui/Popover";
 import { readDraft, writeDraft } from "@/lib/drafts";
 import { validateMessageContent } from "@/lib/messaging/validation";
@@ -11,7 +12,6 @@ export const MAX_MESSAGE_LENGTH = 4000;
 const COUNTER_FROM = 500;
 /** Cap the auto-growing textarea; it scrolls beyond this. */
 const MAX_INPUT_PX = 160;
-const EMOJI = ["😀", "😂", "🥹", "😊", "😍", "😘", "😎", "🤔", "😅", "😭", "😡", "🥳", "👍", "👎", "👏", "🙏", "💪", "👋", "❤️", "🔥", "✨", "🎉", "💯", "👀"];
 
 function resize(el: HTMLTextAreaElement) {
   el.style.height = "auto";
@@ -102,8 +102,7 @@ export function Composer({
     resize(e.target);
   }
 
-  function insert(e: MouseEvent<HTMLButtonElement>) {
-    const emoji = e.currentTarget.textContent ?? "";
+  function insert(emoji: string) {
     setPicking(false);
     const el = inputRef.current;
     if (!el) return;
@@ -176,11 +175,7 @@ export function Composer({
       )}
       {picking && (
         <Popover label="Emoji" className="composer__emoji-grid" onClose={() => setPicking(false)}>
-          {EMOJI.map((emoji) => (
-            <button key={emoji} type="button" onClick={insert}>
-              {emoji}
-            </button>
-          ))}
+          <EmojiGrid onPick={insert} />
         </Popover>
       )}
       <textarea

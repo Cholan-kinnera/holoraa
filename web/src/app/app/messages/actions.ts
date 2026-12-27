@@ -22,6 +22,7 @@ import {
   type ServerReaction,
   getConversation,
   getConversationDevices,
+  getChatNotices,
   getKept,
   setKept,
   getMessages,
@@ -44,6 +45,7 @@ import {
   type Conversation,
   type FlowResult,
   type Device,
+  type ChatNotice,
   type Message,
   type UserSettings,
 } from "@/lib/messaging/flows";
@@ -801,6 +803,19 @@ export async function getKeptAction(conversationId: string): Promise<FlowResult<
     return { ok: false, message: context.message };
   }
   return getKept(context.client, { cookieHeader: await currentCookieHeader(), conversationId });
+}
+
+/** Who changed the chat's theme or wallpaper, newest first. */
+export async function getChatNoticesAction(conversationId: string): Promise<FlowResult<{ notices: ChatNotice[] }>> {
+  const invalid = validateUuid(conversationId, "conversation ID");
+  if (invalid) {
+    return { ok: false, message: invalid };
+  }
+  const context = await readOnlyContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  return getChatNotices(context.client, { cookieHeader: await currentCookieHeader(), conversationId });
 }
 
 /** Whether this server offers voice calls. */

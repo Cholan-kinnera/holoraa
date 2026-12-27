@@ -21,12 +21,15 @@ const PRELOAD_MARGIN = "240px 0px 0px 0px";
 export function useThreadScroll({
   conversationId,
   messages,
+  newestNotice = null,
   currentUserId,
   canLoadOlder,
   loadOlder,
 }: {
   conversationId: string;
   messages: UiMessage[];
+  /** Changes when a line such as "Ana changed the theme" is added at the end. */
+  newestNotice?: string | null;
   currentUserId: string | null;
   /** True when another older page exists and no fetch or error is pending. */
   canLoadOlder: boolean;
@@ -48,6 +51,7 @@ export function useThreadScroll({
   const atBottomRef = useRef(true);
   const lastKey = messages[messages.length - 1]?.clientMessageId ?? null;
   const lastKeyRef = useRef(lastKey);
+  const noticeRef = useRef(newestNotice);
   const heightRef = useRef(0);
 
   const onScroll = useCallback(() => {
@@ -80,19 +84,22 @@ export function useThreadScroll({
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const prevKey = lastKeyRef.current;
+    const noticed = noticeRef.current !== newestNotice;
     lastKeyRef.current = lastKey;
+    noticeRef.current = newestNotice;
     if (!el) return;
     const grown = el.scrollHeight - heightRef.current;
     heightRef.current = el.scrollHeight;
-    if (lastKey === null || lastKey === prevKey) return;
+    const newMessage = lastKey !== null && lastKey !== prevKey;
+    if (!newMessage && !noticed) return;
 
     const last = messages[messages.length - 1];
-    if (last && last.senderId === currentUserId) {
+    if (newMessage && last && last.senderId === currentUserId) {
       el.scrollTop = 0; // my own message: always show it
     } else if (!atBottomRef.current && grown > 0) {
       el.scrollTop -= grown; // keep what the reader is looking at in place
     }
-  }, [lastKey, messages, currentUserId]);
+  }, [lastKey, messages, newestNotice, currentUserId]);
 
   // Load older pages as the top comes into view. Recreated after each load, so
   // a short thread keeps filling until it scrolls or runs out of history.

@@ -1,5 +1,7 @@
 "use client";
 
+import { createContext, useContext } from "react";
+
 import type { MessageRef } from "@/lib/e2e/client";
 import { useDecrypted } from "@/lib/e2e/useDecrypted";
 import { parseBody, targetKey } from "@/lib/messaging/reply";
@@ -59,12 +61,18 @@ function showMessage(from: Element, id: string) {
   window.setTimeout(() => row.classList.remove("msg-row--flash"), 1500);
 }
 
-/** The quoted message above a reply. `messages` are the ones loaded in this chat. */
-export function ReplyQuote({ conversationId, message, messages }: { conversationId: string; message: MessageRef; messages: MessageRef[] }) {
+/** The messages loaded in the open chat, where a reply finds what it quotes. */
+export const LoadedMessages = createContext<MessageRef[]>([]);
+
+/** The quoted message above a reply. */
+export function ReplyQuote({ conversationId, message }: { conversationId: string; message: MessageRef }) {
   const d = useDecrypted(conversationId, message);
   const replyTo = d?.kind === "text" || d?.kind === "legacy" ? parseBody(d.text).replyTo : null;
-  if (!replyTo) return null;
-  const quoted = messages.find((m) => targetKey(m) === replyTo);
+  return replyTo ? <Quote conversationId={conversationId} replyTo={replyTo} /> : null;
+}
+
+function Quote({ conversationId, replyTo }: { conversationId: string; replyTo: string }) {
+  const quoted = useContext(LoadedMessages).find((m) => targetKey(m) === replyTo);
   if (!quoted) return <span className="msg-quote">Earlier or deleted message</span>;
   return (
     <button type="button" className="msg-quote" title="Show the original" onClick={(e) => showMessage(e.currentTarget, quoted.id)}>

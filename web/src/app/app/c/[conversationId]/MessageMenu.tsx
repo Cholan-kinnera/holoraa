@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { EmojiGrid } from "@/components/ui/EmojiGrid";
 import { Popover } from "@/components/ui/Popover";
 import { REACTIONS } from "@/lib/messaging/useChatFeel";
 
@@ -58,6 +59,8 @@ export function MessageMenu({
   onDelete?: () => Promise<{ ok: boolean; error?: string }>;
 }) {
   const [confirming, setConfirming] = useState(false);
+  // Choosing from every emoji instead of the usual few.
+  const [all, setAll] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -76,11 +79,13 @@ export function MessageMenu({
   return (
     <Popover
       label={kind === "react" ? "Reactions" : "Message options"}
-      className={kind === "react" ? "msg-float msg-bar" : "msg-float msg-menu"}
+      className={all ? "msg-float msg-emoji" : kind === "react" ? "msg-float msg-bar" : "msg-float msg-menu"}
       onClose={onClose}
       onPlace={(el) => place(el, mine, kind === "react")}
     >
-      {confirming ? (
+      {all && onReact ? (
+        <EmojiGrid onPick={(emoji) => act(() => onReact(emoji))()} />
+      ) : confirming ? (
         <div className="msg-menu__confirm" role="group" aria-label="Delete this message for everyone?">
           <p role="status">{error ?? "Delete for everyone?"}</p>
           <button type="button" className="popover__danger" disabled={deleting} onClick={() => void remove()}>
@@ -99,6 +104,9 @@ export function MessageMenu({
                   {emoji}
                 </button>
               ))}
+              <button type="button" aria-label="More emoji" title="More emoji" onClick={() => setAll(true)}>
+                +
+              </button>
             </div>
           )}
           {kind !== "react" && onReply && (

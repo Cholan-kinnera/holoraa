@@ -1,3 +1,13 @@
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** Making a formatter is slow (a chat formats hundreds of times), so each is made once. */
+function formatter(locale: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale} ${JSON.stringify(options)}`;
+  let known = formatters.get(key);
+  if (!known) formatters.set(key, (known = new Intl.DateTimeFormat(locale, options)));
+  return known;
+}
+
 /**
  * Compact timestamps for lists, in the style of messaging apps:
  * "now", "5m", "14:32" (today), "Yesterday", "Mon" (this week), "12 Mar", "12/03/2025".
@@ -19,14 +29,14 @@ export function formatRelativeTime(
 
   const days = calendarDaysBetween(date, now);
   if (days === 0) {
-    return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(date);
+    return formatter(locale, { hour: "2-digit", minute: "2-digit" }).format(date);
   }
   if (days === 1) return "Yesterday";
-  if (days < 7) return new Intl.DateTimeFormat(locale, { weekday: "short" }).format(date);
+  if (days < 7) return formatter(locale, { weekday: "short" }).format(date);
   if (date.getFullYear() === now.getFullYear()) {
-    return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(date);
+    return formatter(locale, { day: "numeric", month: "short" }).format(date);
   }
-  return new Intl.DateTimeFormat(locale, {
+  return formatter(locale, {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -38,14 +48,14 @@ export function formatFullTimestamp(iso: string | null | undefined, locale?: str
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
+  return formatter(locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
 /** Clock time for a message bubble, e.g. "14:32". Invalid input gives "". */
 export function formatClockTime(iso: string | null | undefined, locale?: string): string {
   const date = parse(iso);
   if (!date) return "";
-  return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(date);
+  return formatter(locale, { hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
 /**
@@ -62,8 +72,8 @@ export function formatDayLabel(
   const days = calendarDaysBetween(date, now);
   if (days <= 0) return "Today"; // future (clock skew) reads as today
   if (days === 1) return "Yesterday";
-  if (days < 7) return new Intl.DateTimeFormat(locale, { weekday: "long" }).format(date);
-  return new Intl.DateTimeFormat(locale, {
+  if (days < 7) return formatter(locale, { weekday: "long" }).format(date);
+  return formatter(locale, {
     day: "numeric",
     month: "long",
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),

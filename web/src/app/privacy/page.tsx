@@ -46,6 +46,10 @@ export default function PrivacyPage() {
             what they chose.
           </li>
           <li>
+            Each chat&apos;s theme and wallpaper, and a line in the chat saying who changed them and when. This is not
+            end-to-end encrypted. The newest 100 lines are kept.
+          </li>
+          <li>
             Temp chat messages only until they have been seen and either of you leaves the chat (after 1 minute if the
             app is only hidden or the connection drops) or turns temp chat off. Unseen ones are deleted after 24
             hours. This means the sender can tell that a temp message was seen, even with read receipts off.

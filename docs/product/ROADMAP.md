@@ -35,7 +35,7 @@ Not done from authentication: Google sign-in (M9 slice 3).
 | M21 Spaces | Servers, text and voice channels, invites, roles | Builds on groups and calls |
 | Later | Group calls and group screen share, personal rooms | Group calls need a media server (LiveKit) |
 
-No posts, photo stories, feeds or recommendations (owner decision, 2026-12-26).
+Changed by the owner on 2026-12-27: 24-hour moments (Holos, for everyone in your orbit), view-once Holoshots, and a page suggesting new people (on by default, with a switch) are now planned, in this order: chat notices and themes (M19a), nicknames and one details panel, call history and call bar, fuller profile and Holories, photos and voice notes, reporting and safety, the suggestions page, Holoshots and Holos, Holo avatars. Reporting ships before suggestions. Still no public posts, feeds, likes or public counts.
 
 ## Rules for risky features
 

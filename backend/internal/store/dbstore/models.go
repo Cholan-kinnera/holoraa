@@ -39,6 +39,15 @@ type Call struct {
 	Declined       bool               `json:"declined"`
 }
 
+type ChatNotice struct {
+	ID             string             `json:"id"`
+	ConversationID string             `json:"conversation_id"`
+	ActorID        string             `json:"actor_id"`
+	Kind           string             `json:"kind"`
+	Value          string             `json:"value"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type Conversation struct {
 	ID                  string             `json:"id"`
 	Type                string             `json:"type"`

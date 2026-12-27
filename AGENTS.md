@@ -103,7 +103,7 @@ docs/           architecture, ADRs, runbooks
 
 - The active milestone is stated in the task. Work outside it is out of scope.
 - Shipped work and the approved order of what comes next are in `docs/product/ROADMAP.md`. Calls, media, groups, notifications and nearby people are planned there; each starts only when its milestone does.
-- Out of scope until approved: Redis, FastAPI, communities, feeds, stories, recommendations, native mobile apps.
+- Out of scope until approved: Redis, FastAPI, communities, feeds, native mobile apps. Holos (24-hour moments) and people suggestions were approved on 2026-12-27; each starts only when its milestone does.
 
 ---
 

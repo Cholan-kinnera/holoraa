@@ -1,8 +1,9 @@
 "use client";
 
 import { useDecrypted } from "@/lib/e2e/useDecrypted";
+import { isEmoji } from "@/lib/emoji";
 import { decodeReaction } from "@/lib/messaging/reply";
-import { REACTIONS, reactionRef, type Reaction } from "@/lib/messaging/useChatFeel";
+import { reactionRef, type Reaction } from "@/lib/messaging/useChatFeel";
 
 /** Reactions under a bubble. Mine can be tapped to remove. */
 export function Reactions({
@@ -53,9 +54,8 @@ function ReactionChip({
   });
   // Shown only when it is genuine, from that person, and meant for this message.
   if (d?.kind !== "text" || !d.verified) return null;
-  const sent = decodeReaction(d.text, target);
-  const emoji = REACTIONS.find((e) => e === sent);
-  if (!emoji) return null;
+  const emoji = decodeReaction(d.text, target);
+  if (!isEmoji(emoji)) return null;
   return <Chip emoji={emoji} onRemove={onRemove} />;
 }
 

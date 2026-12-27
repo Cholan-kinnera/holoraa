@@ -54,7 +54,7 @@ describe("useThreadScroll", () => {
   let scrollTop = 0;
   let scrollHeight = 1000;
 
-  function Harness(props: { messages: UiMessage[]; canLoadOlder: boolean; loadOlder: () => void }) {
+  function Harness(props: { messages: UiMessage[]; newestNotice?: string; canLoadOlder: boolean; loadOlder: () => void }) {
     hook = useThreadScroll({ conversationId: "c", currentUserId: ME, ...props });
     return (
       <div
@@ -99,6 +99,18 @@ describe("useThreadScroll", () => {
     await render([msg(BOB)], true, loadOlder);
     intersect();
     expect(loadOlder).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the reader's place when a notice arrives, even after my own message", async () => {
+    const history = [msg(BOB), msg(ME)];
+    const show = (newestNotice?: string) =>
+      act(() => root.render(<Harness messages={history} newestNotice={newestNotice} canLoadOlder={false} loadOlder={vi.fn()} />));
+    await show();
+    scrollTop = -500;
+    act(() => hook.onScroll());
+    scrollHeight = 1030;
+    await show("n1");
+    expect(scrollTop).toBe(-530);
   });
 
   it("counts the peer's new messages while scrolled up and keeps the reader's place", async () => {

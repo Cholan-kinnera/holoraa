@@ -52,13 +52,29 @@ test.describe("M18: chat looks", () => {
       await expect(thread).toHaveAttribute("data-chat-theme", "forest");
       await expect(thread).toHaveAttribute("data-chat-wallpaper", "aurora");
     }
+    // Say something first: an empty chat shows its greeting instead.
     const box = a.getByRole("textbox", { name: /Message/ });
     await box.fill("new colours");
     await box.press("Enter");
+    // Both see who changed what, in the right words, and can change it again from there.
+    await expect(b.locator(".thread-event").first()).toContainText("You changed the theme to Forest");
+    const line = a.locator(".thread-event", { hasText: "changed the wallpaper to Aurora" });
+    await expect(line).toContainText("Ben Look");
+    await line.getByRole("button", { name: "Change" }).click();
+    await a.getByRole("dialog", { name: "Chat look" }).getByRole("button", { name: "Done" }).click();
     await expect(b.locator("section.thread:visible").getByText("new colours")).toBeVisible();
     await a.reload();
     await expect(a.locator("section.thread:visible")).toHaveAttribute("data-chat-theme", "forest");
     await expect(a.locator("section.thread:visible").getByText("new colours")).toBeVisible();
+    await expect(a.locator(".thread-event")).toHaveCount(2);
+
+    // Any emoji can be a reaction, not only the usual few.
+    await a.locator(".msg-row").hover();
+    await a.locator(".msg-row").getByRole("button", { name: "React", exact: true }).click();
+    await a.getByRole("button", { name: "More emoji" }).click();
+    if (shots) await a.screenshot({ path: `${shots}/m19-emoji.png` });
+    await a.getByRole("button", { name: "🫶" }).click();
+    await expect(b.locator(".msg-reaction")).toHaveText("🫶");
     if (shots) {
       await a.screenshot({ path: `${shots}/m18-look-desktop.png` });
       await b.screenshot({ path: `${shots}/m18-look-phone.png` });
