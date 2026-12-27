@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React, { useEffect, useRef, useState } from "react";
 import { followUserAction, getPublicProfileAction, unfollowUserAction } from "@/app/app/actions";
 import { blockUserAction, unblockUserAction } from "@/app/app/messages/actions";
@@ -49,7 +50,7 @@ function UserProfileModalContent({
   const [isPending, setIsPending] = useState(false);
   const startChat = useStartChat();
   const messaging = useOptionalMessaging();
-  const { reload: reloadNotes } = useNotes();
+  const { notes, reload: reloadNotes } = useNotes();
   const [opening, setOpening] = useState(false);
   const [blockStep, setBlockStep] = useState<"idle" | "confirm" | "blocked">("idle");
 
@@ -176,6 +177,10 @@ function UserProfileModalContent({
   const handle = profile?.username ?? targetUsername ?? "";
   const bio = profile?.bio ?? null;
   const avatarUrl = profile?.avatarUrl ?? null;
+  // Only from what this person already sees elsewhere: my chats, notes and who is online.
+  const note = profile && blockStep !== "blocked" ? notes[profile.id] : undefined;
+  const online = Boolean(profile && blockStep !== "blocked" && messaging?.presence[profile.id]?.online);
+  const chat = messaging?.conversations.find((c) => c.peer.id === profile?.id && c.status === "accepted");
 
   return (
     <div
@@ -201,6 +206,7 @@ function UserProfileModalContent({
                     {name}
                   </h3>
                   {handle && <p className="text-xs text-ink-secondary truncate">@{handle}</p>}
+                  {online && <p className="profile-card__online">Online</p>}
                 </div>
               </div>
               <button
@@ -213,11 +219,19 @@ function UserProfileModalContent({
               </button>
             </div>
 
+            {note && <p className="profile-card__note">“{note}”</p>}
+
             {/* Bio */}
             {bio ? (
               <p className="text-xs text-neutral-200 leading-relaxed break-words">{bio}</p>
             ) : (
               <p className="text-xs text-ink-muted italic">No bio written yet.</p>
+            )}
+
+            {chat && !isCurrentUser && blockStep !== "blocked" && (
+              <Link href={`/app/c/${chat.id}/holorie`} className="link-button" onClick={onClose}>
+                Moments you keep together
+              </Link>
             )}
 
             {/* Error Notice */}

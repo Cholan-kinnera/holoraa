@@ -6,20 +6,19 @@ import { useState, useTransition } from "react";
 import { followUserAction, removeFollowerAction, unfollowUserAction } from "@/app/app/actions";
 import { Avatar } from "@/components/ui/Avatar";
 import type { FlowResult, FollowPerson, User } from "@/lib/auth/flows";
+import { useMessaging } from "@/lib/messaging/useMessaging";
 import { filterPeople, parseTab, personName, type PeopleTab } from "@/lib/people";
 
 import { FindPeople } from "./FindPeople";
+import { useNotes } from "./Notes";
 import { useOpenProfile } from "./OpenProfile";
 import { Orbit } from "./Orbit";
 import { useStartChat } from "./useStartChat";
 
 const TABS: Record<PeopleTab, { label: string; empty: string }> = {
-  circle: {
-    label: "Circle",
-    empty: "Your Circle is empty. When you and someone orbit each other, they show up here.",
-  },
-  followers: { label: "In your orbit", empty: "No one is in your orbit yet. Find people and say hello; they can add you." },
-  following: { label: "You orbit", empty: "You don’t orbit anyone yet. Find people to add." },
+  circle: { label: "Circle", empty: "Your Circle is empty. When you and someone add each other, they show up here." },
+  followers: { label: "Added you", empty: "No one has added you yet. Find people and say hello; they can add you." },
+  following: { label: "You added", empty: "You haven’t added anyone yet. Find people to add." },
 };
 
 export function Holories({ me, result }: { me: User; result: FlowResult<{ people: FollowPerson[] }> }) {
@@ -64,7 +63,7 @@ export function Holories({ me, result }: { me: User; result: FlowResult<{ people
                     aria-pressed={tab === key}
                     onClick={() => window.history.replaceState(null, "", `?tab=${key}`)}
                   >
-                    {TABS[key].label}
+                    {TABS[key].label} <span className="people-page__count">{filterPeople(result.people, key).length}</span>
                   </button>
                 ))}
               </div>
@@ -91,9 +90,11 @@ function People({ tab, query, people }: { tab: PeopleTab; query: string; people:
   const shown = filterPeople(people, tab, query);
   const openProfile = useOpenProfile();
   const startChat = useStartChat();
+  const { notes } = useNotes();
+  const { presence } = useMessaging();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The person waiting for "Remove from your orbit" to be confirmed.
+  // The person who added me, waiting for "Remove" to be confirmed.
   const [removing, setRemoving] = useState<string | null>(null);
   // Focus goes back to the button whose question was cancelled.
   const [cancelled, setCancelled] = useState<string | null>(null);
@@ -134,7 +135,11 @@ function People({ tab, query, people }: { tab: PeopleTab; query: string; people:
                   <Avatar src={p.avatarUrl} alt={name} size="lg" />
                   <span>
                     <span className="person__name">{name}</span>
-                    <span className="person__note">@{p.username}</span>
+                    <span className="person__note">
+                      @{p.username}
+                      {presence[p.id]?.online && <span className="people-page__online">Online</span>}
+                    </span>
+                    {notes[p.id] && <span className="people-page__note">“{notes[p.id]}”</span>}
                   </span>
                 </button>
                 {!(tab === "followers" && removing === p.username) && (
@@ -154,7 +159,7 @@ function People({ tab, query, people }: { tab: PeopleTab; query: string; people:
                     >
                       Message
                     </button>
-                    {/* Not beside "Remove from your orbit": the two read too much alike. */}
+                    {/* Not beside the other "Remove": the two read too much alike. */}
                     {!(tab === "followers" && p.youFollow) && (
                       <button
                         type="button"
@@ -162,7 +167,7 @@ function People({ tab, query, people }: { tab: PeopleTab; query: string; people:
                         disabled={busy !== null}
                         onClick={() => void run(p.username, p.youFollow ? unfollowUserAction : followUserAction)}
                       >
-                        {p.youFollow ? "Remove from orbit" : "Add to orbit"}
+                        {p.youFollow ? "Remove" : p.followsYou ? "Add back" : "Add"}
                       </button>
                     )}
                     {tab === "followers" && (
@@ -173,14 +178,14 @@ function People({ tab, query, people }: { tab: PeopleTab; query: string; people:
                         autoFocus={cancelled === p.username}
                         onClick={() => setRemoving(p.username)}
                       >
-                        Remove from your orbit
+                        Remove
                       </button>
                     )}
                   </div>
                 )}
                 {tab === "followers" && removing === p.username && (
-                  <div className="people-page__confirm" role="alertdialog" aria-label={`Remove ${name} from your orbit`}>
-                    <span>Remove @{p.username} from your orbit? They will no longer have you in theirs.</span>
+                  <div className="people-page__confirm" role="alertdialog" aria-label={`Stop ${name} having you added`}>
+                    <span>Remove @{p.username}? They will no longer have you added.</span>
                     <button type="button" className="btn btn--ghost btn--sm" disabled={busy !== null} autoFocus onClick={() => {
                       setCancelled(p.username);
                       setRemoving(null);

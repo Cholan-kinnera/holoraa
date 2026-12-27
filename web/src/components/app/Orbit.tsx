@@ -9,11 +9,13 @@ import { useMessaging } from "@/lib/messaging/useMessaging";
 
 import { FindPeople } from "./FindPeople";
 import { useNotes } from "./Notes";
-import { useOpenProfile } from "./OpenProfile";
+import { useOpenProfile, useOpenSearch } from "./OpenProfile";
 
 /** More than this no longer fits a 360px screen; the rest are in the list. */
 const MAX = 24;
 const INNER = 8;
+/** A small Circle keeps this many places, so the ring never looks bare. */
+const PLACES = 6;
 
 /** Percent positions on one ring, starting at the top. */
 function place(index: number, count: number, radius: number, turn: number): CSSProperties {
@@ -29,8 +31,10 @@ export function Orbit({ me, people, empty }: { me: User; people: FollowPerson[];
   const { notes } = useNotes();
   const { presence } = useMessaging();
   const openProfile = useOpenProfile();
+  const openSearch = useOpenSearch();
   const drawn = people.slice(0, MAX);
   const one = drawn.length <= INNER;
+  const places = Math.max(drawn.length, PLACES);
   const myName = me.displayName || me.username || "You";
 
   return (
@@ -46,7 +50,7 @@ export function Orbit({ me, people, empty }: { me: User; people: FollowPerson[];
             const note = notes[p.id];
             const online = presence[p.id]?.online;
             const spot = one
-              ? place(i, drawn.length, 43, 0)
+              ? place(i, places, 43, 0)
               : i < INNER
                 ? place(i, INNER, 23, 0)
                 : place(i - INNER, drawn.length - INNER, 43, 0.5);
@@ -67,10 +71,24 @@ export function Orbit({ me, people, empty }: { me: User; people: FollowPerson[];
             );
           })}
         </ul>
+        {/* Free places: shortcuts to search, which has its own button for keyboards and screen readers. */}
+        {Array.from({ length: places - drawn.length }, (_, i) => (
+          <button
+            key={i}
+            type="button"
+            className="orbit__spot orbit__free"
+            style={place(drawn.length + i, places, 43, 0)}
+            tabIndex={-1}
+            aria-hidden="true"
+            onClick={openSearch}
+          >
+            +
+          </button>
+        ))}
       </div>
-      {people.length === 0 && (
+      {people.length < PLACES && (
         <div className="people-page__none">
-          <p className="muted">{empty}</p>
+          <p className="muted">{people.length === 0 ? empty : "There’s room for more."}</p>
           <FindPeople />
         </div>
       )}
