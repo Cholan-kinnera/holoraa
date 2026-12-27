@@ -106,7 +106,7 @@ describe("MessagingProvider & ConversationView Integration", () => {
 
     expect(container.textContent).toContain("Bob");
     expect(container.textContent).toContain("@bob");
-    const bubbles = [...container.querySelectorAll(".msg")].map((el) => el.textContent);
+    const bubbles = [...container.querySelectorAll(".msg")].map((el) => el.textContent?.replace(/ \d\d:\d\d.*$/, ""));
     expect(bubbles).toEqual(["You: First message from Alice", "Reply from Bob"]);
     expect(container.textContent).not.toContain("synchronized");
   });

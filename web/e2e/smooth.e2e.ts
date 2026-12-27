@@ -40,7 +40,7 @@ test.describe("M16a: smooth chat", () => {
       await expect(threadA.locator(".msg", { hasText: `line number ${i}` })).toBeVisible();
     }
     await expect(threadB.locator(".msg", { hasText: "line number 16" })).toBeVisible();
-    const row = (thread: Locator, n: number) => thread.locator(".msg-row", { hasText: new RegExp(`line number ${n}$`) });
+    const row = (thread: Locator, n: number) => thread.locator(".msg-row", { hasText: new RegExp(`line number ${n}\\s`) });
 
     // The empty part of a line, beside their bubbles and beside mine.
     await threadB.getByRole("textbox").fill("from bob");

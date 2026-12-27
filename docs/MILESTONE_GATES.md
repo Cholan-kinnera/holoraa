@@ -307,6 +307,13 @@ Asked for by the owner on 2026-12-27.
 - **Scope:** a whole-page call screen with the caller's own camera while a video call rings (nothing is sent until connected); louder rings and a pop on pick-up and end; 720p camera at 1.5 Mbit/s with voice given priority; the callee prepares its connection as soon as the server took the answer, and a relay route over UDP is preferred. Signing, relay-only, credentials after acceptance and the minute caps are unchanged (ADR 0014). The composer's stray rounded corner is gone.
 - **Gates:** `make web-check` and the browser suite pass; phone and desktop screenshots checked; the owner completes a real call.
 
+## M19i: Floating message box and smooth replies
+
+Asked for by the owner on 2026-12-27, with WhatsApp Web as the reference.
+
+- **Scope:** the message box floats on the wallpaper as one card; the message being answered opens and closes inside it with a short motion; quotes show whose message it is by name and colour; time and ticks sit inside each bubble; a shrunk call is one slim row and the chat moves down for it. Motion is off when the device asks for less. No server or encryption change.
+- **Gates:** `make web-check` and the browser suite pass; phone, desktop, dark and light screenshots checked.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

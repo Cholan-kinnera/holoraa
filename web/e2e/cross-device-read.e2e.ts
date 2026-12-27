@@ -83,7 +83,7 @@ test.describe("P0.3 Slice E: Cross-device read synchronization", () => {
       await threadBob.getByRole("button", { name: "Send message" }).click();
       await expect(threadBob.locator("ol.thread__list")).toContainText(text);
     };
-    const bobLastStatus = threadBob.locator("p.msg-group__meta .msg-status").last();
+    const bobLastStatus = threadBob.locator(".msg-status").last();
 
     // 2. Receipts ON. Two unread on both devices; Alice reads on the laptop; the phone clears live
     //    (it never reloads or navigates), and Bob sees the read tick.

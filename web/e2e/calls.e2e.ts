@@ -113,6 +113,18 @@ test.describe("M17a: voice calls", () => {
     await barB.getByRole("button", { name: "Shrink" }).click();
     await expect(barB).toContainText("Your camera is on");
     if (shots) await b.screenshot({ path: `${shots}/m19c-small-phone.png` });
+    // Nor does the smallest phone: the sign and the buttons stay inside the bar.
+    const phone = b.viewportSize()!;
+    await b.setViewportSize({ width: 320, height: 640 });
+    const bar = (await barB.boundingBox())!;
+    for (const part of [barB.locator(".call-bar__sharing"), barB.getByRole("button", { name: "End" })]) {
+      const box = (await part.boundingBox())!;
+      expect(box.width).toBeGreaterThan(20);
+      expect(box.x + box.width).toBeLessThanOrEqual(bar.x + bar.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(bar.y + bar.height);
+    }
+    if (shots) await b.screenshot({ path: `${shots}/m19i-call-320.png` });
+    await b.setViewportSize(phone);
     await barB.getByRole("button", { name: "More" }).click();
     await barB.getByRole("button", { name: "Camera off" }).click();
     await expect(picture(barA, B.displayName)).toBeHidden();

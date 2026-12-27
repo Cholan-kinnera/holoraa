@@ -524,7 +524,17 @@ export function ConversationView({
             disabledReason={disabledReason}
             onSend={send}
             onMedia={filesOn && conversation.status === "accepted" ? send : undefined}
-            replyingTo={replying ? <MessageText conversationId={conversationId} message={replying} /> : note && `note “${note}”`}
+            replyingTo={
+              replying
+                ? {
+                    name: replying.senderId === currentUserId ? "You" : peerName,
+                    mine: replying.senderId === currentUserId,
+                    body: <MessageText conversationId={conversationId} message={replying} />,
+                  }
+                : note
+                  ? { name: peerName, mine: false, body: `note “${note}”` }
+                  : null
+            }
             focusOn={replyTo}
             onCancelReply={() => {
               setReplyTo(null);

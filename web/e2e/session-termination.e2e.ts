@@ -95,7 +95,7 @@ test.describe("P0.3 Slice B: Session-bound WebSocket termination", () => {
 
     await expect(threadA2.locator("ol.thread__list")).toContainText(msg);
     await expect(threadA1).not.toContainText(msg);
-    const statusB = threadB.locator("p.msg-group__meta .msg-status").last();
+    const statusB = threadB.locator(".msg-status").last();
     await expect(statusB).toHaveAttribute("aria-label", "Read");
   });
 });

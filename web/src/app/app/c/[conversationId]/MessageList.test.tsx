@@ -67,13 +67,13 @@ describe("MessageList", () => {
     expect(groups[1]?.classList.contains("msg-group--mine")).toBe(true);
   });
 
-  it("shows the delivery status only on my groups, for the latest message", async () => {
+  it("shows the time in every bubble and the delivery status only in mine", async () => {
     await render([msg(BOB, 0), msg(ME, 1, "read"), msg(ME, 2, "delivered")]);
 
     const [theirs, mine] = container.querySelectorAll(".msg-group");
     expect(theirs?.querySelector(".msg-status")).toBeNull();
-    expect(mine?.querySelector(".msg-status")?.getAttribute("aria-label")).toBe("Delivered");
-    expect(mine?.querySelector("time")?.getAttribute("dateTime")).toBeTruthy();
+    expect([...mine!.querySelectorAll(".msg-status")].map((s) => s.getAttribute("aria-label"))).toEqual(["Read", "Delivered"]);
+    expect(container.querySelectorAll(".msg time[datetime]")).toHaveLength(3);
   });
 
   it.each([
@@ -103,7 +103,7 @@ describe("MessageList", () => {
     await render([m]);
     const bubble = container.querySelector(".msg");
     expect(bubble?.querySelector("b")).toBeNull();
-    expect(bubble?.textContent).toBe("<b>hi</b>\nthere");
+    expect(bubble?.textContent).toMatch(/^<b>hi<\/b>\nthere \d/);
   });
 
   it("deletes my own message from its menu, only after I confirm", async () => {
