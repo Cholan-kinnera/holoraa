@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { Search } from "@/components/ui/Icons";
 import { SearchOverlay } from "@/components/workspace/SearchOverlay";
@@ -20,6 +20,9 @@ import { ProfileMenu } from "./ProfileMenu";
 import { ShellFrame } from "./ShellFrame";
 import { MessagingProvider } from "@/lib/messaging/MessagingProvider";
 
+const never = () => () => {};
+const onMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
+
 /**
  * The signed-in application shell. Shows conversations in the sidebar and
  * provides user discovery search and profile viewing.
@@ -34,6 +37,7 @@ export function AppShell({
   initialConversations?: Conversation[];
   children: ReactNode;
 }) {
+  const shortcut = useSyncExternalStore(never, onMac, () => false) ? "⌘K" : "Ctrl K";
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<UserSummary | null>(null);
 
@@ -90,7 +94,7 @@ export function AppShell({
                   <Search size={14} />
                   <span>Find people...</span>
                 </div>
-                <kbd className="shell__search-kbd">⌘K</kbd>
+                <kbd className="shell__search-kbd">{shortcut}</kbd>
               </button>
             </div>
             <div className="list-scroll">

@@ -2538,8 +2538,14 @@ html:has(.thread) body {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+}
+
+/* Only where the rounded ones can't be drawn: this turns them off elsewhere. */
+@supports not selector(::-webkit-scrollbar) {
+  .thread__scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
 }
 
 .thread__content {
@@ -3102,7 +3108,7 @@ html:has(.thread) body {
 
 .text-ink-primary { color: var(--soft-5); }
 .text-ink-secondary { color: var(--grey); }
-.text-ink-muted { color: var(--grey-dim); }
+.text-ink-muted { color: var(--paper-muted); }
 
 .hairline-b { border-bottom: 1px solid rgb(var(--fg-rgb) / 0.07); }
 .hairline-t { border-top: 1px solid rgb(var(--fg-rgb) / 0.07); }
@@ -3218,6 +3224,28 @@ html:has(.thread) body {
 .p-4 { padding: 1rem; }
 .p-5 { padding: 1.25rem; }
 .p-6 { padding: 1.5rem; }
+.p-8 { padding: 2rem; }
+.-m-2 { margin: -0.5rem; }
+.pt-2 { padding-top: 0.5rem; }
+.pt-16 { padding-top: 4rem; }
+.mb-2 { margin-bottom: 0.5rem; }
+.text-center { text-align: center; }
+.italic { font-style: italic; }
+.break-words { overflow-wrap: anywhere; }
+.text-red-400 { color: var(--state-bad); }
+.text-neutral-200 { color: var(--paper); }
+.bg-white\/\[0\.02\] { background: rgb(var(--fg-rgb) / 0.02); }
+.opacity-40 { opacity: 0.4; }
+.opacity-50 { opacity: 0.5; }
+.opacity-60 { opacity: 0.6; }
+.max-h-\[70vh\] { max-height: min(70vh, 24rem); }
+.max-w-\[200px\] { max-width: 200px; }
+.h-3 { height: 0.75rem; }
+.h-3\.5 { height: 0.875rem; }
+.w-24 { width: 6rem; }
+.w-28 { width: 7rem; }
+.w-36 { width: 9rem; }
+.w-4\/5 { width: 80%; }
 
 .px-1 { padding-left: 0.25rem; padding-right: 0.25rem; }
 .px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
@@ -5589,7 +5617,7 @@ html:has(.thread) body {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-6);
-  max-width: var(--wide);
+  max-width: calc(var(--wide) - 2 * var(--gutter));
   margin: 0 auto;
 }
 
@@ -6532,7 +6560,6 @@ button.msg-quote {
 
 /* M12c: notes above the people circles. */
 .people-row__item {
-  grid-template-rows: auto auto auto;
   align-content: end;
 }
 
@@ -7359,18 +7386,119 @@ button.msg-quote {
 }
 
 .ringtone {
-  align-items: center;
-  flex-wrap: wrap;
+  display: grid;
 }
 
-.ringtone select {
+.ringtone__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.ringtone__choice {
+  position: relative;
+  display: grid;
+  place-items: center;
   min-height: 2.75rem;
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-4);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-pill);
-  background: var(--bg-oled-elevated);
-  color: var(--paper);
-  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.ringtone__choice:hover {
+  background: rgb(var(--fg-rgb) / 0.06);
+}
+
+.ringtone__choice:has(:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.ringtone__choice:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Settings: text on the left, a switch or a dot on the right. */
+.chat-settings__row:has(> input) {
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.chat-settings__row > input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  margin: 0;
+  border: 2px solid var(--line-strong);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.chat-settings__row > input[type="checkbox"] {
+  width: 3rem;
+  height: 1.75rem;
+  border-radius: var(--radius-pill);
+}
+
+.chat-settings__row > input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0.1875rem;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
+  background: var(--paper-muted);
+  transform: translateY(-50%);
+  transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.chat-settings__row > input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.chat-settings__row > input[type="checkbox"]:checked::before {
+  background: #fff;
+  transform: translate(1.25rem, -50%);
+}
+
+.chat-settings__row > input[type="radio"] {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+}
+
+.chat-settings__row > input[type="radio"]:checked {
+  border: 0.4375rem solid var(--accent);
+}
+
+.chat-settings__row > input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.chat-settings__row > input:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* System high contrast replaces these colours, so the real controls come back. */
+@media (forced-colors: active) {
+  .chat-settings__row > input {
+    appearance: auto;
+  }
+
+  .chat-settings__row > input::before {
+    display: none;
+  }
 }
 
 .call-incoming:focus {
@@ -7753,4 +7881,141 @@ button.msg-quote {
 }
 .chat-look__error {
   color: #e5484d;
+}
+
+/* ---------- One rhythm for every screen ---------- */
+
+/* Pages share one column and one title, so nothing shifts between them. */
+.page {
+  max-width: calc(var(--column) + 2 * var(--space-5));
+}
+
+.page .page__title {
+  margin: 0;
+  font-size: 2rem;
+  line-height: 2.5rem;
+}
+
+.shell__main:not(:has(.thread)) {
+  scrollbar-gutter: stable;
+}
+
+/* Only the messages scroll; a hidden label must not nudge the whole chat. */
+.shell__main:has(.thread) {
+  overflow: hidden;
+}
+
+/* On a wide screen the two sides of a chat stay close enough to follow. */
+.thread .thread__list {
+  width: 100%;
+  max-width: 60rem;
+  margin-inline: auto;
+}
+
+.thread .thread__composer {
+  padding-inline: max(var(--space-5), calc((100% - 60rem) / 2));
+}
+
+/* The people row: same rings, same baseline, and room kept for notes. */
+/* Browsers pad buttons; links beside them have none. */
+.people-row__item {
+  padding: 0;
+}
+
+.people-row .people-row__ring {
+  box-sizing: border-box;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+}
+
+.people-row__name {
+  height: 1.2rem;
+  line-height: 1.2rem;
+}
+
+.list-scroll .people-row {
+  min-height: 7.5rem;
+}
+
+/* Writing a note floats over the chats instead of pushing them down. */
+.shell__sidebar > .list-scroll {
+  position: relative;
+}
+
+.list-scroll .note-editor {
+  position: absolute;
+  top: 7.75rem;
+  inset-inline: var(--space-4);
+  z-index: 20;
+  background: var(--ink-800);
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-2);
+}
+
+.conv-row__preview .skeleton {
+  display: inline-block;
+  width: 9rem;
+  max-width: 70%;
+  height: 0.625rem;
+}
+
+.settings__list > .btn,
+.settings__list > form {
+  justify-self: start;
+}
+
+.lp-planned li {
+  align-items: baseline;
+}
+
+@media (max-width: 47.99rem) {
+  .shell__search-kbd {
+    display: none;
+  }
+}
+
+/* Small controls keep their look but are easy to hit with a finger. */
+@media (pointer: coarse) {
+  .app-heart,
+  .list-head__new,
+  .thread__more-btn,
+  .e2e__lock,
+  .conv-list__filter button,
+  .msg-reaction {
+    position: relative;
+  }
+
+  .app-heart::after,
+  .list-head__new::after,
+  .thread__more-btn::after,
+  .e2e__lock::after,
+  .conv-list__filter button::after,
+  .msg-reaction::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 2.75rem);
+    height: 2.75rem;
+    transform: translate(-50%, -50%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .popover,
+  .note-editor {
+    animation: pop-in 150ms var(--ease-out);
+  }
+
+  .msg-action {
+    transition: opacity var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
 }

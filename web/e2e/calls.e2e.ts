@@ -169,7 +169,11 @@ test.describe("M17a: voice calls", () => {
     await expect(b.getByText("called you (missed call)")).toBeVisible();
     if (shots) await b.screenshot({ path: `${shots}/m17a-missed-phone.png` });
     await b.goto("/app/settings/notifications");
-    await expect(b.getByLabel("Ringtone")).toBeVisible();
+    const tones = b.getByRole("radiogroup", { name: "Ringtone" }).getByRole("radio");
+    await tones.last().click({ force: true });
+    await expect(tones.last()).toBeChecked();
+    await b.reload();
+    await expect(tones.last()).toBeChecked();
     if (shots) await b.screenshot({ path: `${shots}/m17a-ringtone-phone.png` });
 
     await ctxA.close();

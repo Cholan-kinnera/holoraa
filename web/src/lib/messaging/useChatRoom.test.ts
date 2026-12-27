@@ -31,4 +31,22 @@ describe("useChatRoom after a reload", () => {
     const sent = await framesAfter({ type: "reload", name: `https://x.test/app/c/${A}` }, [A]);
     expect(sent).toEqual([`chat.enter ${A}`]);
   });
+
+  it("reports a leave that happened while offline once it is back", async () => {
+    const { useChatRoom } = await import("./useChatRoom");
+    let online = false;
+    const sent: string[] = [];
+    const ready = new Set<() => void>();
+    const send = (type: string) => (online && sent.push(type), online);
+    const subscribe = (_: unknown, fn: unknown) => (ready.add(fn as () => void), () => void ready.delete(fn as () => void));
+    function Room({ id }: { id: string | null }) {
+      useChatRoom(subscribe as never, send, id);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    for (const id of [A, null]) await act(async () => root.render(createElement(Room, { id })));
+    online = true;
+    for (let i = 0; i < 2; i++) [...ready].forEach((fn) => fn());
+    expect(sent).toEqual(["chat.enter", "chat.leave"]);
+  });
 });

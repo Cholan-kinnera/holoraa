@@ -27,9 +27,12 @@ export default async function PasswordPage() {
       </h1>
       {!session.hasPassword && !session.canSetPassword ? (
         // There is no current password to ask for: only a code can set the first one.
-        <p>
-          <Link href="/sign-in?code=reset">Email me a code to set a password</Link>
-        </p>
+        <>
+          <p className="muted">You sign in with an email code today. A password is a faster way in.</p>
+          <Link href="/sign-in?code=reset" className="btn btn--ghost">
+            Email me a code to set a password
+          </Link>
+        </>
       ) : (
         <>
           <p className="muted">Saving signs you out on your other devices.</p>

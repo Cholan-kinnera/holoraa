@@ -72,10 +72,12 @@ function play(notes: readonly (readonly [number, number])[], volume: number, len
   return () => out.disconnect();
 }
 
+let cutPreview = () => {};
 /** One round of a ringtone, to hear it in Settings. */
 export function previewRingtone(tone: Ringtone): void {
   unlockSounds();
-  play(RINGTONES[tone].notes, 0.12, 0.2);
+  cutPreview();
+  cutPreview = play(RINGTONES[tone].notes, 0.12, 0.2);
 }
 
 /** Loops until the returned function is called: my ringtone, or the caller's quiet ringback. */
