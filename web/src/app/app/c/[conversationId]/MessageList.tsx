@@ -10,6 +10,7 @@ import type { ChatNotice } from "@/lib/messaging/flows";
 import { noticeText } from "@/lib/messaging/look";
 import type { MessageDeliveryStatus, UiMessage } from "@/lib/messaging/state";
 import { buildThread, type ThreadItem } from "@/lib/messaging/thread";
+import { Phone } from "@/components/ui/Icons";
 import { formatClockTime, formatFullTimestamp } from "@/lib/time";
 import { type ReactionsByMessage } from "@/lib/messaging/useChatFeel";
 
@@ -88,6 +89,7 @@ export function MessageList({
   peerName = "",
   peerOwnName = peerName,
   onChangeDetails,
+  onCall,
 }: {
   messages: UiMessage[];
   currentUserId: string | null;
@@ -108,6 +110,8 @@ export function MessageList({
   /** Their own name, when a nickname is shown instead. */
   peerOwnName?: string;
   onChangeDetails?: () => void;
+  /** Calls the other person, from the newest call line. */
+  onCall?: () => void;
 }) {
   const items = useMemo(
     () => buildThread(messages, currentUserId, undefined, undefined, notices),
@@ -165,12 +169,16 @@ export function MessageList({
 
         if (item.kind === "notice") {
           const { notice } = item;
+          const isCall = notice.kind === "call";
+          const action = isCall ? onCall : onChangeDetails;
           return (
             <li key={item.key} className="thread-event" title={formatFullTimestamp(notice.createdAt)}>
+              {isCall && <Phone size={14} />}
               {noticeText(notice, notice.userId === currentUserId, { name: peerName, ownName: peerOwnName })}
-              {onChangeDetails && notice.id === newestNotice && (
-                <button type="button" className="link-button" onClick={onChangeDetails}>
-                  Change
+              {isCall && <span className="thread-event__time">{formatClockTime(notice.createdAt)}</span>}
+              {notice.id === newestNotice && action && (
+                <button type="button" className="link-button" onClick={action}>
+                  {!isCall ? "Change" : notice.userId === currentUserId ? "Call again" : "Call back"}
                 </button>
               )}
             </li>

@@ -43,6 +43,13 @@ export function noticeText(notice: ChatNotice, mine: boolean, peer: { name: stri
     const whose = mine ? `${peer.ownName}’s` : "your";
     return notice.value ? `${who} set ${whose} nickname to ${notice.value}` : `${who} removed ${whose} nickname`;
   }
+  if (notice.kind === "call") {
+    if (notice.value === "missed") return mine ? "No answer" : `Missed call from ${peer.name}`;
+    if (notice.value === "declined") return mine ? "Call declined" : "You declined a call";
+    if (notice.value === "failed") return "Call didn’t connect";
+    const seconds = Number(notice.value) || 0;
+    return seconds < 60 ? `Call, ${seconds} sec` : `Call, ${Math.floor(seconds / 60)} min`;
+  }
   const choices: ReadonlyArray<{ id: string; label: string }> = notice.kind === "theme" ? CHAT_THEMES : CHAT_WALLPAPERS;
   const label = choices.find((c) => c.id === notice.value)?.label;
   return `${who} changed the ${notice.kind}${label ? ` to ${label}` : ""}`;

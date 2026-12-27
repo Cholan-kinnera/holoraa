@@ -576,7 +576,7 @@ paths:
     get:
       operationId: listChatNotices
       summary: Lines about changes to a chat
-      description: Who changed the theme, wallpaper or a nickname, for the two people in the conversation only. Not end-to-end encrypted; never holds message text.
+      description: Who changed the theme, wallpaper or a nickname, and calls (kept 60 days), for the two people in the conversation only. Not end-to-end encrypted; never holds message text.
       security:
         - sessionCookie: []
       parameters:
@@ -2198,11 +2198,11 @@ components:
           type: string
           format: uuid
           description: Who made the change.
-        kind: { type: string, enum: [theme, wallpaper, nickname] }
+        kind: { type: string, enum: [theme, wallpaper, nickname, call] }
         value:
           type: string
           maxLength: 64
-          description: The new theme, wallpaper or nickname. The nickname is the other person's, and empty when it was removed.
+          description: The new theme, wallpaper or nickname. The nickname is the other person's, and empty when it was removed. For a call, userId is the caller and the value is "missed", "declined", "failed" or how many seconds it lasted.
         createdAt: { type: string, format: date-time }
     ChatTheme:
       type: string

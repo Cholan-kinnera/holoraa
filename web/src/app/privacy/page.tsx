@@ -79,7 +79,8 @@ export default function PrivacyPage() {
         <h2>Calls</h2>
         <ul>
           <li>
-            Who called whom, when and for how long is kept for 60 days. After an account or chat is deleted, what is
+            Who called whom, when, for how long and whether it was answered is kept for 60 days, and shows as a line in
+            your chat. We don&apos;t know if a camera or screen was used. After an account or chat is deleted, what is
             left no longer names it.
           </li>
           <li>

@@ -7291,6 +7291,15 @@ button.msg-quote {
   }
 }
 
+.call-bar.call-bar--small {
+  width: auto;
+  max-width: calc(100% - 1rem);
+  padding: var(--space-2) var(--space-3);
+}
+.call__weak {
+  color: #ffcf7a;
+}
+
 .call-bar.call-bar--video {
   width: min(42rem, calc(100% - 1rem));
 }
@@ -7421,8 +7430,14 @@ button.msg-quote {
   text-align: center;
   overflow-wrap: anywhere;
 }
-.thread-event .link-button {
+.thread-event .link-button,
+.thread-event__time {
   margin-left: var(--space-2);
+}
+.thread-event svg {
+  display: inline;
+  margin-right: var(--space-1);
+  vertical-align: -0.125em;
 }
 
 .thread[data-chat-wallpaper="plain"] .thread__viewport,

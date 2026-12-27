@@ -406,6 +406,16 @@ func (q *Queries) DeleteBlock(ctx context.Context, arg DeleteBlockParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const deleteOldCallNotices = `-- name: DeleteOldCallNotices :exec
+DELETE FROM chat_notices WHERE kind = 'call' AND created_at < now() - interval '60 days'
+`
+
+// The privacy page promises call history goes after 60 days.
+func (q *Queries) DeleteOldCallNotices(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteOldCallNotices)
+	return err
+}
+
 const deleteOutboxEventsForMessage = `-- name: DeleteOutboxEventsForMessage :exec
 DELETE FROM outbox_events
 WHERE conversation_id = $1::uuid

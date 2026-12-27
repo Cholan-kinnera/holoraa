@@ -348,7 +348,7 @@ export interface paths {
         };
         /**
          * Lines about changes to a chat
-         * @description Who changed the theme, wallpaper or a nickname, for the two people in the conversation only. Not end-to-end encrypted; never holds message text.
+         * @description Who changed the theme, wallpaper or a nickname, and calls (kept 60 days), for the two people in the conversation only. Not end-to-end encrypted; never holds message text.
          */
         get: operations["listChatNotices"];
         put?: never;
@@ -1189,8 +1189,8 @@ export interface components {
              */
             userId: string;
             /** @enum {string} */
-            kind: "theme" | "wallpaper" | "nickname";
-            /** @description The new theme, wallpaper or nickname. The nickname is the other person's, and empty when it was removed. */
+            kind: "theme" | "wallpaper" | "nickname" | "call";
+            /** @description The new theme, wallpaper or nickname. The nickname is the other person's, and empty when it was removed. For a call, userId is the caller and the value is "missed", "declined", "failed" or how many seconds it lasted. */
             value: string;
             /** Format: date-time */
             createdAt: string;

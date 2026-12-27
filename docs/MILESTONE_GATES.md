@@ -265,6 +265,13 @@ Approved by the owner in chat on 2026-12-27.
 - **Scope:** a nickname for the other person in a chat, seen by both, and one panel for nickname, theme, wallpaper, temp chat, Our Holorie, pin, mute and block. Nicknames are not end-to-end encrypted and the privacy page says so. Security messages keep using the person's own name.
 - **Gates:** `make check-all` and the two-browser tests pass; database tests cover strangers, blocks, length and control characters; phone and desktop screenshots; review before commit.
 
+## M19c: Calls people trust
+
+Approved by the owner in chat on 2026-12-27.
+
+- **Scope:** a line in the chat for each call with Call back, a call bar that shrinks, a weak-connection warning measured in the browser, and clearer screen-share status. The server still can't tell whether video was used.
+- **Gates:** `make check-all` and the two-browser call test pass; database tests cover each outcome and deletion after 60 days, as the privacy page promises; review before commit.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

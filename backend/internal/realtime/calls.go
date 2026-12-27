@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +28,7 @@ const (
 	maxCallDataBytes           = 24000
 	maxICEPerCallUser          = 2
 	callDBTimeout              = 2 * time.Second
+	callConnectWindow          = 35 * time.Second // clients give up connecting after 30
 	turnRevokeTimeout          = 5 * time.Second
 )
 
@@ -42,6 +44,8 @@ var (
 type liveCall struct {
 	id, conversationID, caller, callee string
 	accepted, offered, answered        bool
+	answeredAt                         time.Time
+	noMic                              bool                   // the callee tried to accept and couldn't
 	timer                              *time.Timer            // ringing, then maximum duration
 	drop                               map[string]*time.Timer // participants with no connection
 	issued                             map[string]int
@@ -56,6 +60,24 @@ func (c *liveCall) peerOf(userID string) string {
 		return c.caller
 	}
 	return ""
+}
+
+// outcome is how the call went, for its line in the chat.
+func (c *liveCall) outcome(reason, by string) string {
+	lasted := time.Since(c.answeredAt)
+	switch {
+	case c.noMic:
+		return "failed"
+	case !c.accepted && by == c.callee:
+		return "declined"
+	case !c.accepted:
+		return "missed"
+	// ponytail: the server never sees the audio connect, so an early failure
+	// counts as never connected; have clients report it if that misleads.
+	case !c.answered, reason == "failed" && lasted < callConnectWindow:
+		return "failed"
+	}
+	return strconv.Itoa(int(lasted.Seconds()))
 }
 
 type callSignal struct {
@@ -150,6 +172,7 @@ func (h *Hub) handleCallSignal(ctx context.Context, c *Client, raw json.RawMessa
 			return
 		}
 		call.answered = true
+		call.answeredAt = time.Now()
 		call.timer.Stop()
 		call.timer = h.callTimer(call, h.cfg.CallMaxDuration, "hangup")
 		h.enqueueToUser(peer, call.frame("answer", c.userID, p.Data, ""))
@@ -157,6 +180,7 @@ func (h *Hub) handleCallSignal(ctx context.Context, c *Client, raw json.RawMessa
 		reason := p.Reason
 		switch {
 		case !call.accepted && c.userID == call.callee:
+			call.noMic = reason == "failed" // only its line in the chat says so
 			reason = "declined"
 		case !call.accepted:
 			reason = "cancelled"
@@ -278,6 +302,17 @@ func (h *Hub) endCallLocked(call *liveCall, reason, by string) {
 		}
 		h.enqueueToUser(to, call.frame("end", from, "", reason))
 	}
+	outcome := call.outcome(reason, by)
+	h.wg.Add(1) // under callMu with calls open, so Close is not yet waiting
+	go func() { // not under callMu: it waits for the conversation's lock
+		defer h.wg.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), callDBTimeout)
+		defer cancel()
+		// Not found: the chat or an account was deleted meanwhile.
+		if err := h.messaging.AddCallNotice(ctx, call.caller, call.conversationID, outcome); err != nil && !errors.Is(err, messaging.ErrNotFound) {
+			h.callError(ctx, err)
+		}
+	}()
 	for _, username := range call.turnUsers {
 		h.wg.Add(1) // under callMu with calls open, so Close is not yet waiting
 		go func() {
@@ -415,8 +450,10 @@ func (h *Hub) revokeTurn(username string) {
 	}
 }
 
-// PurgeOldCalls deletes call records older than 60 days.
-func (h *Hub) PurgeOldCalls(ctx context.Context) error { return h.queries.DeleteOldCalls(ctx) }
+// PurgeOldCalls deletes call records, and their lines in chats, older than 60 days.
+func (h *Hub) PurgeOldCalls(ctx context.Context) error {
+	return errors.Join(h.queries.DeleteOldCalls(ctx), h.queries.DeleteOldCallNotices(ctx))
+}
 
 func (h *Hub) callError(ctx context.Context, err error) {
 	h.obs.Event(ctx, slog.LevelError, "call.signal", "error", "db_error", "error", err.Error())

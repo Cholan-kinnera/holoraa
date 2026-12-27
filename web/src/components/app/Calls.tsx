@@ -1,6 +1,7 @@
 "use client";
 
 import { chatName, ownName } from "@/lib/messaging/look";
+import Link from "next/link";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { createCallIceAction, getCallConfigAction } from "@/app/app/messages/actions";
@@ -154,7 +155,11 @@ export function CallProvider({ userId, children }: { userId: string; children: R
   const chat = view ? conversations.find((c) => c.id === view.conversationId) : undefined;
   const peer = chat?.peer;
   const name = chat ? chatName(chat) : "Someone";
-  const hasVideo = view?.phase === "active" && (view.sending !== "off" || view.receiving !== "off");
+  const callId = view?.callId;
+  // Shrunk for this call only: the next one opens full.
+  const [smallFor, setSmallFor] = useState<string | null>(null);
+  const small = view?.phase === "active" && smallFor === callId;
+  const hasVideo = !small && view?.phase === "active" && (view.sending !== "off" || view.receiving !== "off");
   // Phones can watch a screen but not share one; they can flip the camera.
   const touch = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
   const canShare = !touch && typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
@@ -185,7 +190,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
         />
       )}
       {view && view.phase !== "incoming" && (
-        <section className={hasVideo ? "call-bar call-bar--video" : "call-bar"} aria-label="Call">
+        <section className={`call-bar${hasVideo ? " call-bar--video" : ""}${small ? " call-bar--small" : ""}`} aria-label="Call">
           {hasVideo && (
             <CallVideo
               name={name}
@@ -199,6 +204,22 @@ export function CallProvider({ userId, children }: { userId: string; children: R
               You are sharing your screen
             </p>
           )}
+          {/* Shrunk, your own picture is hidden: never let the camera run unseen. */}
+          {small && view.sending === "camera" && (
+            <p className="call__sharing" role="status">
+              Your camera is on
+            </p>
+          )}
+          {view.receiving === "screen" && view.phase === "active" && !small && (
+            <p className="call__sharing" role="status">
+              {name} is sharing their screen
+            </p>
+          )}
+          {view.weak && view.phase === "active" && (
+            <p className="call__sharing call__weak" role="status">
+              Weak connection
+            </p>
+          )}
           {view.notice && view.phase === "active" && (
             <p className="call__sharing" role="status">
               {view.notice}
@@ -206,7 +227,9 @@ export function CallProvider({ userId, children }: { userId: string; children: R
           )}
           <Avatar src={peer?.avatarUrl} alt={peer ? ownName(peer) : name} size="lg" />
           <span className="call-bar__who">
-            <span className="person__name">{name}</span>
+            <Link href={`/app/c/${view.conversationId}`} className="person__name">
+              {name}
+            </Link>
             <span className="person__note">
               {view.phase === "active" && view.since ? (
                 <Timer since={view.since} />
@@ -215,6 +238,11 @@ export function CallProvider({ userId, children }: { userId: string; children: R
               )}
             </span>
           </span>
+          {view.phase === "active" && (
+            <button type="button" className="btn btn--ghost btn--sm" aria-expanded={!small} onClick={() => setSmallFor(small ? null : view.callId)}>
+              {small ? "More" : "Shrink"}
+            </button>
+          )}
           {view.phase !== "ended" && (
             <span className="call__actions">
               {blocked && remote && (
@@ -229,7 +257,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
               <button type="button" className="btn btn--ghost btn--sm" aria-pressed={view.muted} onClick={() => calls?.toggleMute()}>
                 {view.muted ? "Unmute" : "Mute"}
               </button>
-              {view.phase === "active" && (
+              {view.phase === "active" && !small && (
                 <>
                   <button
                     type="button"
