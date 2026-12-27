@@ -69,7 +69,7 @@ test.describe("P0.3 Slice A: Two-browser realtime baseline", () => {
     await expect(threadA.locator("ol.thread__list")).toContainText(msg1);
 
     // 3. Observe Sent and then Delivered (once B's background socket acknowledges).
-    const statusLocatorA = threadA.locator("p.msg-group__meta .msg-status").last();
+    const statusLocatorA = threadA.locator(".msg-status").last();
     await expect(statusLocatorA).toHaveAttribute("aria-label", /^(Sent|Delivered)$/);
     await expect(statusLocatorA).toHaveAttribute("aria-label", "Delivered");
 
@@ -98,7 +98,7 @@ test.describe("P0.3 Slice A: Two-browser realtime baseline", () => {
     await threadB.getByRole("button", { name: "Send message" }).click();
 
     await expect(threadA.locator("ol.thread__list")).toContainText(msg2);
-    const statusLocatorB = threadB.locator("p.msg-group__meta .msg-status").last();
+    const statusLocatorB = threadB.locator(".msg-status").last();
     await expect(statusLocatorB).toHaveAttribute("aria-label", "Read");
   });
 });

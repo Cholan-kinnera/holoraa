@@ -99,7 +99,7 @@ test.describe("P0.3 Slice C: Offline message catch-up on reconnect", () => {
     }
 
     // Bob's messages sent while Alice is offline must still show "Sent" (not Delivered/Read).
-    const statusLocatorB = threadB.locator("p.msg-group__meta .msg-status").last();
+    const statusLocatorB = threadB.locator(".msg-status").last();
     await expect(statusLocatorB).toHaveAttribute("aria-label", "Sent");
     await expect(threadA.locator("ol.thread__list")).not.toContainText(missed[0]!);
 

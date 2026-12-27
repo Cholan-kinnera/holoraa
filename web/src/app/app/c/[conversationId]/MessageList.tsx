@@ -73,7 +73,7 @@ const usable = (m: UiMessage) => !m.isOptimistic && m.sequenceNum > 0;
 
 /**
  * Chronological message thread: day separators, then bubbles grouped by
- * sender. Time and delivery status sit under the last bubble of each group.
+ * sender. Time and delivery status sit inside each bubble.
  */
 export function MessageList({
   messages,
@@ -117,6 +117,7 @@ export function MessageList({
     () => buildThread(messages, currentUserId, undefined, undefined, notices),
     [messages, currentUserId, notices],
   );
+  const loaded = useMemo(() => ({ messages, me: currentUserId, peerName }), [messages, currentUserId, peerName]);
   const newestNotice = notices?.at(-1)?.id;
   // The message whose menu (or emoji bar) is open.
   const [menu, setMenu] = useState<OpenMenu | null>(null);
@@ -156,7 +157,7 @@ export function MessageList({
   );
 
   return (
-    <LoadedMessages value={messages}>
+    <LoadedMessages value={loaded}>
     <ol className="thread__list" aria-label="Messages">
       {items.map((item) => {
         if (item.kind === "day") {
@@ -269,7 +270,6 @@ const MessageGroup = memo(function MessageGroup({
 }: GroupProps) {
   const stray = strayKeys.split(",");
   const toggle = (id: string, kind: MenuKind) => act.setMenu(menu?.id === id && menu.kind === kind ? null : { id, kind });
-        const last = item.messages[item.messages.length - 1]!;
         return (
           <li className={item.mine ? "msg-group msg-group--mine" : "msg-group"}>
             {item.messages.map((m) => {
@@ -303,6 +303,11 @@ const MessageGroup = memo(function MessageGroup({
                       </span>
                     )}
                     {m.deliveryStatus === "failed" && <span className="sr-only"> (not sent)</span>}
+                    {" "}
+                    <span className="msg-meta">
+                      <time dateTime={m.createdAt}>{formatClockTime(m.createdAt)}</time>
+                      {item.mine && m.deliveryStatus !== "failed" && <StatusTick status={m.deliveryStatus} />}
+                    </span>
                   </p>
                   {actionable && (
                     <span className="msg-actions">
@@ -374,12 +379,6 @@ const MessageGroup = memo(function MessageGroup({
               </Fragment>
               );
             })}
-            <p className="msg-group__meta">
-              <time dateTime={last.createdAt} title={formatFullTimestamp(last.createdAt)}>
-                {formatClockTime(last.createdAt)}
-              </time>
-              {item.mine && last.deliveryStatus !== "failed" && <StatusTick status={last.deliveryStatus} />}
-            </p>
           </li>
         );
 }, sameGroup);

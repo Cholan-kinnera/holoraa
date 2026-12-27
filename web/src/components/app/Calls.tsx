@@ -6,6 +6,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 
 import { createCallIceAction, getCallConfigAction } from "@/app/app/messages/actions";
 import { Avatar } from "@/components/ui/Avatar";
+import { Maximize2, Mic, MicOff, Monitor, PhoneOff, Video } from "@/components/ui/Icons";
 import { CallController, type CallView } from "@/lib/calls/call";
 import { CallScreen, CallStatus, IncomingCall } from "./CallScreen";
 import { openDescription, sealDescription } from "@/lib/calls/signature";
@@ -117,6 +118,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
   const [smallFor, setSmallFor] = useState<string | null>(null);
   const small = !!callId && smallFor === callId;
   const person = { name, avatar: peer?.avatarUrl, avatarName: peer ? ownName(peer) : name };
+  const sharing = view?.sending === "screen" ? "You are sharing your screen" : "Your camera is on";
   const hear = () => void audio.current?.play().then(() => setBlocked(false), () => {});
   // Phones can watch a screen but not share one; they can flip the camera.
   const touch = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
@@ -168,43 +170,47 @@ export function CallProvider({ userId, children }: { userId: string; children: R
       )}
       {view && small && (
         <section className="call-bar" aria-label="Call">
+          <Avatar src={person.avatar} alt={person.avatarName} size="md" />
           {/* Shrunk, your own picture is hidden: never let the camera run unseen. */}
           {view.phase !== "ended" && (view.sending !== "off" || view.preview) && (
-            <p className="call__sharing" role="status">
-              {view.sending === "screen" ? "You are sharing your screen" : "Your camera is on"}
-            </p>
+            <span className="call-bar__sharing" role="status" title={sharing}>
+              {view.sending === "screen" ? <Monitor size={14} /> : <Video size={14} />}
+              <span className="sr-only">{sharing}</span>
+            </span>
           )}
-          {view.weak && view.phase === "active" && (
-            <p className="call__sharing call__weak" role="status">
-              Weak connection
-            </p>
-          )}
-          <Avatar src={person.avatar} alt={person.avatarName} size="lg" />
           <span className="call-bar__who">
             <Link href={`/app/c/${view.conversationId}`} className="person__name">
               {name}
             </Link>
             <span className="person__note">
               <CallStatus view={view} />
+              {view.weak && view.phase === "active" && <span className="call__weak" role="status"> Weak connection</span>}
             </span>
           </span>
           {view.phase !== "ended" && (
             <span className="call__actions">
-              {blocked && remote && (
-                <button type="button" className="btn btn--primary btn--sm" onClick={hear}>
-                  Tap to hear
-                </button>
-              )}
-              <button type="button" className="btn btn--ghost btn--sm" aria-expanded={false} onClick={() => setSmallFor(null)}>
-                More
+              <button type="button" className="call-bar__btn" aria-label="More" title="Open the call" aria-expanded={false} onClick={() => setSmallFor(null)}>
+                <Maximize2 size={18} />
               </button>
-              <button type="button" className="btn btn--ghost btn--sm" aria-pressed={view.muted} onClick={() => calls?.toggleMute()}>
-                {view.muted ? "Unmute" : "Mute"}
+              <button
+                type="button"
+                className="call-bar__btn"
+                aria-label={view.muted ? "Unmute" : "Mute"}
+                title={view.muted ? "Unmute" : "Mute"}
+                aria-pressed={view.muted}
+                onClick={() => calls?.toggleMute()}
+              >
+                {view.muted ? <MicOff size={18} /> : <Mic size={18} />}
               </button>
-              <button type="button" className="btn btn--sm call__end" onClick={() => calls?.hangUp()}>
-                End
+              <button type="button" className="call-bar__btn call__end" aria-label="End" title="End the call" onClick={() => calls?.hangUp()}>
+                <PhoneOff size={18} />
               </button>
             </span>
+          )}
+          {view.phase !== "ended" && blocked && remote && (
+            <button type="button" className="btn btn--primary btn--sm call-bar__hear" onClick={hear}>
+              Tap to hear
+            </button>
           )}
         </section>
       )}

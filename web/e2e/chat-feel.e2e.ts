@@ -74,8 +74,8 @@ test.describe("M12b: chat feel", () => {
     await threadB.getByRole("button", { name: "Reply" }).click();
     await threadB.getByRole("textbox").fill("yes, one o'clock");
     await threadB.getByRole("button", { name: "Send message" }).click();
-    await expect(threadA.locator(".msg-quote")).toHaveText("lunch tomorrow?");
-    await expect(threadB.locator(".msg-quote")).toHaveText("lunch tomorrow?");
+    await expect(threadA.locator(".msg-quote .quote__text")).toHaveText("lunch tomorrow?");
+    await expect(threadB.locator(".msg-quote .quote__text")).toHaveText("lunch tomorrow?");
     await expect(a.locator("a.conv-row .conv-row__preview")).toHaveText("yes, one o'clock");
 
     // Alice reacts to the reply; Bob sees it, Alice can take it back.
@@ -97,7 +97,15 @@ test.describe("M12b: chat feel", () => {
     await threadA.locator(".msg", { hasText: "lunch tomorrow?" }).first().dblclick();
     await expect(threadA.locator(".composer__reply")).toContainText("lunch tomorrow?");
     await expect(threadA.getByRole("textbox")).toBeFocused();
+    if (shots) {
+      await a.waitForTimeout(300); // the reply bar has opened
+      await a.screenshot({ path: `${shots}/m19i-reply-desktop.png` });
+      await a.evaluate(() => (document.documentElement.dataset.theme = "light"));
+      await a.screenshot({ path: `${shots}/m19i-reply-light.png` });
+      await a.evaluate(() => delete document.documentElement.dataset.theme);
+    }
     await threadA.getByRole("button", { name: "Cancel" }).click();
+    await expect(threadA.getByRole("textbox")).toBeFocused();
 
     // Phone gestures: swipe to reply, hold for the menu, tap twice for a heart.
     const bubble = threadB.locator(".msg", { hasText: "lunch tomorrow?" }).first();
@@ -106,6 +114,10 @@ test.describe("M12b: chat feel", () => {
     await touch("pointermove", 180);
     await touch("pointerup", 180);
     await expect(threadB.locator(".composer__reply")).toContainText("lunch tomorrow?");
+    if (shots) {
+      await b.waitForTimeout(300);
+      await b.screenshot({ path: `${shots}/m19i-reply-phone.png` });
+    }
     await threadB.getByRole("button", { name: "Cancel" }).click();
     await touch("pointerdown");
     await expect(threadB.getByRole("group", { name: "Choose a reaction" })).toBeVisible();

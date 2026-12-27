@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 
 import { EmojiGrid } from "@/components/ui/EmojiGrid";
+import { X } from "@/components/ui/Icons";
 import { Popover } from "@/components/ui/Popover";
 import { readDraft, writeDraft } from "@/lib/drafts";
 import { preparePhoto, type Media } from "@/lib/messaging/media";
@@ -24,6 +25,45 @@ function resize(el: HTMLTextAreaElement) {
   const full = el.scrollHeight + el.offsetHeight - el.clientHeight;
   el.style.height = `${Math.min(full, MAX_INPUT_PX)}px`;
   el.style.overflowY = full > MAX_INPUT_PX ? "auto" : "hidden";
+}
+
+export interface Replying {
+  /** Whose message it is, as shown in this chat. */
+  name: string;
+  mine: boolean;
+  body: ReactNode;
+}
+
+/** As long as the closing motion in globals.css (reply-out). */
+const REPLY_OUT_MS = 180;
+
+/** The message being answered, on top of the box. Stays for a moment after it is dropped, to close smoothly. */
+function ReplyBar({ replying, onCancel }: { replying: Replying | null; onCancel: () => void }) {
+  const [shown, setShown] = useState(replying);
+  if (replying && replying !== shown) setShown(replying);
+  const closing = !replying && !!shown;
+  useEffect(() => {
+    if (!closing) return;
+    const id = window.setTimeout(() => setShown(null), REPLY_OUT_MS);
+    return () => window.clearTimeout(id);
+  }, [closing]);
+  if (!shown) return null;
+  return (
+    <div className={closing ? "composer__reply composer__reply--closing" : "composer__reply"} inert={closing}>
+      <div className="composer__reply-clip">
+        <div className={shown.mine ? "quote quote--me" : "quote"}>
+          <span className="quote__name">
+            <span className="sr-only">Replying to </span>
+            {shown.name}
+          </span>
+          <span className="quote__text">{shown.body}</span>
+          <button type="button" className="composer__reply-close" aria-label="Cancel reply" title="Cancel reply" onClick={onCancel}>
+            <X size={18} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -53,7 +93,7 @@ export function Composer({
   /** Sends a photo or voice note; absent when they are not available. */
   onMedia?: (media: Media) => void;
   /** A preview of the message being answered. */
-  replyingTo?: ReactNode;
+  replyingTo?: Replying | null;
   onCancelReply?: () => void;
   onTyping?: (isTyping: boolean) => void;
   /** The box takes the cursor each time this changes to something. */
@@ -186,14 +226,13 @@ export function Composer({
 
   return (
     <form className="composer thread__composer" onSubmit={handleSubmit}>
-      {replyingTo && (
-        <div className="composer__reply">
-          <span className="composer__reply-text">Replying to: {replyingTo}</span>
-          <button type="button" className="link-button" onClick={onCancelReply}>
-            Cancel
-          </button>
-        </div>
-      )}
+      <ReplyBar
+        replying={replyingTo}
+        onCancel={() => {
+          onCancelReply?.();
+          inputRef.current?.focus({ preventScroll: true });
+        }}
+      />
       <label className="sr-only" htmlFor={`${noteId}-input`}>
         Message {peerName}
       </label>

@@ -75,7 +75,11 @@ function showMessage(from: Element, id: string) {
 }
 
 /** The messages loaded in the open chat, where a reply finds what it quotes. */
-export const LoadedMessages = createContext<MessageRef[]>([]);
+export const LoadedMessages = createContext<{ messages: MessageRef[]; me: string | null; peerName: string }>({
+  messages: [],
+  me: null,
+  peerName: "",
+});
 
 /** The quoted message above a reply. */
 export function ReplyQuote({ conversationId, message }: { conversationId: string; message: MessageRef }) {
@@ -85,11 +89,27 @@ export function ReplyQuote({ conversationId, message }: { conversationId: string
 }
 
 function Quote({ conversationId, replyTo }: { conversationId: string; replyTo: string }) {
-  const quoted = useContext(LoadedMessages).find((m) => targetKey(m) === replyTo);
-  if (!quoted) return <span className="msg-quote">Earlier or deleted message</span>;
+  const { messages, me, peerName } = useContext(LoadedMessages);
+  const quoted = messages.find((m) => targetKey(m) === replyTo);
+  if (!quoted) {
+    return (
+      <span className="quote msg-quote">
+        <span className="quote__text">Earlier or deleted message</span>
+      </span>
+    );
+  }
+  const mine = quoted.senderId === me;
   return (
-    <button type="button" className="msg-quote" title="Show the original" onClick={(e) => showMessage(e.currentTarget, quoted.id)}>
-      <MessageText conversationId={conversationId} message={quoted} />
+    <button
+      type="button"
+      className={mine ? "quote quote--me msg-quote" : "quote msg-quote"}
+      title="Show the original"
+      onClick={(e) => showMessage(e.currentTarget, quoted.id)}
+    >
+      <span className="quote__name">{mine ? "You" : peerName}</span>
+      <span className="quote__text">
+        <MessageText conversationId={conversationId} message={quoted} />
+      </span>
     </button>
   );
 }
