@@ -30,7 +30,23 @@ func TestLoadCallSettings(t *testing.T) {
 	if err != nil || cfg.TURNKeyID != "abc123" || cfg.CallMinutesPerMonth != 5 {
 		t.Fatalf("set: %v", err)
 	}
+	r2 := func(endpoint string) map[string]string {
+		return map[string]string{EnvR2Endpoint: endpoint, EnvR2Bucket: "holoraa-files", EnvR2AccessKeyID: "abc", EnvR2SecretAccessKey: "def"}
+	}
+	for _, good := range []string{"https://0a1b.r2.cloudflarestorage.com", "http://127.0.0.1:9000"} {
+		if cfg, err = load(r2(good)); err != nil || cfg.R2Endpoint != good {
+			t.Fatalf("r2 %s: %v", good, err)
+		}
+	}
+	production := Config{Env: EnvProduction}
+	if err := loadR2(&production, func(k string) string { return r2("http://127.0.0.1:9000")[k] }); err == nil {
+		t.Fatal("production took a plain http bucket")
+	}
 	for _, bad := range []map[string]string{
+		{EnvR2Bucket: "holoraa-files"},
+		r2("https://evil.example"),
+		r2("https://0a1b.r2.cloudflarestorage.com/path"),
+		r2("https://evil.example/.r2.cloudflarestorage.com"),
 		{EnvTURNKeyID: "abc"},
 		{EnvTURNKeyToken: "tok"},
 		{EnvTURNKeyID: "../x", EnvTURNKeyToken: "tok"},

@@ -34,7 +34,16 @@ describe("buildContentSecurityPolicy", () => {
 
   it("loads images only from this site", () => {
     const policy = buildContentSecurityPolicy(nonce, { isDev: false });
-    expect(directive(policy, "img-src")).toEqual(["'self'", "data:"]);
+    expect(directive(policy, "img-src")).toEqual(["'self'", "data:", "blob:"]);
+  });
+
+  it("connects to the file store only when it is a real one", () => {
+    const connect = (filesOrigin?: string) => directive(buildContentSecurityPolicy(nonce, { isDev: false, filesOrigin }), "connect-src");
+    const r2 = "https://0a1b.r2.cloudflarestorage.com";
+    expect(connect(r2)).toEqual(["'self'", r2]);
+    for (const bad of [undefined, "", "*", "https://evil.example", `${r2}; script-src *`, `${r2}/path`]) {
+      expect(connect(bad)).toEqual(["'self'"]);
+    }
   });
 
   it("never allows unsafe-inline, and allows unsafe-eval only in development", () => {

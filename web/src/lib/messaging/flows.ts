@@ -304,6 +304,8 @@ export async function sendMessage(
     content: string;
     /** The sender's screen showed temp chat on. */
     temporary?: boolean;
+    /** A file uploaded with createFile. */
+    fileId?: string;
   },
 ): Promise<FlowResult<{ message: Message }>> {
   const conversationId = input.conversationId.trim();
@@ -314,7 +316,7 @@ export async function sendMessage(
     const { data, error, response } = await client.POST("/v1/conversations/{id}/messages", {
       headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
       params: { path: { id: conversationId } },
-      body: { clientMessageId, content, ...(input.temporary ? { temporary: true } : {}) },
+      body: { clientMessageId, content, ...(input.temporary ? { temporary: true } : {}), ...(input.fileId ? { fileId: input.fileId } : {}) },
     });
 
     if (response.status === 201 && data) {
@@ -970,6 +972,40 @@ export async function createCallIceServers(
     });
     if (response.status === 200 && data) return { ok: true, iceServers: data.iceServers, relayOnly: data.relayOnly };
     if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 18. Photos and voice notes
+// ---------------------------------------------------------------------------
+export async function getFileConfig(
+  client: ApiClient,
+  input: { cookieHeader: string | null },
+): Promise<FlowResult<{ enabled: boolean }>> {
+  return attempt(async (): Promise<FlowResult<{ enabled: boolean }>> => {
+    const { data, error, response } = await client.GET("/v1/files/config", { headers: requestHeaders(input.cookieHeader) });
+    if (response.status === 200 && data) return { ok: true, enabled: data.enabled };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
+  });
+}
+
+/** A one-minute link to upload one encrypted file of exactly `size` bytes. */
+export async function createFile(
+  client: ApiClient,
+  input: { origin: string; cookieHeader: string | null; csrfToken: string; conversationId: string; fileId: string; size: number },
+): Promise<FlowResult<{ url: string }>> {
+  return attempt(async (): Promise<FlowResult<{ url: string }>> => {
+    const { data, error, response } = await client.POST("/v1/conversations/{id}/files", {
+      params: { path: { id: input.conversationId } },
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+      body: { id: input.fileId, size: input.size },
+    });
+    if (response.status === 201 && data) return { ok: true, url: data.url };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    // As for messages: a blocked sender must not learn they were blocked.
+    if (response.status === 403) return { ok: false, message: "Not delivered." };
     return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
   });
 }

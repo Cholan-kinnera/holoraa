@@ -68,6 +68,9 @@ func TestRuntimeRoleCanDoWhatTheCodeDoes(t *testing.T) {
 	exec("UPDATE chat_notices SET value = 'rose', created_at = now() WHERE false RETURNING *")
 	exec("DELETE FROM chat_notices WHERE false")
 	exec("DELETE FROM kept_messages WHERE false")
+	exec("INSERT INTO files (id, conversation_id, user_id, size) SELECT id, id, user_a_id, 1 FROM conversations WHERE false")
+	exec("UPDATE files SET message_id = NULL, sent = true WHERE false")
+	exec("DELETE FROM files WHERE false")
 	exec("DELETE FROM messages WHERE false")
 	exec(`INSERT INTO push_subscriptions (endpoint, user_id, session_id)
 		SELECT 'x', user_id, id FROM sessions WHERE false

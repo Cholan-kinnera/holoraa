@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Cholan-kinnera/holoraa/backend/internal/objectstore"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/store/dbstore"
 )
 
@@ -163,6 +164,7 @@ type Service struct {
 	hooksMu       sync.RWMutex
 	eventNotifier EventNotifier
 	blockNotifier BlockNotifier
+	files         *objectstore.Client // nil: no photos or voice notes
 }
 
 // NewService returns a new messaging service.
@@ -614,6 +616,12 @@ func (s *Service) DeclineConversation(ctx context.Context, callerID, convID stri
 // showedTemporary says the sender's screen showed temp chat on. The message is
 // then temporary even if the other person switched it off meanwhile.
 func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessageID, content string, showedTemporary ...bool) (Message, error) {
+	return s.SendFileMessage(ctx, callerID, convID, clientMessageID, content, "", slices.Contains(showedTemporary, true))
+}
+
+// SendFileMessage is SendMessage with a file the caller uploaded (CreateFile),
+// or none if fileID is empty. The file then lives and dies with the message.
+func (s *Service) SendFileMessage(ctx context.Context, callerID, convID, clientMessageID, content, fileID string, showedTemporary bool) (Message, error) {
 	if !IsValidUUID(convID) {
 		return Message{}, &ValidationError{Field: "id", Reason: "must be a valid UUID"}
 	}
@@ -626,6 +634,12 @@ func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessa
 	n := utf8.RuneCountInString(content)
 	if n < 1 || n > MaxEnvelopeChars {
 		return Message{}, &ValidationError{Field: "content", Reason: "must be between 1 and 32768 characters"}
+	}
+
+	if fileID != "" {
+		if err := s.checkUploaded(ctx, callerID, convID, fileID); err != nil {
+			return Message{}, err
+		}
 	}
 
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
@@ -713,10 +727,19 @@ func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessa
 	msgID := NewUUID()
 	created, err := qtx.CreateMessage(ctx, dbstore.CreateMessageParams{
 		ID: msgID, ConversationID: convID, SenderID: callerID,
-		ClientMessageID: clientMessageID, Content: content, SequenceNum: nextSeq, Temporary: conv.TempOn || slices.Contains(showedTemporary, true),
+		ClientMessageID: clientMessageID, Content: content, SequenceNum: nextSeq, Temporary: conv.TempOn || showedTemporary,
 	})
 	if err != nil {
 		return Message{}, fmt.Errorf("insert message: %w", err)
+	}
+	if fileID != "" {
+		n, err := qtx.AttachFile(ctx, dbstore.AttachFileParams{ID: fileID, UserID: callerID, ConversationID: convID, MessageID: msgID})
+		if err != nil {
+			return Message{}, fmt.Errorf("attach file: %w", err)
+		}
+		if n != 1 {
+			return Message{}, &ValidationError{Field: "fileId", Reason: "was already sent"}
+		}
 	}
 
 	// Advance sender's own private watermark. Sending implies the sender has seen everything

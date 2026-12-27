@@ -867,6 +867,118 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/files/config:
+    get:
+      operationId: getFileConfig
+      summary: Whether photos and voice notes are available
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Off when no bucket is configured.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [enabled]
+                properties:
+                  enabled: { type: boolean }
+        "401":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/conversations/{id}/files:
+    post:
+      operationId: createFile
+      summary: Get a link to upload one encrypted photo or voice note
+      description: The browser encrypts the file, uploads it to the link within a minute, then names it in sendMessage. Accepted, unblocked chats only. A file that is never sent is deleted after an hour, a sent one with its message, or after 30 days unless the message is kept.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, size]
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                  description: Picked by the browser. Asking again with the same id and size, before the file is sent, gives a new link.
+                size:
+                  type: integer
+                  minimum: 1
+                  maximum: 5242880
+                  description: Exact number of encrypted bytes.
+      responses:
+        "201":
+          description: PUT the bytes to url.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [url]
+                properties:
+                  url: { type: string, format: uri }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        "507":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/files/{fileId}:
+    get:
+      operationId: getFileLink
+      summary: Get a one-minute link to read an encrypted file
+      description: For the two people in the chat, while the message exists.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: GET the encrypted bytes from url.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [url]
+                properties:
+                  url: { type: string, format: uri }
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/push/key:
     get:
       operationId: getPushKey
@@ -2399,6 +2511,10 @@ components:
         temporary:
           type: boolean
           description: The sender's screen showed temp chat on; keep the message temporary even if it was since switched off.
+        fileId:
+          type: string
+          format: uuid
+          description: A file uploaded to this chat with createFile. It then lives as long as the message.
         clientMessageId:
           type: string
           format: uuid

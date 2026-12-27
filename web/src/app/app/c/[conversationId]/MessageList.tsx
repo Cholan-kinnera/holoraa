@@ -299,7 +299,7 @@ const MessageGroup = memo(function MessageGroup({
                     {!plain && <ReplyQuote conversationId={m.conversationId} message={m} />}
                     {plain ? m.content : (
                       <span data-body>
-                        <MessageText conversationId={m.conversationId} message={m} />
+                        <MessageText conversationId={m.conversationId} message={m} files />
                       </span>
                     )}
                     {m.deliveryStatus === "failed" && <span className="sr-only"> (not sent)</span>}

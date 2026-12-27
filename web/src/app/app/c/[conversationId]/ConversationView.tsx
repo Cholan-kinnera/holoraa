@@ -6,12 +6,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useCalls } from "@/components/app/Calls";
 import { MessageText } from "@/components/app/MessageText";
-import { keepMessageAction, setTempChatAction } from "@/app/app/messages/actions";
+import { keepMessageAction, getFileConfigAction, setTempChatAction } from "@/app/app/messages/actions";
 import { ChatDetails } from "./ChatDetails";
 import { useNotes } from "@/components/app/Notes";
 import { playSound } from "@/lib/sounds";
 import { useOpenProfile } from "@/components/app/OpenProfile";
 import { presenceLabel } from "@/lib/messaging/presence";
+import type { Media } from "@/lib/messaging/media";
 import { targetKey } from "@/lib/messaging/reply";
 import type { UiMessage } from "@/lib/messaging/state";
 import { Avatar } from "@/components/ui/Avatar";
@@ -47,6 +48,30 @@ export interface ConversationViewProps {
   initialMessages: Message[];
   /** The server's `hasMore` for the initial page. */
   initialHasMore: boolean;
+}
+
+// Asked once per tab; an answer that didn't come is asked for again.
+let filesConfig: Promise<boolean> | null = null;
+
+function useFilesOn(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let live = true;
+    filesConfig ??= getFileConfigAction()
+      .then((res) => {
+        if (!res.ok) filesConfig = null;
+        return res.ok && res.enabled;
+      })
+      .catch(() => {
+        filesConfig = null;
+        return false;
+      });
+    void filesConfig.then((enabled) => live && setOn(enabled));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return on;
 }
 
 /**
@@ -87,6 +112,7 @@ export function ConversationView({
 
   const router = useRouter();
   const { notes, answering, answer } = useNotes();
+  const filesOn = useFilesOn();
   const [tempBusy, setTempBusy] = useState(false);
   const [notice, setNotice] = useState<{ chat: string; text: string } | null>(null);
   // The chat where a message was just kept.
@@ -203,15 +229,16 @@ export function ConversationView({
           ? `You can send more once ${peerName} accepts your request.`
           : null;
 
+  const tempOn = !!conversation.tempOn;
   const send = useCallback(
-    (content: string) => {
+    (content: string | Media) => {
       setReplyTo(null);
       answer(null);
-      const full = note ? `↪ “${note}”\n${content}` : content;
+      const full = note && typeof content === "string" ? `↪ “${note}”\n${content}` : content;
       playSound("sent");
-      void sendMessage(conversationId, full, replying ? targetKey(replying) : null);
+      void sendMessage(conversationId, full, replying ? targetKey(replying) : null, tempOn);
     },
-    [sendMessage, conversationId, replying, answer, note],
+    [sendMessage, conversationId, replying, answer, note, tempOn],
   );
   const retry = useCallback(
     (clientMessageId: string) => void retryMessage(conversationId, clientMessageId),
@@ -484,6 +511,7 @@ export function ConversationView({
             temp={!!conversation.tempOn}
             disabledReason={disabledReason}
             onSend={send}
+            onMedia={filesOn && conversation.status === "accepted" ? send : undefined}
             replyingTo={replying ? <MessageText conversationId={conversationId} message={replying} /> : note && `note “${note}”`}
             focusOn={replyTo}
             onCancelReply={() => {

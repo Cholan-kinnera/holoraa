@@ -50,6 +50,14 @@ services:
         sync: false
       - key: HOLORAA_CALL_MINUTES_PER_MONTH # optional, default 10000
         sync: false
+      - key: HOLORAA_R2_ENDPOINT # https://<account>.r2.cloudflarestorage.com; set all four R2 settings or none
+        sync: false
+      - key: HOLORAA_R2_BUCKET
+        sync: false
+      - key: HOLORAA_R2_ACCESS_KEY_ID
+        sync: false
+      - key: HOLORAA_R2_SECRET_ACCESS_KEY
+        sync: false
 
   - type: web
     name: holoraa-web
@@ -74,5 +82,7 @@ services:
           type: web
           name: holoraa-api
           envVarKey: HOLORAA_CLIENT_IP_SECRET
+      - key: HOLORAA_R2_ENDPOINT # same value as on holoraa-api; lets the browser reach the file store
+        sync: false
       - key: HOLORAA_CLIENT_IP_HEADER # edge header holding the visitor's address; unset until verified (D11)
         sync: false

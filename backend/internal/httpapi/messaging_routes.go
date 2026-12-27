@@ -168,6 +168,7 @@ type sendMessageReq struct {
 	ClientMessageID string `json:"clientMessageId"`
 	Content         string `json:"content"`
 	Temporary       bool   `json:"temporary"`
+	FileID          string `json:"fileId"`
 }
 
 func (d Deps) sendMessage(w http.ResponseWriter, r *http.Request) {
@@ -196,7 +197,11 @@ func (d Deps) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	msg, err := d.Messaging.SendMessage(r.Context(), sess.UserID, chi.URLParam(r, "id"), body.ClientMessageID, body.Content, body.Temporary)
+	msg, err := d.Messaging.SendFileMessage(r.Context(), sess.UserID, chi.URLParam(r, "id"), body.ClientMessageID, body.Content, body.FileID, body.Temporary)
+	if errors.Is(err, messaging.ErrFilesOff) {
+		d.fileProblem(w, r, err)
+		return
+	}
 	if err != nil {
 		d.messagingProblem(w, r, err)
 		return

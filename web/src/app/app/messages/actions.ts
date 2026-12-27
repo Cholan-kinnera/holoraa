@@ -29,7 +29,9 @@ import {
   getMessages,
   getMySettings,
   getPushKey,
+  createFile,
   getCallConfig,
+  getFileConfig,
   createCallIceServers,
   type CallIce,
   setPushSubscription,
@@ -235,6 +237,8 @@ export async function sendMessageAction(
   clientMessageId: string,
   content: string,
   temporary?: boolean,
+  /** Its photo or voice note was uploaded under clientMessageId. */
+  withFile?: boolean,
 ): Promise<FlowResult<{ message: Message }>> {
   const convUuidError = validateUuid(conversationId, "conversation ID");
   if (convUuidError) {
@@ -269,6 +273,7 @@ export async function sendMessageAction(
     clientMessageId,
     content,
     temporary: temporary === true,
+    fileId: withFile === true ? clientMessageId : undefined,
   });
 }
 
@@ -895,5 +900,37 @@ export async function setChatLookAction(conversationId: string, theme: ChatTheme
     conversationId,
     theme,
     wallpaper,
+  });
+}
+
+/** Whether this server offers photos and voice notes. */
+export async function getFileConfigAction(): Promise<FlowResult<{ enabled: boolean }>> {
+  const context = await readOnlyContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  return getFileConfig(context.client, { cookieHeader: await currentCookieHeader() });
+}
+
+/** A one-minute link to upload one encrypted photo or voice note. */
+export async function createFileAction(conversationId: string, fileId: string, size: number): Promise<FlowResult<{ url: string }>> {
+  const invalid = validateUuid(conversationId, "conversation ID") ?? validateUuid(fileId, "file ID");
+  if (invalid) return { ok: false, message: invalid };
+  if (!Number.isInteger(size) || size < 1 || size > 5 * 1024 * 1024) return { ok: false, message: "That file is too large." };
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  const session = await getSession();
+  if (session.state !== "signed-in") {
+    return { ok: false, message: "Your session has ended. Sign in again to continue.", expired: true };
+  }
+  return createFile(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    csrfToken: session.csrfToken,
+    conversationId,
+    fileId,
+    size,
   });
 }
