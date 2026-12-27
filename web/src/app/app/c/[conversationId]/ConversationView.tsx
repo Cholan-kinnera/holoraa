@@ -409,6 +409,11 @@ export function ConversationView({
                 notices={shownNotices}
                 peerName={peerName}
                 peerOwnName={ownName(peer)}
+                onCall={
+                  calls?.enabled && !calls.busy && conversation.status === "accepted"
+                    ? () => calls.start(conversationId, peer.id)
+                    : undefined
+                }
                 onChangeDetails={conversation.status === "accepted" ? () => setDetailsFor(conversationId) : undefined}
                 {...(conversation.status === "accepted"
                   ? {

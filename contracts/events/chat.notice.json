@@ -65,7 +65,8 @@
               "enum": [
                 "theme",
                 "wallpaper",
-                "nickname"
+                "nickname",
+                "call"
               ]
             },
             "value": {

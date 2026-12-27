@@ -44,6 +44,34 @@ func addNotice(ctx context.Context, qtx *dbstore.Queries, conv dbstore.Conversat
 	if err != nil {
 		return fmt.Errorf("add notice: %w", err)
 	}
+	return publishNotice(ctx, qtx, conv, row)
+}
+
+// AddCallNotice adds a line about a call that ended, one per call. Outcome is
+// "missed", "declined", "failed" or how many seconds it lasted.
+func (s *Service) AddCallNotice(ctx context.Context, callerID, convID, outcome string) error {
+	tx, qtx, conv, err := s.lockConversation(ctx, callerID, convID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	row, err := qtx.InsertNotice(ctx, dbstore.InsertNoticeParams{
+		ConversationID: conv.ID, ActorID: callerID, Kind: "call", Value: outcome,
+	})
+	if err != nil {
+		return fmt.Errorf("add call notice: %w", err)
+	}
+	if err := publishNotice(ctx, qtx, conv, row); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	s.wakeRelay()
+	return nil
+}
+
+func publishNotice(ctx context.Context, qtx *dbstore.Queries, conv dbstore.Conversation, row dbstore.ChatNotice) error {
 	if err := qtx.TrimNotices(ctx, conv.ID); err != nil {
 		return fmt.Errorf("trim notices: %w", err)
 	}

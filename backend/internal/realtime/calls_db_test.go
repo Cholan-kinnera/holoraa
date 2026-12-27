@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -121,7 +122,7 @@ func TestCallFlowAndIgnoredFrames(t *testing.T) {
 	f := newCallFixture(t)
 	alice, bob, conv := f.chat("call_alice", "call_bob")
 	mallory := createUser(t, f.pool, "call_mallory")
-	_, connect := f.hub(realtime.HubConfig{})
+	hub, connect := f.hub(realtime.HubConfig{})
 	a, b, b2, m := connect(alice), connect(bob), connect(bob), connect(mallory)
 	id := messaging.NewUUID()
 
@@ -177,6 +178,77 @@ func TestCallFlowAndIgnoredFrames(t *testing.T) {
 	if f.missed(bob) != 0 {
 		t.Fatal("an answered call is listed as missed")
 	}
+
+	// Each call leaves one line for both, even right after another.
+	f.lines(bob, conv, "0")
+	for _, end := range []callPeer{a, b} { // cancelled, then declined
+		id := messaging.NewUUID()
+		a.signal(conv, id, "invite")
+		b.next(id, "invite", "", alice)
+		end.signal(conv, id, "end")
+		a.next(id, "end", map[string]string{alice: "cancelled", bob: "declined"}[end.id], end.id)
+		b.next(id, "end", map[string]string{alice: "cancelled", bob: "declined"}[end.id], end.id)
+		if end.id == alice {
+			f.lines(bob, conv, "missed", "0")
+		}
+	}
+	f.lines(alice, conv, "declined", "missed", "0")
+
+	// Lines go with the calls after 60 days.
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, "UPDATE chat_notices SET created_at = now() - interval '61 days' WHERE value = 'missed'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := hub.PurgeOldCalls(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.lines(alice, conv, "declined", "0")
+
+	// No microphone on accepting, then an answer that never connects: neither
+	// is a refusal nor a call that took place.
+	id = messaging.NewUUID()
+	a.signal(conv, id, "invite")
+	b.next(id, "invite", "", alice)
+	b.signal(conv, id, "end", "reason", "failed")
+	a.next(id, "end", "declined", bob)
+	b.next(id, "end", "declined", bob)
+	f.lines(alice, conv, "failed", "declined", "0")
+	id = messaging.NewUUID()
+	a.signal(conv, id, "invite")
+	b.next(id, "invite", "", alice)
+	b.signal(conv, id, "accept")
+	a.next(id, "accept", "", bob)
+	b.next(id, "accept", "", bob)
+	a.signal(conv, id, "offer", "data", "sdp")
+	b.next(id, "offer", "", alice)
+	b.signal(conv, id, "answer", "data", "sdp")
+	a.next(id, "answer", "", bob)
+	a.signal(conv, id, "end", "reason", "failed")
+	a.next(id, "end", "failed", alice)
+	f.lines(alice, conv, "failed", "failed", "declined", "0")
+}
+
+// lines waits for the chat's call lines, newest first. They are written just after the call ends.
+func (f callFixture) lines(user, conv string, want ...string) {
+	f.t.Helper()
+	var got []string
+	for range 60 {
+		notices, err := f.msgs.Notices(context.Background(), user, conv)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		got = nil
+		for _, n := range notices {
+			if n.Kind == "call" {
+				got = append(got, n.Value)
+			}
+		}
+		if slices.Equal(got, want) {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	f.t.Fatalf("call lines %v, want %v", got, want)
 }
 
 func TestCallRefusalsBusyAndLimits(t *testing.T) {

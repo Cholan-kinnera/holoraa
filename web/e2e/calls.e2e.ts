@@ -109,6 +109,11 @@ test.describe("M17a: voice calls", () => {
     }
     await barA.getByRole("button", { name: "Stop sharing" }).click();
     await expect(picture(barB, A.displayName)).toBeHidden();
+    // Shrinking never hides that the camera is on.
+    await barB.getByRole("button", { name: "Shrink" }).click();
+    await expect(barB).toContainText("Your camera is on");
+    if (shots) await b.screenshot({ path: `${shots}/m19c-small-phone.png` });
+    await barB.getByRole("button", { name: "More" }).click();
     await barB.getByRole("button", { name: "Camera off" }).click();
     await expect(picture(barA, B.displayName)).toBeHidden();
 
@@ -122,11 +127,24 @@ test.describe("M17a: voice calls", () => {
       await a.screenshot({ path: `${shots}/m17a-active-desktop.png` });
       await b.screenshot({ path: `${shots}/m17a-active-phone.png` });
     }
+    // Shrunk, it keeps the essentials; its name leads back to the chat.
+    await barA.getByRole("button", { name: "Shrink" }).click();
+    await expect(barA.getByRole("button", { name: "Camera", exact: true })).toHaveCount(0);
+    await expect(barA.getByRole("button", { name: "End" })).toBeVisible();
+    if (shots) await a.screenshot({ path: `${shots}/m19c-small-desktop.png` });
+    await barA.getByRole("link", { name: B.displayName }).click();
+    await a.waitForURL(new RegExp(`/app/c/${conv}$`));
+    await expect(barA.locator(".call__timer")).toBeVisible();
     await barA.getByRole("button", { name: "End" }).click();
     await expect(barA).toBeHidden();
     await expect(barB).toContainText("Call ended");
 
-    await a.goto(`/app/c/${conv}`);
+    // An empty chat shows its greeting instead of lines, so say something first.
+    await a.getByRole("textbox", { name: /Message/ }).fill("good talk");
+    await a.getByRole("textbox", { name: /Message/ }).press("Enter");
+    const linesA = a.locator("section.thread:visible .thread-event");
+    const linesB = b.locator("section.thread:visible .thread-event");
+    for (const lines of [linesA, linesB]) await expect(lines).toContainText(/Call, \d+ sec/);
     await call.click();
     await incoming.getByRole("button", { name: "Decline" }).click();
     await expect(barA).toContainText("Call declined");
@@ -137,6 +155,16 @@ test.describe("M17a: voice calls", () => {
     await expect(incoming).toBeVisible();
     await barA.getByRole("button", { name: "End" }).click();
     await expect(incoming).toBeHidden();
+    await expect(linesA).toHaveText([/Call, /, /Call declined/, /No answer.*Call again/]);
+    await expect(linesB).toHaveText([/Call, /, /You declined a call/, /Missed call from Alice Calls.*Call back/]);
+    if (shots) {
+      await a.screenshot({ path: `${shots}/m19c-lines-desktop.png` });
+      await b.screenshot({ path: `${shots}/m19c-lines-phone.png` });
+    }
+    await expect(barA).toBeHidden();
+    await linesB.last().getByRole("button", { name: "Call back" }).click();
+    await expect(barB).toContainText("Ringing");
+    await barB.getByRole("button", { name: "End" }).click();
     await b.goto("/app/notifications");
     await expect(b.getByText("called you (missed call)")).toBeVisible();
     if (shots) await b.screenshot({ path: `${shots}/m17a-missed-phone.png` });

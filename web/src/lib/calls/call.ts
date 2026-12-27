@@ -48,6 +48,8 @@ export interface CallView {
   /** What the other side says it is showing. */
   receiving: VideoKind;
   facing: Facing;
+  /** The connection is poor or dropped for a moment. */
+  weak?: boolean;
   /** A problem that doesn't end the call. */
   notice?: string;
   /** When audio connected (ms). */
@@ -75,6 +77,30 @@ export const DISCONNECT_GRACE_MS = 15_000;
 export const RING_TIMEOUT_MS = 50_000;
 const CONNECT_TIMEOUT_MS = 30_000;
 const ENDED_SHOWN_MS = 3_000;
+export const QUALITY_CHECK_MS = 4_000;
+/** Above these, people start talking over each other or losing words. */
+const WEAK_ROUND_TRIP_S = 0.5;
+const WEAK_LOSS = 0.08;
+
+interface Quality {
+  received: number;
+  lost: number;
+  roundTrip: number;
+}
+
+/** Audio packets and round trip so far. Stays in this browser. */
+async function measure(pc: RTCPeerConnection): Promise<Quality> {
+  const q: Quality = { received: 0, lost: 0, roundTrip: 0 };
+  (await pc.getStats()).forEach((r: RTCStats) => {
+    if (r.type === "inbound-rtp" && (r as RTCInboundRtpStreamStats).kind === "audio") {
+      q.received += (r as RTCInboundRtpStreamStats).packetsReceived ?? 0;
+      q.lost += (r as RTCInboundRtpStreamStats).packetsLost ?? 0;
+    } else if (r.type === "candidate-pair" && (r as RTCIceCandidatePairStats).nominated) {
+      q.roundTrip = Math.max(q.roundTrip, (r as RTCIceCandidatePairStats).currentRoundTripTime ?? 0);
+    }
+  });
+  return q;
+}
 
 interface Session {
   view: CallView;
@@ -96,6 +122,7 @@ interface Session {
   heard: boolean;
   timer?: ReturnType<typeof setTimeout>;
   drop?: ReturnType<typeof setTimeout>;
+  quality?: ReturnType<typeof setInterval>;
 }
 
 export class CallController {
@@ -128,6 +155,7 @@ export class CallController {
   private release(s: Session) {
     clearTimeout(s.timer);
     clearTimeout(s.drop);
+    clearInterval(s.quality);
     s.stream?.getTracks().forEach((t) => t.stop());
     s.stream = undefined;
     s.videoTrack?.stop();
@@ -387,16 +415,38 @@ export class CallController {
       if (state === "failed") return this.finish(s, "failed");
       if (state === "disconnected") {
         s.drop ??= setTimeout(() => this.finish(s, "failed"), DISCONNECT_GRACE_MS);
+        this.update(s, { weak: true });
         return;
       }
       clearTimeout(s.drop);
       s.drop = undefined;
       if (state === "connected") {
         clearTimeout(s.timer);
-        this.update(s, { phase: "active", since: s.view.since ?? Date.now() });
+        this.update(s, { phase: "active", since: s.view.since ?? Date.now(), weak: false });
+        this.watch(s, pc);
       }
     };
     return pc;
+  }
+
+  /** Says so when the last few seconds were poor. */
+  private watch(s: Session, pc: RTCPeerConnection) {
+    clearInterval(s.quality);
+    let before: Quality | null = null;
+    s.quality = setInterval(() => {
+      measure(pc).then(
+        (now) => {
+          if (!this.live(s) || pc.connectionState !== "connected") return;
+          // The counts cover the whole call, so the first look only sets a baseline.
+          const lost = before ? Math.max(0, now.lost - before.lost) : 0;
+          const total = before ? lost + now.received - before.received : 0;
+          before = now;
+          const weak = now.roundTrip > WEAK_ROUND_TRIP_S || (total > 0 && lost / total > WEAK_LOSS);
+          if (weak !== !!s.view.weak) this.update(s, { weak });
+        },
+        () => {}, // no numbers, no warning
+      );
+    }, QUALITY_CHECK_MS);
   }
 
   /** Sets the local description and sends it, signed, with its candidates in it. */

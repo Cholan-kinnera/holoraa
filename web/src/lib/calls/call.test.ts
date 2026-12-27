@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CallSignal, CallSignalPayload } from "@/lib/messaging/realtime-types";
 
-import { CallController, DISCONNECT_GRACE_MS, GATHER_TIMEOUT_MS, type CallDeps, type CallView } from "./call";
+import { CallController, DISCONNECT_GRACE_MS, GATHER_TIMEOUT_MS, QUALITY_CHECK_MS, type CallDeps, type CallView } from "./call";
 
 function fakes() {
   const track = { enabled: true, stop: vi.fn() };
@@ -34,6 +34,7 @@ function fakes() {
     setRemoteDescription: vi.fn(async () => {}),
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
+    getStats: vi.fn(async () => new Map<string, object>()),
     close: vi.fn(),
   };
   const sent: CallSignal[] = [];
@@ -70,6 +71,43 @@ const kinds = (sent: CallSignal[]) => sent.map((s) => (s.reason ? `${s.kind}:${s
 describe("CallController", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
+
+  it("warns while the connection is weak and stops when the call ends", async () => {
+    const f = fakes();
+    await f.calls.start("conv", "peer");
+    f.from("peer", "accept");
+    await tick();
+    f.from("peer", "answer", { data: "x" });
+    await tick();
+    f.state("connected");
+    const report = (packetsReceived: number, packetsLost: number, currentRoundTripTime = 0.1) =>
+      f.pc.getStats.mockResolvedValue(
+        new Map<string, object>([
+          ["a", { type: "inbound-rtp", kind: "audio", packetsReceived, packetsLost }],
+          ["p", { type: "candidate-pair", nominated: true, currentRoundTripTime }],
+        ]),
+      );
+    const check = () => vi.advanceTimersByTimeAsync(QUALITY_CHECK_MS);
+    report(200, 60); // from before this look: only a baseline
+    await check();
+    expect(f.view()?.weak).toBe(false);
+    report(350, 110); // a quarter lost since the last look
+    await check();
+    expect(f.view()?.weak).toBe(true);
+    report(550, 110); // old losses don't count again
+    await check();
+    expect(f.view()?.weak).toBe(false);
+    report(750, 110, 0.9);
+    await check();
+    expect(f.view()?.weak).toBe(true);
+    f.state("disconnected");
+    f.state("connected");
+    expect(f.view()?.weak).toBe(false);
+    f.calls.hangUp();
+    const looks = f.pc.getStats.mock.calls.length;
+    await check();
+    expect(f.pc.getStats.mock.calls.length).toBe(looks);
+  });
 
   it("calls, offers over the relay, takes the answer, connects and hangs up", async () => {
     const f = fakes();

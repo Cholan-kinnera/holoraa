@@ -689,3 +689,7 @@ SELECT * FROM chat_notices
 WHERE conversation_id = @conversation_id::uuid
 ORDER BY created_at DESC, id
 LIMIT 100;
+
+-- name: DeleteOldCallNotices :exec
+-- The privacy page promises call history goes after 60 days.
+DELETE FROM chat_notices WHERE kind = 'call' AND created_at < now() - interval '60 days';
