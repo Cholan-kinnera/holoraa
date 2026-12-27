@@ -18,7 +18,8 @@ The list is a JSON text `{v, group, n, prev, by, members: [[userId, role], ...]}
 key of an admin's device. `n` goes up by one each time, and `prev` is the SHA-256 of the list before it.
 
 - A phone accepts list `n` only if it follows the one it knows and an admin **in that one** signed it, with a
-  key the phone has pinned for that admin, now or earlier. The first list a phone sees is trusted once, like a
+  key the phone has pinned for that admin. A key that was
+  replaced no longer counts, because it may have been a false one. The first list a phone sees is trusted once, like a
   first message.
 - An admin who changes phone would leave a list signed by a key newer members can't check. So an admin's phone signs
   the same people again when the newest list is not signed by one of that admin's current devices. A phone that
@@ -50,7 +51,7 @@ newer one. It goes when the account that sealed it last is deleted, and a phone 
 ### Limits
 
 100 groups and 50 open invitations per person, counted apart, so strangers' invitations cannot stop anyone from
-making groups. A group that everyone has left is deleted, and its open invitations with it.
+making groups or being added by a contact. A group that everyone has left is deleted, and its open invitations with it.
 
 ## What this does not protect
 
@@ -58,8 +59,6 @@ making groups. A group that everyone has left is deleted, and its open invitatio
 - **Withheld news.** The server can delay telling a phone that someone was removed. That phone still encrypts to
   them until it learns better, although the server is what would have to deliver the message to them.
 - **First contact.** A phone that knows nobody in a group trusts the first list and keys it is given. Safety numbers check this.
-- **An old phone's key.** Lists signed with a key accepted earlier still count. Misusing one takes the stolen phone's
-  key and a dishonest server together, because an honest one only takes lists from current devices.
 - **A removed member** keeps what they already received.
 - **No admin left.** If the only admin deletes their account, people can still talk and leave, but nobody can change
   the list. The only admin cannot simply leave while others remain: they name another first.

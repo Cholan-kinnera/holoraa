@@ -330,7 +330,9 @@ func (s *Service) PublishRoster(ctx context.Context, callerID, groupID string, s
 		if may.Contact {
 			state = stateActive
 		}
-		if may.ActiveGroups >= maxGroupsPerPerson || may.Invitations >= maxInvitations {
+		// Each limit only for its own kind: strangers' invitations must not stop
+		// a contact from adding them.
+		if (may.Contact && may.ActiveGroups >= maxGroupsPerPerson) || (!may.Contact && may.Invitations >= maxInvitations) {
 			return ErrCannotAdd
 		}
 		if err := qtx.PutGroupMember(ctx, dbstore.PutGroupMemberParams{

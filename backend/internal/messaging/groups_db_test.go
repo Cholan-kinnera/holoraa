@@ -368,6 +368,7 @@ func TestGroupCountLimits(t *testing.T) {
 	ctx := context.Background()
 	ana := g.person("i_ana")
 	bo := g.person("i_bo")
+	cy := g.person("i_cy", ana)
 	fill := func(user, state string, n int) {
 		t.Helper()
 		_, err := g.pool.Exec(ctx, `WITH g AS (INSERT INTO conversations (type, status) SELECT 'group', 'accepted' FROM generate_series(1, $3::int) RETURNING id)
@@ -376,8 +377,10 @@ func TestGroupCountLimits(t *testing.T) {
 	}
 	// Invitations from strangers stop at 50 and never use up her own groups.
 	fill(ana, "invited", 50)
-	fill(ana, "active", 99)
+	fill(ana, "active", 98)
 	g.wants(messaging.ErrCannotAdd, g.publish(bo, admin(bo), member(ana)))
+	g.must(g.publish(cy, admin(cy), member(ana))) // a contact still can
+	g.id, g.last, g.n = messaging.NewUUID(), "", 0
 	g.must(g.publish(ana, admin(ana)))
 	g.must(g.svc.PublishRoster(ctx, ana, g.id, g.sign(ana, 1, "", admin(ana)))) // a retry at the limit
 	g.id, g.last, g.n = messaging.NewUUID(), "", 0
