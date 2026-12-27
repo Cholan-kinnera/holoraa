@@ -23,11 +23,12 @@ LIMIT 100;
 
 -- name: CheckAddable :one
 -- What the caller may do with someone: nothing across a block, add an accepted
--- contact at once, invite anyone else. No row when the person does not exist.
+-- contact at once, invite anyone else and whoever was in this group before. No row when the person does not exist.
 SELECT blocked_between(u.id, @caller_id::uuid)::boolean AS blocked,
-       EXISTS (SELECT 1 FROM conversations c
+       (NOT EXISTS (SELECT 1 FROM conversation_members m WHERE m.conversation_id = @conversation_id::uuid AND m.user_id = u.id)
+       AND EXISTS (SELECT 1 FROM conversations c
                WHERE c.user_a_id = LEAST(u.id, @caller_id::uuid) AND c.user_b_id = GREATEST(u.id, @caller_id::uuid)
-                 AND c.status = 'accepted')::boolean AS contact,
+                 AND c.status = 'accepted'))::boolean AS at_once,
        (SELECT count(*) FROM conversation_members m JOIN conversations g ON g.id = m.conversation_id
         WHERE m.user_id = u.id AND g.type = 'group' AND m.state = 'active') AS active_groups,
        (SELECT count(*) FROM conversation_members m WHERE m.user_id = u.id AND m.state = 'invited') AS invitations

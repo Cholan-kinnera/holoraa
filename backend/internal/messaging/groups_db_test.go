@@ -380,6 +380,9 @@ func TestGroupCountLimits(t *testing.T) {
 	fill(ana, "active", 98)
 	g.wants(messaging.ErrCannotAdd, g.publish(bo, admin(bo), member(ana)))
 	g.must(g.publish(cy, admin(cy), member(ana))) // a contact still can
+	g.must(g.publish(cy, admin(cy)))
+	g.wants(messaging.ErrCannotAdd, g.publish(cy, admin(cy), member(ana))) // but adding her back is an invitation
+	fill(ana, "active", 1)
 	g.id, g.last, g.n = messaging.NewUUID(), "", 0
 	g.must(g.publish(ana, admin(ana)))
 	g.must(g.svc.PublishRoster(ctx, ana, g.id, g.sign(ana, 1, "", admin(ana)))) // a retry at the limit

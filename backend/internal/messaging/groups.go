@@ -319,20 +319,20 @@ func (s *Service) PublishRoster(ctx context.Context, callerID, groupID string, s
 		if m[1] != roleMember {
 			return &ValidationError{Field: "roster", Reason: "new people start as members"}
 		}
-		may, err := qtx.CheckAddable(ctx, dbstore.CheckAddableParams{CallerID: callerID, UserID: m[0]})
+		may, err := qtx.CheckAddable(ctx, dbstore.CheckAddableParams{CallerID: callerID, UserID: m[0], ConversationID: groupID})
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && may.Blocked) {
 			return ErrCannotAdd
 		}
 		if err != nil {
 			return fmt.Errorf("check person: %w", err)
 		}
-		state := stateInvited
-		if may.Contact {
-			state = stateActive
+		state, full := stateInvited, may.Invitations >= maxInvitations
+		if may.AtOnce {
+			state, full = stateActive, may.ActiveGroups >= maxGroupsPerPerson
 		}
 		// Each limit only for its own kind: strangers' invitations must not stop
 		// a contact from adding them.
-		if (may.Contact && may.ActiveGroups >= maxGroupsPerPerson) || (!may.Contact && may.Invitations >= maxInvitations) {
+		if full {
 			return ErrCannotAdd
 		}
 		if err := qtx.PutGroupMember(ctx, dbstore.PutGroupMemberParams{

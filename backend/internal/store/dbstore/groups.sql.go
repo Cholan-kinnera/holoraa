@@ -59,35 +59,37 @@ func (q *Queries) AdvanceGroupReceipt(ctx context.Context, arg AdvanceGroupRecei
 
 const checkAddable = `-- name: CheckAddable :one
 SELECT blocked_between(u.id, $1::uuid)::boolean AS blocked,
-       EXISTS (SELECT 1 FROM conversations c
+       (NOT EXISTS (SELECT 1 FROM conversation_members m WHERE m.conversation_id = $2::uuid AND m.user_id = u.id)
+       AND EXISTS (SELECT 1 FROM conversations c
                WHERE c.user_a_id = LEAST(u.id, $1::uuid) AND c.user_b_id = GREATEST(u.id, $1::uuid)
-                 AND c.status = 'accepted')::boolean AS contact,
+                 AND c.status = 'accepted'))::boolean AS at_once,
        (SELECT count(*) FROM conversation_members m JOIN conversations g ON g.id = m.conversation_id
         WHERE m.user_id = u.id AND g.type = 'group' AND m.state = 'active') AS active_groups,
        (SELECT count(*) FROM conversation_members m WHERE m.user_id = u.id AND m.state = 'invited') AS invitations
-FROM users u WHERE u.id = $2::uuid AND u.username IS NOT NULL
+FROM users u WHERE u.id = $3::uuid AND u.username IS NOT NULL
 `
 
 type CheckAddableParams struct {
-	CallerID string `json:"caller_id"`
-	UserID   string `json:"user_id"`
+	CallerID       string `json:"caller_id"`
+	ConversationID string `json:"conversation_id"`
+	UserID         string `json:"user_id"`
 }
 
 type CheckAddableRow struct {
 	Blocked      bool  `json:"blocked"`
-	Contact      bool  `json:"contact"`
+	AtOnce       bool  `json:"at_once"`
 	ActiveGroups int64 `json:"active_groups"`
 	Invitations  int64 `json:"invitations"`
 }
 
 // What the caller may do with someone: nothing across a block, add an accepted
-// contact at once, invite anyone else. No row when the person does not exist.
+// contact at once, invite anyone else and whoever was in this group before. No row when the person does not exist.
 func (q *Queries) CheckAddable(ctx context.Context, arg CheckAddableParams) (CheckAddableRow, error) {
-	row := q.db.QueryRow(ctx, checkAddable, arg.CallerID, arg.UserID)
+	row := q.db.QueryRow(ctx, checkAddable, arg.CallerID, arg.ConversationID, arg.UserID)
 	var i CheckAddableRow
 	err := row.Scan(
 		&i.Blocked,
-		&i.Contact,
+		&i.AtOnce,
 		&i.ActiveGroups,
 		&i.Invitations,
 	)
