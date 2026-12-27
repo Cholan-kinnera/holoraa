@@ -1,17 +1,27 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Cholan-kinnera/holoraa/backend/internal/health"
+	"github.com/Cholan-kinnera/holoraa/backend/internal/mail"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/messaging"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/profile"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/report"
 )
+
+type unsureSender struct{ sent int }
+
+func (u *unsureSender) Send(context.Context, mail.Message) error {
+	u.sent++
+	return mail.ErrAmbiguousDelivery
+}
 
 func TestReports(t *testing.T) {
 	f := newAuthFixture(t)
@@ -126,13 +136,32 @@ func TestReports(t *testing.T) {
 		t.Fatal(err)
 	}
 	sweep := report.New(f.pool, f.mail, ids[owner], "", log)
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Go(func() {
+			if err := sweep.Announce(t.Context()); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if len(f.mail.msgs) != 2 {
+		t.Fatalf("emails after an hour: %d, want 2", len(f.mail.msgs))
+	}
+
+	// An email that may have gone out is not sent again.
+	if _, err := f.pool.Exec(t.Context(), `UPDATE reports SET announced_at = NULL`); err != nil {
+		t.Fatal(err)
+	}
+	unsure := &unsureSender{}
+	sweep = report.New(f.pool, unsure, ids[owner], "", log)
 	for range 2 {
 		if err := sweep.Announce(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if len(f.mail.msgs) != 2 {
-		t.Fatalf("emails after an hour: %d, want 2", len(f.mail.msgs))
+	if unsure.sent != 1 {
+		t.Fatalf("an uncertain email was tried %d times", unsure.sent)
 	}
 
 	got := list(owner, http.StatusOK)

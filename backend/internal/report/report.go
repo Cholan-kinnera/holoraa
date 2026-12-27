@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -84,6 +85,8 @@ type Service struct {
 	ownerID string // empty: nobody can read reports
 	siteURL string
 	log     *slog.Logger
+	// ponytail: one API instance; more need the claim in the database.
+	announcing sync.Mutex
 }
 
 // New returns the service. ownerID is the account that may read reports.
@@ -176,6 +179,12 @@ func (s *Service) Announce(ctx context.Context) error {
 	if s.ownerID == "" {
 		return nil
 	}
+	// Reports that arrive together must not each send one. The sweep picks up
+	// whatever the call that holds the lock misses.
+	if !s.announcing.TryLock() {
+		return nil
+	}
+	defer s.announcing.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, mailTimeout)
 	defer cancel()
 	due, err := s.queries.ShouldAnnounceReports(ctx)
@@ -192,14 +201,19 @@ func (s *Service) Announce(ctx context.Context) error {
 	if me.Email == "" {
 		return nil
 	}
-	if err := s.mail.Send(ctx, mail.Message{
+	sendErr := s.mail.Send(ctx, mail.Message{
 		To:      me.Email,
 		Subject: "New report on Holoraa",
 		Text:    "Someone sent a new report. Sign in to read it:\n" + s.siteURL + "/app/reports\n",
-	}); err != nil {
-		return fmt.Errorf("send: %w", err)
+	})
+	// One that may have gone out counts as sent: a retry could repeat it for hours.
+	if sendErr != nil && !errors.Is(sendErr, mail.ErrAmbiguousDelivery) {
+		return fmt.Errorf("send: %w", sendErr)
 	}
-	if err := s.queries.MarkReportsAnnounced(ctx); err != nil {
+	// Its own time limit: the send may have used up the other one.
+	markCtx, markCancel := context.WithTimeout(context.WithoutCancel(ctx), mailTimeout)
+	defer markCancel()
+	if err := s.queries.MarkReportsAnnounced(markCtx); err != nil {
 		return fmt.Errorf("mark reports announced: %w", err)
 	}
 	return nil
