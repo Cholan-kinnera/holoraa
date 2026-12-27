@@ -48,8 +48,8 @@
   --state-muted: #86868b;
 
   /* Type */
-  --font-display: "Fraunces Variable", "Instrument Serif", Georgia, serif;
-  --font-text: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Figtree Variable", system-ui, sans-serif;
+  --font-text: "Figtree Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 
 
   /* Spacing scale (4px base) */
@@ -2883,7 +2883,8 @@ html:has(.thread) body {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .msg {
+  /* Only what just arrived: a page of older messages must not all spring in. */
+  .msg-group:last-child .msg {
     animation: msg-in 260ms var(--ease-spring);
   }
 
@@ -3505,6 +3506,40 @@ html:has(.thread) body {
 .brand-logo-lockup__word {
   display: block;
   width: auto;
+}
+
+/* ---------- Splash: shown while the signed-in app loads ---------- */
+.splash {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  justify-items: center;
+  align-items: center;
+  min-height: 100dvh;
+  padding: var(--space-6) var(--space-4) max(var(--space-6), env(safe-area-inset-bottom));
+}
+
+.splash__mark {
+  animation: splash-breathe 1.6s ease-in-out infinite;
+}
+
+.splash__name {
+  margin: 0;
+  color: var(--paper-muted);
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+@keyframes splash-breathe {
+  50% {
+    opacity: 0.6;
+    transform: scale(0.94);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash__mark {
+    animation: none;
+  }
 }
 
 /* ---------- Floating Navbar Component ---------- */
@@ -4746,7 +4781,7 @@ html:has(.thread) body {
 }
 
 /* ---------- Landing page ----------
- * Black page, Fraunces for display, Inter for text, Dusk as the only accent.
+ * Black page, Bricolage Grotesque for display, Figtree for text, Dusk as the only accent.
  * The hero phone assembles on scroll (wide screens, motion allowed); every
  * other effect is small and loops only while visible.
  */
@@ -6333,6 +6368,7 @@ html:has(.thread) body {
 }
 
 .msg-reaction {
+  position: relative;
   padding: 0.125rem 0.5rem;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -6346,7 +6382,26 @@ html:has(.thread) body {
 
 @media (prefers-reduced-motion: no-preference) {
   .msg-reaction {
-    animation: react-pop 240ms var(--ease-spring);
+    animation: react-pop 420ms var(--ease-out);
+  }
+
+  /* One ring goes out as it lands. */
+  .msg-reaction::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 2px solid var(--accent-pink);
+    border-radius: inherit;
+    opacity: 0;
+    pointer-events: none;
+    animation: react-ring 480ms 120ms var(--ease-out);
+  }
+
+  .msg-picker button {
+    transition: transform 140ms var(--ease-out);
+  }
+  .msg-picker button:hover {
+    transform: translateY(-0.125rem) scale(1.25);
   }
 
   .composer__reply {
@@ -6356,7 +6411,21 @@ html:has(.thread) body {
 
 @keyframes react-pop {
   from {
-    transform: scale(0.3);
+    transform: scale(0.2);
+  }
+  55% {
+    transform: scale(1.35) rotate(-6deg);
+  }
+}
+
+@keyframes react-ring {
+  from {
+    opacity: 0.8;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.9);
   }
 }
 
@@ -6864,14 +6933,29 @@ button.msg-quote {
   bottom: calc(100% - 0.25rem);
   left: var(--space-5);
   z-index: 30;
-  display: grid;
-  grid-template-columns: repeat(6, 2.5rem);
   min-width: 0;
 }
 
-.popover.composer__emoji-grid button {
+.emoji-grid {
+  width: min(20rem, calc(100vw - 3rem));
+  max-height: 16rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.emoji-grid h3 {
+  margin: 0;
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  color: var(--paper-muted);
+  font: 600 0.75rem var(--font-text);
+}
+.emoji-grid section > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(2.5rem, 1fr));
+}
+.popover .emoji-grid button {
+  height: 2.5rem;
   padding: 0;
-  font-size: 1.25rem;
+  font-size: 1.375rem;
   text-align: center;
 }
 
@@ -7262,19 +7346,83 @@ button.msg-quote {
 
 /* Chat looks (M18). Theme colours stay dark enough for white text in both app themes. */
 [data-chat-theme="default"] {
-  --bubble-mine: linear-gradient(135deg, #4f5bd5, #7a4fd6);
+  --theme-a: #4f5bd5;
+  --theme-b: #7a4fd6;
 }
 [data-chat-theme="ocean"] {
-  --bubble-mine: linear-gradient(135deg, #0b6aa8, #0f766e);
+  --theme-a: #0b6aa8;
+  --theme-b: #0f766e;
 }
 [data-chat-theme="forest"] {
-  --bubble-mine: linear-gradient(135deg, #1f7a46, #4d6b1f);
+  --theme-a: #1f7a46;
+  --theme-b: #4d6b1f;
 }
 [data-chat-theme="sunset"] {
-  --bubble-mine: linear-gradient(135deg, #b4481f, #a82d55);
+  --theme-a: #b4481f;
+  --theme-b: #a82d55;
 }
 [data-chat-theme="rose"] {
-  --bubble-mine: linear-gradient(135deg, #b02a6b, #7c3aa8);
+  --theme-a: #b02a6b;
+  --theme-b: #7c3aa8;
+}
+[data-chat-theme] {
+  --bubble-mine: linear-gradient(135deg, var(--theme-a), var(--theme-b));
+}
+
+/* The theme reaches the whole chat, not only my bubbles. */
+.thread[data-chat-theme] .thread__header {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--theme-a) 26%, transparent), color-mix(in srgb, var(--theme-b) 10%, transparent));
+}
+.thread[data-chat-theme] .thread__viewport {
+  background-color: color-mix(in srgb, var(--theme-a) 7%, transparent);
+}
+.thread[data-chat-theme] .thread__composer {
+  background: color-mix(in srgb, var(--theme-b) 10%, transparent);
+}
+.thread[data-chat-theme] .msg-group:not(.msg-group--mine) .msg {
+  background: color-mix(in srgb, var(--theme-a) 16%, var(--ink-750));
+}
+.thread[data-chat-theme] .composer__send {
+  background: var(--bubble-mine);
+  color: #ffffff;
+}
+
+/* My bubbles are windows onto one gradient, which moves as they pass through
+   the view. Without scroll timelines each keeps its own still gradient. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .thread[data-chat-theme] .msg-group--mine .msg:not(.msg--failed) {
+      background: linear-gradient(180deg, var(--theme-a), var(--theme-b)) 0 0 / 100% 500%;
+      animation: bubble-shift linear both;
+      animation-timeline: view();
+    }
+    .thread[data-chat-theme] .msg-group--mine:last-child .msg:not(.msg--failed) {
+      animation: msg-in 260ms var(--ease-spring), bubble-shift linear both;
+      animation-timeline: auto, view();
+    }
+  }
+}
+
+@keyframes bubble-shift {
+  from {
+    background-position: 0 100%;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+/* "Ana changed the theme to Forest" */
+.thread-event {
+  align-self: center;
+  max-width: 100%;
+  color: var(--paper-muted);
+  font-size: 0.8125rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.thread-event .link-button {
+  margin-left: var(--space-2);
 }
 
 .thread[data-chat-wallpaper="plain"] .thread__viewport,

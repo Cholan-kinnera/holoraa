@@ -652,3 +652,33 @@ JOIN messages m ON m.id = k.message_id
 WHERE k.conversation_id = @conversation_id::uuid AND m.deleted_at IS NULL
 ORDER BY m.sequence_num DESC
 LIMIT 500;
+
+-- name: RefreshRecentNotice :one
+-- Trying several themes in a row leaves one line, not one per try.
+UPDATE chat_notices SET value = @value::text, created_at = clock_timestamp()
+WHERE id = (
+  SELECT n.id FROM chat_notices n
+  WHERE n.conversation_id = @conversation_id::uuid AND n.actor_id = @actor_id::uuid AND n.kind = @kind::text
+    AND n.created_at > clock_timestamp() - interval '5 minutes'
+  ORDER BY n.created_at DESC
+  LIMIT 1)
+RETURNING *;
+
+-- name: InsertNotice :one
+INSERT INTO chat_notices (conversation_id, actor_id, kind, value)
+VALUES (@conversation_id::uuid, @actor_id::uuid, @kind::text, @value::text)
+RETURNING *;
+
+-- name: TrimNotices :exec
+DELETE FROM chat_notices
+WHERE id IN (
+  SELECT n.id FROM chat_notices n
+  WHERE n.conversation_id = @conversation_id::uuid
+  ORDER BY n.created_at DESC, n.id
+  OFFSET 100);
+
+-- name: ListNotices :many
+SELECT * FROM chat_notices
+WHERE conversation_id = @conversation_id::uuid
+ORDER BY created_at DESC, id
+LIMIT 100;

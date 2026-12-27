@@ -532,6 +532,41 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
 
+  /v1/conversations/{id}/notices:
+    get:
+      operationId: listChatNotices
+      summary: Lines about changes to a chat
+      description: Who changed the theme or wallpaper, for the two people in the conversation only. Not end-to-end encrypted; never holds message text.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Newest first, at most 100.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [notices]
+                properties:
+                  notices:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: "#/components/schemas/ChatNotice" }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+
   /v1/conversations/{id}/temp:
     put:
       operationId: setTempChat
@@ -2113,6 +2148,22 @@ components:
         instance:
           type: string
           description: The request path that produced the problem. Never includes the query string.
+    ChatNotice:
+      type: object
+      additionalProperties: false
+      required: [id, userId, kind, value, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        userId:
+          type: string
+          format: uuid
+          description: Who made the change.
+        kind: { type: string, enum: [theme, wallpaper] }
+        value:
+          type: string
+          maxLength: 64
+          description: The new theme or wallpaper.
+        createdAt: { type: string, format: date-time }
     ChatTheme:
       type: string
       enum: [default, ocean, forest, sunset, rose]

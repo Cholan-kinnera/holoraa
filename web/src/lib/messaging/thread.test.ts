@@ -23,9 +23,19 @@ function msg(senderId: string, local: [number, number, number, number, number]):
 }
 
 const shape = (items: ReturnType<typeof buildThread>) =>
-  items.map((i) => (i.kind === "day" ? `day:${i.label}` : `${i.mine ? "me" : "them"}:${i.messages.length}`));
+  items.map((i) => (i.kind === "day" ? `day:${i.label}` : i.kind === "notice" ? `notice:${i.notice.id}` : `${i.mine ? "me" : "them"}:${i.messages.length}`));
 
 describe("buildThread", () => {
+  it("puts notices in their place, splitting groups and starting days", () => {
+    const notice = (id: string, ...at: [number, number, number, number, number]) =>
+      ({ id, userId: BOB, kind: "theme", value: "ocean", createdAt: new Date(...at).toISOString() }) as const;
+    const items = buildThread([msg(ME, [2026, 10, 24, 10, 0]), msg(ME, [2026, 10, 24, 10, 2])], ME, now, "en", [
+      notice("n1", 2026, 10, 24, 10, 1),
+      notice("n2", 2026, 10, 25, 9, 0),
+    ]);
+    expect(shape(items).map((s) => s.replace(/^day:.*/, "day"))).toEqual(["day", "me:1", "notice:n1", "me:1", "day", "notice:n2"]);
+  });
+
   it("returns nothing for an empty conversation", () => {
     expect(buildThread([], ME, now)).toEqual([]);
   });

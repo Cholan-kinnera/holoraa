@@ -319,6 +319,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/conversations/{id}/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lines about changes to a chat
+         * @description Who changed the theme or wallpaper, for the two people in the conversation only. Not end-to-end encrypted; never holds message text.
+         */
+        get: operations["listChatNotices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/conversations/{id}/temp": {
         parameters: {
             query?: never;
@@ -1140,6 +1160,21 @@ export interface components {
             /** @description The request path that produced the problem. Never includes the query string. */
             instance?: string;
         };
+        ChatNotice: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description Who made the change.
+             */
+            userId: string;
+            /** @enum {string} */
+            kind: "theme" | "wallpaper";
+            /** @description The new theme or wallpaper. */
+            value: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         /** @enum {string} */
         ChatTheme: "default" | "ocean" | "forest" | "sunset" | "rose";
         /** @enum {string} */
@@ -1829,6 +1864,34 @@ export interface operations {
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listChatNotices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Newest first, at most 100. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        notices: components["schemas"]["ChatNotice"][];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

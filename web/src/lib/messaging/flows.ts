@@ -11,6 +11,7 @@ import { parseRetryAfterHeader } from "./retry-after";
 
 export type Conversation = components["schemas"]["Conversation"];
 export type Message = components["schemas"]["Message"];
+export type ChatNotice = components["schemas"]["ChatNotice"];
 export type MessageSnippet = components["schemas"]["MessageSnippet"];
 export type UserSettings = components["schemas"]["UserSettings"];
 export type Device = components["schemas"]["Device"];
@@ -479,6 +480,21 @@ export async function getKept(
     if (response.status === 200 && data) return { ok: true, messages: data.messages };
     if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
     return { ok: false, message: "Couldn’t load Our Holorie." };
+  });
+}
+
+export async function getChatNotices(
+  client: ApiClient,
+  input: { cookieHeader: string | null; conversationId: string },
+): Promise<FlowResult<{ notices: ChatNotice[] }>> {
+  return attempt(async (): Promise<FlowResult<{ notices: ChatNotice[] }>> => {
+    const { data, response } = await client.GET("/v1/conversations/{id}/notices", {
+      headers: requestHeaders(input.cookieHeader),
+      params: { path: { id: input.conversationId } },
+    });
+    if (response.status === 200 && data) return { ok: true, notices: data.notices };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: MESSAGES.generic };
   });
 }
 

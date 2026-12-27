@@ -1126,6 +1126,38 @@ func (q *Queries) IncrementConversationSequence(ctx context.Context, id string) 
 	return last_message_sequence, err
 }
 
+const insertNotice = `-- name: InsertNotice :one
+INSERT INTO chat_notices (conversation_id, actor_id, kind, value)
+VALUES ($1::uuid, $2::uuid, $3::text, $4::text)
+RETURNING id, conversation_id, actor_id, kind, value, created_at
+`
+
+type InsertNoticeParams struct {
+	ConversationID string `json:"conversation_id"`
+	ActorID        string `json:"actor_id"`
+	Kind           string `json:"kind"`
+	Value          string `json:"value"`
+}
+
+func (q *Queries) InsertNotice(ctx context.Context, arg InsertNoticeParams) (ChatNotice, error) {
+	row := q.db.QueryRow(ctx, insertNotice,
+		arg.ConversationID,
+		arg.ActorID,
+		arg.Kind,
+		arg.Value,
+	)
+	var i ChatNotice
+	err := row.Scan(
+		&i.ID,
+		&i.ConversationID,
+		&i.ActorID,
+		&i.Kind,
+		&i.Value,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertOutboxEvent = `-- name: InsertOutboxEvent :one
 INSERT INTO outbox_events (
     event_type, conversation_id, payload, target_user_ids, status
@@ -1657,6 +1689,40 @@ func (q *Queries) ListMessagesLatest(ctx context.Context, arg ListMessagesLatest
 	return items, nil
 }
 
+const listNotices = `-- name: ListNotices :many
+SELECT id, conversation_id, actor_id, kind, value, created_at FROM chat_notices
+WHERE conversation_id = $1::uuid
+ORDER BY created_at DESC, id
+LIMIT 100
+`
+
+func (q *Queries) ListNotices(ctx context.Context, conversationID string) ([]ChatNotice, error) {
+	rows, err := q.db.Query(ctx, listNotices, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ChatNotice{}
+	for rows.Next() {
+		var i ChatNotice
+		if err := rows.Scan(
+			&i.ID,
+			&i.ConversationID,
+			&i.ActorID,
+			&i.Kind,
+			&i.Value,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPresencePeersForUser = `-- name: ListPresencePeersForUser :many
 SELECT
     u.id AS peer_id,
@@ -2076,6 +2142,44 @@ func (q *Queries) RedactOutboxSnippetsForMessages(ctx context.Context, arg Redac
 	return err
 }
 
+const refreshRecentNotice = `-- name: RefreshRecentNotice :one
+UPDATE chat_notices SET value = $1::text, created_at = clock_timestamp()
+WHERE id = (
+  SELECT n.id FROM chat_notices n
+  WHERE n.conversation_id = $2::uuid AND n.actor_id = $3::uuid AND n.kind = $4::text
+    AND n.created_at > clock_timestamp() - interval '5 minutes'
+  ORDER BY n.created_at DESC
+  LIMIT 1)
+RETURNING id, conversation_id, actor_id, kind, value, created_at
+`
+
+type RefreshRecentNoticeParams struct {
+	Value          string `json:"value"`
+	ConversationID string `json:"conversation_id"`
+	ActorID        string `json:"actor_id"`
+	Kind           string `json:"kind"`
+}
+
+// Trying several themes in a row leaves one line, not one per try.
+func (q *Queries) RefreshRecentNotice(ctx context.Context, arg RefreshRecentNoticeParams) (ChatNotice, error) {
+	row := q.db.QueryRow(ctx, refreshRecentNotice,
+		arg.Value,
+		arg.ConversationID,
+		arg.ActorID,
+		arg.Kind,
+	)
+	var i ChatNotice
+	err := row.Scan(
+		&i.ID,
+		&i.ConversationID,
+		&i.ActorID,
+		&i.Kind,
+		&i.Value,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const scheduleOutboxRetry = `-- name: ScheduleOutboxRetry :execrows
 UPDATE outbox_events
 SET status = 'processing',
@@ -2185,6 +2289,20 @@ UPDATE users SET last_seen_at = now() WHERE id = $1::uuid
 
 func (q *Queries) TouchLastSeen(ctx context.Context, userID string) error {
 	_, err := q.db.Exec(ctx, touchLastSeen, userID)
+	return err
+}
+
+const trimNotices = `-- name: TrimNotices :exec
+DELETE FROM chat_notices
+WHERE id IN (
+  SELECT n.id FROM chat_notices n
+  WHERE n.conversation_id = $1::uuid
+  ORDER BY n.created_at DESC, n.id
+  OFFSET 100)
+`
+
+func (q *Queries) TrimNotices(ctx context.Context, conversationID string) error {
+	_, err := q.db.Exec(ctx, trimNotices, conversationID)
 	return err
 }
 

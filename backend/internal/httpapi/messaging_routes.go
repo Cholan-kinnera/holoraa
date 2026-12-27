@@ -38,6 +38,7 @@ func (d Deps) registerMessagingRoutes(v1 chi.Router) {
 	v1.With(origin, session, csrf).Put("/conversations/{id}/preferences", d.setPreferences)
 	v1.With(session).Get("/conversations/{id}/reactions", d.listReactions)
 	v1.With(session).Get("/conversations/{id}/kept", d.listKept)
+	v1.With(session).Get("/conversations/{id}/notices", d.listNotices)
 	v1.With(origin, session, csrf).Put("/conversations/{id}/messages/{messageId}/keep", d.keepMessage)
 	v1.With(origin, session, csrf).Delete("/conversations/{id}/messages/{messageId}/keep", d.unkeepMessage)
 	v1.With(origin, session, csrf).Put("/conversations/{id}/messages/{messageId}/reaction", d.putReaction)
@@ -457,6 +458,20 @@ func (d Deps) listKept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string][]messaging.Message{"messages": list})
+}
+
+func (d Deps) listNotices(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	list, err := d.Messaging.Notices(r.Context(), sess.UserID, chi.URLParam(r, "id"))
+	if err != nil {
+		d.messagingProblem(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string][]messaging.Notice{"notices": list})
 }
 
 func (d Deps) keepMessage(w http.ResponseWriter, r *http.Request) {

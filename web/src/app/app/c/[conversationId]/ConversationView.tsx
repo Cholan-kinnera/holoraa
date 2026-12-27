@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useCalls } from "@/components/app/Calls";
 import { ChatPreferenceItems } from "@/components/app/ChatPreferenceItems";
@@ -21,6 +21,7 @@ import { Popover } from "@/components/ui/Popover";
 import { draftKey } from "@/lib/drafts";
 import type { Conversation, Message } from "@/lib/messaging/flows";
 import type { RealtimeConnectionState } from "@/lib/messaging/realtime-types";
+import { useChatNotices } from "@/lib/messaging/useChatNotices";
 import { useMessaging } from "@/lib/messaging/useMessaging";
 
 import { Composer } from "./Composer";
@@ -118,6 +119,7 @@ export function ConversationView({
   useEffect(() => {
     void loadReactions(conversationId);
   }, [conversationId, loadReactions]);
+  const chatNotices = useChatNotices(conversationId);
   const openProfile = useOpenProfile();
   const calls = useCalls();
   // The conversation whose encryption panel is open, so it closes on switching chats.
@@ -170,7 +172,22 @@ export function ConversationView({
   // only ever formatted in the viewer's own time zone.
   const pag = pagination[conversationId];
   const loaded = pag !== undefined;
+  // The first page can hold a message the chat list didn't know about yet, sent
+  // while the socket was still connecting. Opening the chat reads that one too.
+  const readOnOpen = useRef<string | null>(null);
+  useEffect(() => {
+    if (!loaded || readOnOpen.current === conversationId) return;
+    readOnOpen.current = conversationId;
+    const newest = activeMessages.findLast((m) => m.senderId !== currentUserId && !m.isOptimistic);
+    if (newest) void markAsRead(conversationId, newest.id);
+  }, [loaded, conversationId, activeMessages, currentUserId, markAsRead]);
   const loadError = messagesError[conversationId];
+  // Lines from before the oldest loaded message wait until that part is loaded.
+  const oldest = pag?.hasMoreOlder ? activeMessages[0]?.createdAt : undefined;
+  const shownNotices = useMemo(
+    () => (oldest ? chatNotices.filter((n) => Date.parse(n.createdAt) >= Date.parse(oldest)) : chatNotices),
+    [chatNotices, oldest],
+  );
   const live = LIVE_LABEL[connectionState];
 
   const iAmRecipient = conversation.initiatedBy !== currentUserId;
@@ -214,9 +231,11 @@ export function ConversationView({
   const loadOlder = useCallback(() => {
     void loadOlderMessages(conversationId);
   }, [loadOlderMessages, conversationId]);
+  const newest = shownNotices.at(-1);
   const { scrollRef, sentinelRef, onScroll, atBottom, unseen, jumpToLatest } = useThreadScroll({
     conversationId,
     messages: activeMessages,
+    newestNotice: newest ? `${newest.id} ${newest.createdAt}` : null,
     currentUserId,
     canLoadOlder: !!pag && pag.hasMoreOlder && !pag.loadingOlder && !pag.olderError,
     loadOlder,
@@ -420,6 +439,9 @@ export function ConversationView({
                 onRetry={retry}
                 onDelete={(messageId) => deleteMessage(conversationId, messageId)}
                 reactions={reactions[conversationId]}
+                notices={shownNotices}
+                peerName={peerName}
+                onChangeLook={conversation.status === "accepted" ? () => setLookFor(conversationId) : undefined}
                 {...(conversation.status === "accepted"
                   ? {
                       onKeep: (message: UiMessage) => {

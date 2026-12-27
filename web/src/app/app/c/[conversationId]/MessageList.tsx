@@ -1,13 +1,15 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { MessageNote, MessageText, ReplyQuote } from "@/components/app/MessageText";
+import { LoadedMessages, MessageNote, MessageText, ReplyQuote } from "@/components/app/MessageText";
 import { peek } from "@/lib/e2e/client";
 import { isEnvelope } from "@/lib/e2e/envelope";
 import { targetKey } from "@/lib/messaging/reply";
+import type { ChatNotice } from "@/lib/messaging/flows";
+import { noticeText } from "@/lib/messaging/look";
 import type { MessageDeliveryStatus, UiMessage } from "@/lib/messaging/state";
-import { buildThread } from "@/lib/messaging/thread";
+import { buildThread, type ThreadItem } from "@/lib/messaging/thread";
 import { formatClockTime, formatFullTimestamp } from "@/lib/time";
 import { type ReactionsByMessage } from "@/lib/messaging/useChatFeel";
 
@@ -64,6 +66,10 @@ export function StatusTick({ status }: { status: MessageDeliveryStatus }) {
   );
 }
 
+// Temporary and unreadable messages can't be kept.
+const keepable = (m: UiMessage) => !m.temporary && (peek(m)?.kind ?? "unavailable") !== "unavailable";
+const usable = (m: UiMessage) => !m.isOptimistic && m.sequenceNum > 0;
+
 /**
  * Chronological message thread: day separators, then bubbles grouped by
  * sender. Time and delivery status sit under the last bubble of each group.
@@ -78,6 +84,9 @@ export function MessageList({
   onKeep,
   reactions,
   plain = false,
+  notices,
+  peerName = "",
+  onChangeLook,
 }: {
   messages: UiMessage[];
   currentUserId: string | null;
@@ -92,24 +101,46 @@ export function MessageList({
   onKeep?: (message: UiMessage) => void;
   /** Show `content` as is, without decryption (the landing page demo). */
   plain?: boolean;
+  /** Lines about changes to the chat, oldest first. */
+  notices?: ChatNotice[];
+  peerName?: string;
+  onChangeLook?: () => void;
 }) {
-  const items = useMemo(() => buildThread(messages, currentUserId), [messages, currentUserId]);
+  const items = useMemo(
+    () => buildThread(messages, currentUserId, undefined, undefined, notices),
+    [messages, currentUserId, notices],
+  );
+  const newestNotice = notices?.at(-1)?.id;
   // The message whose menu (or emoji bar) is open.
-  const [menu, setMenu] = useState<{ id: string; kind: MenuKind } | null>(null);
-  const toggle = (id: string, kind: MenuKind) => setMenu(menu?.id === id && menu.kind === kind ? null : { id, kind });
-
-  // Temporary and unreadable messages can't be kept.
-  const keepable = (m: UiMessage) => !m.temporary && (peek(m)?.kind ?? "unavailable") !== "unavailable";
-  const usable = (m: UiMessage) => !m.isOptimistic && m.sequenceNum > 0;
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const latest = useRef({ onRetry, onDelete, onReply, onReact, onKeep });
+  useLayoutEffect(() => {
+    latest.current = { onRetry, onDelete, onReply, onReact, onKeep };
+  });
+  const act = useMemo<Actions>(
+    () => ({
+      setMenu,
+      retry: (id) => latest.current.onRetry?.(id),
+      remove: async (id) => (await latest.current.onDelete?.(id)) ?? { ok: false },
+      reply: (m) => latest.current.onReply?.(m),
+      react: (m, emoji) => latest.current.onReact?.(m, emoji),
+      keep: (m) => latest.current.onKeep?.(m),
+    }),
+    [],
+  );
+  const [retry, remove, reply, react, keep] = [!!onRetry, !!onDelete, !!onReply, !!onReact, !!onKeep];
+  const can = useMemo<Abilities>(() => ({ retry, remove, reply, react, keep }), [retry, remove, reply, react, keep]);
+  const hold = useMemo(() => (m: UiMessage) => act.setMenu({ id: m.id, kind: "all" }), [act]);
+  const heart = useMemo(() => (m: UiMessage) => act.react(m, "❤️"), [act]);
   const gestures = useMessageGestures({
-    onReply,
-    onHold: (m) => setMenu({ id: m.id, kind: "all" }),
-    onDoubleTap: onReact && ((m) => onReact(m, "❤️")),
+    onReply: reply ? act.reply : undefined,
+    onHold: hold,
+    onDoubleTap: react ? heart : undefined,
   });
 
   // Messages from before encryption come first and share one divider. Plain text
   // after an encrypted message should not exist, so each one is called out.
-  const all = plain ? [] : items.flatMap((item) => (item.kind === "day" ? [] : item.messages));
+  const all = plain ? [] : items.flatMap((item) => (item.kind === "group" ? item.messages : []));
   const firstNew = all.findIndex((m) => m.isOptimistic || isEnvelope(m.content));
   const oldCount = firstNew === -1 ? all.length : firstNew;
   const lastOldKey = all[oldCount - 1]?.clientMessageId;
@@ -118,6 +149,7 @@ export function MessageList({
   );
 
   return (
+    <LoadedMessages value={messages}>
     <ol className="thread__list" aria-label="Messages">
       {items.map((item) => {
         if (item.kind === "day") {
@@ -128,11 +160,109 @@ export function MessageList({
           );
         }
 
+        if (item.kind === "notice") {
+          const { notice } = item;
+          return (
+            <li key={item.key} className="thread-event" title={formatFullTimestamp(notice.createdAt)}>
+              {noticeText(notice, notice.userId === currentUserId ? "You" : peerName)}
+              {onChangeLook && notice.id === newestNotice && (
+                <button type="button" className="link-button" onClick={onChangeLook}>
+                  Change
+                </button>
+              )}
+            </li>
+          );
+        }
+
+        const keys = item.messages.map((m) => m.clientMessageId);
+        return (
+          <MessageGroup
+            key={item.key}
+            item={item}
+            currentUserId={currentUserId}
+            menu={menu && item.messages.some((m) => m.id === menu.id) ? menu : null}
+            reactions={reactions}
+            strayKeys={keys.filter((k) => stray.has(k)).join()}
+            legacyEnd={lastOldKey && keys.includes(lastOldKey) ? lastOldKey : null}
+            gestures={gestures}
+            act={act}
+            can={can}
+            plain={plain}
+          />
+        );
+      })}
+    </ol>
+    </LoadedMessages>
+  );
+}
+
+type Group = Extract<ThreadItem, { kind: "group" }>;
+type OpenMenu = { id: string; kind: MenuKind };
+
+interface GroupProps {
+  item: Group;
+  currentUserId: string | null;
+  /** The open menu, when it belongs to a message in this group. */
+  menu: OpenMenu | null;
+  reactions?: ReactionsByMessage;
+  /** Client ids, comma separated, of plain messages that should not be. */
+  strayKeys: string;
+  /** The last message from before encryption, when it is in this group. */
+  legacyEnd: string | null;
+  gestures: ReturnType<typeof useMessageGestures>;
+  act: Actions;
+  can: Abilities;
+  plain: boolean;
+}
+
+/** What a message can do; the functions never change, so they don't cause a render. */
+interface Actions {
+  setMenu: (menu: OpenMenu | null) => void;
+  retry: (clientMessageId: string) => void;
+  remove: (messageId: string) => Promise<{ ok: boolean; error?: string }>;
+  reply: (message: UiMessage) => void;
+  react: (message: UiMessage, emoji: string | null) => void;
+  keep: (message: UiMessage) => void;
+}
+
+interface Abilities {
+  retry: boolean;
+  remove: boolean;
+  reply: boolean;
+  react: boolean;
+  keep: boolean;
+}
+
+/** Same people, same messages, same reactions: nothing to draw again. */
+function sameGroup({ item: a, reactions: ra, ...restA }: GroupProps, { item: b, reactions: rb, ...restB }: GroupProps) {
+  return (
+    a.mine === b.mine &&
+    a.messages.length === b.messages.length &&
+    a.messages.every((m, i) => m === b.messages[i] && ra?.[m.id] === rb?.[m.id]) &&
+    (Object.keys(restA) as (keyof typeof restA)[]).every((k) => restA[k] === restB[k])
+  );
+}
+
+/** One sender's run of bubbles. Skips rendering while it stays the same, so a long chat doesn't slow down. */
+const MessageGroup = memo(function MessageGroup({
+  item,
+  currentUserId,
+  menu,
+  reactions,
+  strayKeys,
+  legacyEnd,
+  gestures,
+  act,
+  can,
+  plain,
+}: GroupProps) {
+  const stray = strayKeys.split(",");
+  const toggle = (id: string, kind: MenuKind) => act.setMenu(menu?.id === id && menu.kind === kind ? null : { id, kind });
         const last = item.messages[item.messages.length - 1]!;
         return (
-          <li key={item.key} className={item.mine ? "msg-group msg-group--mine" : "msg-group"}>
+          <li className={item.mine ? "msg-group msg-group--mine" : "msg-group"}>
             {item.messages.map((m) => {
-              const actionable = !plain && usable(m) && !!(onReply || onReact || onDelete);
+              const actionable = !plain && usable(m) && (can.reply || can.react || can.remove);
               return (
               <Fragment key={m.clientMessageId}>
                 <div className="msg-row" data-message={m.id} {...(actionable ? gestures.row(m) : {})}>
@@ -145,17 +275,17 @@ export function MessageList({
                     onContextMenu={(e) => {
                       if (!actionable) return;
                       e.preventDefault();
-                      setMenu({ id: m.id, kind: "all" });
+                      act.setMenu({ id: m.id, kind: "all" });
                     }}
                     onKeyDown={(e) => {
                       // Enter on the quote inside the bubble is that button's own.
                       if (!actionable || e.key !== "Enter" || e.target !== e.currentTarget) return;
                       e.preventDefault();
-                      setMenu({ id: m.id, kind: "all" });
+                      act.setMenu({ id: m.id, kind: "all" });
                     }}
                   >
                     <span className="sr-only">{item.mine ? "You: " : ""}</span>
-                    {!plain && <ReplyQuote conversationId={m.conversationId} message={m} messages={messages} />}
+                    {!plain && <ReplyQuote conversationId={m.conversationId} message={m} />}
                     {plain ? m.content : (
                       <span data-body>
                         <MessageText conversationId={m.conversationId} message={m} />
@@ -165,7 +295,7 @@ export function MessageList({
                   </p>
                   {actionable && (
                     <span className="msg-actions">
-                      {onReact && (
+                      {can.react && (
                         <button
                           type="button"
                           className="msg-action"
@@ -198,11 +328,11 @@ export function MessageList({
                       key={menu.kind}
                       kind={menu.kind}
                       mine={item.mine}
-                      onClose={() => setMenu(null)}
-                      onReply={onReply && (() => onReply(m))}
-                      onReact={onReact && ((emoji) => onReact(m, emoji))}
-                      onKeep={onKeep && keepable(m) ? () => onKeep(m) : undefined}
-                      onDelete={item.mine && onDelete ? () => onDelete(m.id) : undefined}
+                      onClose={() => act.setMenu(null)}
+                      onReply={can.reply ? () => act.reply(m) : undefined}
+                      onReact={can.react ? (emoji) => act.react(m, emoji) : undefined}
+                      onKeep={can.keep && keepable(m) ? () => act.keep(m) : undefined}
+                      onDelete={item.mine && can.remove ? () => act.remove(m.id) : undefined}
                     />
                   )}
                 </div>
@@ -212,19 +342,19 @@ export function MessageList({
                     target={targetKey(m)}
                     reactions={Object.values(reactions[m.id]!)}
                     currentUserId={currentUserId}
-                    onRemove={() => onReact?.(m, null)}
+                    onRemove={() => act.react(m, null)}
                   />
                 )}
                 {!plain && <MessageNote conversationId={m.conversationId} message={m} />}
-                {stray.has(m.clientMessageId) && <span className="msg-note msg-note--warn">Not end-to-end encrypted</span>}
-                {m.clientMessageId === lastOldKey && (
+                {stray.includes(m.clientMessageId) && <span className="msg-note msg-note--warn">Not end-to-end encrypted</span>}
+                {m.clientMessageId === legacyEnd && (
                   <p className="thread__legacy">Messages above were sent before encryption</p>
                 )}
                 {m.deliveryStatus === "failed" && (
                   <p className="msg-failed" role="alert">
                     <span>{m.error || "Not sent."}</span>
-                    {onRetry && (
-                      <button type="button" className="link-button" onClick={() => onRetry(m.clientMessageId)}>
+                    {can.retry && (
+                      <button type="button" className="link-button" onClick={() => act.retry(m.clientMessageId)}>
                         Retry
                       </button>
                     )}
@@ -241,7 +371,4 @@ export function MessageList({
             </p>
           </li>
         );
-      })}
-    </ol>
-  );
-}
+}, sameGroup);

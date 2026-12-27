@@ -49,6 +49,16 @@ func (s *Service) SetLook(ctx context.Context, callerID, convID, theme, wallpape
 	if err := insertEvent(ctx, qtx, conv, "look.updated", lookPayload{ConversationID: conv.ID, Theme: theme, Wallpaper: wallpaper}); err != nil {
 		return err
 	}
+	if conv.Theme != theme {
+		if err := addNotice(ctx, qtx, conv, callerID, "theme", theme); err != nil {
+			return err
+		}
+	}
+	if conv.Wallpaper != wallpaper {
+		if err := addNotice(ctx, qtx, conv, callerID, "wallpaper", wallpaper); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
