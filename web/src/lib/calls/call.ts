@@ -72,6 +72,8 @@ const END_TEXT: Record<CallEndReason, string> = {
 const UNVERIFIED = "Couldn’t verify this call";
 
 export const GATHER_TIMEOUT_MS = 5_000;
+/** After the first relay route: time for a faster one that is almost there. */
+export const RELAY_SETTLE_MS = 300;
 export const DISCONNECT_GRACE_MS = 15_000;
 /** A fallback: the server's own ring timeout (45s) should end it first. */
 export const RING_TIMEOUT_MS = 50_000;
@@ -524,17 +526,28 @@ export class CallController {
   }
 }
 
-/** Resolves when every ICE candidate is in the local description, or after a while. */
+/**
+ * Resolves when the local description has enough ICE candidates: all of them, or
+ * the first relay ones. One relay route is enough to be reached on, and waiting
+ * for every one stalls each call on whichever address never answers.
+ */
 function gathered(pc: RTCPeerConnection): Promise<void> {
   if (pc.iceGatheringState === "complete") return Promise.resolve();
   return new Promise((resolve) => {
+    let settle: ReturnType<typeof setTimeout> | undefined;
     const done = () => {
       clearTimeout(timer);
+      clearTimeout(settle);
+      pc.removeEventListener("icecandidate", found);
       pc.removeEventListener("icegatheringstatechange", check);
       resolve();
     };
     const check = () => pc.iceGatheringState === "complete" && done();
+    const found = (e: RTCPeerConnectionIceEvent) => {
+      if (e.candidate?.type === "relay") settle ??= setTimeout(done, RELAY_SETTLE_MS);
+    };
     const timer = setTimeout(done, GATHER_TIMEOUT_MS);
+    pc.addEventListener("icecandidate", found);
     pc.addEventListener("icegatheringstatechange", check);
   });
 }

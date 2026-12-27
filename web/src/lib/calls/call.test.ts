@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CallSignal, CallSignalPayload } from "@/lib/messaging/realtime-types";
 
-import { CallController, DISCONNECT_GRACE_MS, GATHER_TIMEOUT_MS, QUALITY_CHECK_MS, type CallDeps, type CallView } from "./call";
+import { CallController, DISCONNECT_GRACE_MS, GATHER_TIMEOUT_MS, QUALITY_CHECK_MS, RELAY_SETTLE_MS, type CallDeps, type CallView } from "./call";
 
 function fakes() {
   const track = { enabled: true, stop: vi.fn() };
@@ -32,7 +32,10 @@ function fakes() {
     createAnswer: async () => ({ type: "answer", sdp: "a" }),
     setLocalDescription: async (d: { sdp: string }) => void (pc.localDescription = d),
     setRemoteDescription: vi.fn(async () => {}),
-    addEventListener: vi.fn(),
+    addEventListener: vi.fn((name: string, on: (e: object) => void) => {
+      if (name === "icecandidate") pc.found = on;
+    }),
+    found: (() => {}) as (e: object) => void,
     removeEventListener: vi.fn(),
     getStats: vi.fn(async () => new Map<string, object>()),
     close: vi.fn(),
@@ -333,6 +336,22 @@ describe("CallController", () => {
     await f.calls.start("conv", "peer");
     expect(f.view()?.message).toBe("Allow the microphone to make calls");
     expect(f.sent).toEqual([]);
+  });
+
+  it("sends the offer soon after the first relay route, not after every one", async () => {
+    const f = fakes();
+    f.pc.iceGatheringState = "gathering"; // and it never completes
+    await f.calls.start("conv", "peer");
+    f.from("peer", "accept");
+    await tick();
+    f.pc.found({ candidate: { type: "host" } });
+    await vi.advanceTimersByTimeAsync(RELAY_SETTLE_MS);
+    expect(kinds(f.sent)).toEqual(["invite"]);
+    f.pc.found({ candidate: { type: "relay" } });
+    await vi.advanceTimersByTimeAsync(RELAY_SETTLE_MS);
+    expect(kinds(f.sent)).toEqual(["invite", "offer"]);
+    await vi.advanceTimersByTimeAsync(GATHER_TIMEOUT_MS);
+    expect(kinds(f.sent)).toEqual(["invite", "offer"]);
   });
 
   it("gives a dropped connection time to recover, then fails", async () => {

@@ -80,6 +80,19 @@ func (c *liveCall) outcome(reason, by string) string {
 	return strconv.Itoa(int(lasted.Seconds()))
 }
 
+// stage is how far the call got, for the log.
+func (c *liveCall) stage() string {
+	switch {
+	case c.answered:
+		return "answered"
+	case c.offered:
+		return "offered"
+	case c.accepted:
+		return "accepted"
+	}
+	return "ringing"
+}
+
 type callSignal struct {
 	ConversationID string `json:"conversationId"`
 	CallID         string `json:"callId"`
@@ -303,6 +316,8 @@ func (h *Hub) endCallLocked(call *liveCall, reason, by string) {
 		h.enqueueToUser(to, call.frame("end", from, "", reason))
 	}
 	outcome := call.outcome(reason, by)
+	// How far it got and why it ended, never who: enough to see why calls fail.
+	h.obs.Event(ctx, slog.LevelInfo, "call.end", call.stage(), reason)
 	h.wg.Add(1) // under callMu with calls open, so Close is not yet waiting
 	go func() { // not under callMu: it waits for the conversation's lock
 		defer h.wg.Done()

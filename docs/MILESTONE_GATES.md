@@ -293,6 +293,13 @@ Asked for by the owner in chat on 2026-12-27.
 - **Scope:** messages and the composer use the full chat width again; a video call button beside the voice one. It turns on the caller's camera once connected, never the other person's. Call limits are unchanged (ADR 0014).
 - **Gates:** `make web-check` and the browser suite pass; phone and desktop screenshots checked.
 
+## M19g: Calls connect faster
+
+A fix for calls stuck on "Connecting", reported by the owner on 2026-12-27.
+
+- **Scope:** the signed call description is sent shortly after the first relay route instead of waiting up to 5 seconds for all of them. The server logs how far a call got and why it ended, never who was in it. Encryption, signing and relay-only are unchanged.
+- **Gates:** `make check`, `make test-db`, `make web-check` and the browser suite pass; the owner completes a real call through the relay.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.
