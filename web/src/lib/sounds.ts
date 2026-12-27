@@ -82,12 +82,13 @@ export function previewRingtone(tone: Ringtone): void {
 
 /** Loops until the returned function is called: my ringtone, or the caller's quiet ringback. */
 export function startRinging(kind: "incoming" | "ringback"): () => void {
+  unlockSounds(); // some browsers allow it without a tap; others wait for the first one
   let cut = () => {};
   const round = () => {
     cut();
-    if (kind === "ringback") cut = play([[440, 0]], 0.03, 1.2);
+    if (kind === "ringback") cut = play([[440, 0], [480, 0]], 0.07, 1.2);
     else {
-      cut = play(RINGTONES[getRingtone()].notes, 0.12, 0.2);
+      cut = play(RINGTONES[getRingtone()].notes, 0.3, 0.24);
       // Phones only, and only after the page has been touched.
       navigator.vibrate?.([300, 200, 300]);
     }
@@ -99,6 +100,23 @@ export function startRinging(kind: "incoming" | "ringback"): () => void {
     cut();
     if (kind === "incoming") navigator.vibrate?.(0);
   };
+}
+
+/** A short pop: rising when a call is picked up, falling when it ends. */
+export function playPop(kind: "picked" | "ended"): void {
+  if (!ctx || ctx.state !== "running" || !soundsOn()) return;
+  const start = ctx.currentTime;
+  const [from, to] = kind === "picked" ? [380, 900] : [620, 170];
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.frequency.setValueAtTime(from, start);
+  osc.frequency.exponentialRampToValueAtTime(to, start + 0.09);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(0.3, start + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.14);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(start);
+  osc.stop(start + 0.15);
 }
 
 export const buzz = (): void => void navigator.vibrate?.(12);

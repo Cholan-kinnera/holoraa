@@ -300,6 +300,13 @@ A fix for calls stuck on "Connecting", reported by the owner on 2026-12-27.
 - **Scope:** the signed call description is sent shortly after the first relay route instead of waiting up to 5 seconds for all of them. The server logs how far a call got and why it ended, never who was in it. Encryption, signing and relay-only are unchanged.
 - **Gates:** `make check`, `make test-db`, `make web-check` and the browser suite pass; the owner completes a real call through the relay.
 
+## M19h: Call screen, sounds and quality
+
+Asked for by the owner on 2026-12-27.
+
+- **Scope:** a whole-page call screen with the caller's own camera while a video call rings (nothing is sent until connected); louder rings and a pop on pick-up and end; 720p camera at 1.5 Mbit/s with voice given priority; the callee prepares its connection as soon as the server took the answer, and a relay route over UDP is preferred. Signing, relay-only, credentials after acceptance and the minute caps are unchanged (ADR 0014). The composer's stray rounded corner is gone.
+- **Gates:** `make web-check` and the browser suite pass; phone and desktop screenshots checked; the owner completes a real call.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

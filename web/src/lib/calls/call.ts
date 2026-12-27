@@ -15,7 +15,7 @@ export type VideoKind = "off" | "camera" | "screen";
 export type Facing = "user" | "environment";
 
 /** Caps what the relay carries, in bits per second. */
-const MAX_BITRATE = { camera: 800_000, screen: 1_500_000 };
+const MAX_BITRATE = { camera: 1_500_000, screen: 1_500_000 };
 
 export interface CallDeps {
   me: string;
@@ -42,12 +42,16 @@ export interface CallView {
   callId: string;
   conversationId: string;
   peerId: string;
+  /** They rang me. */
+  callee: boolean;
   phase: CallPhase;
   muted: boolean;
   sending: VideoKind;
   /** What the other side says it is showing. */
   receiving: VideoKind;
   facing: Facing;
+  /** My camera is on but goes nowhere until we are connected. */
+  preview?: boolean;
   /** The connection is poor or dropped for a moment. */
   weak?: boolean;
   /** A problem that doesn't end the call. */
@@ -72,8 +76,10 @@ const END_TEXT: Record<CallEndReason, string> = {
 const UNVERIFIED = "Couldn’t verify this call";
 
 export const GATHER_TIMEOUT_MS = 5_000;
-/** After the first relay route: time for a faster one that is almost there. */
-export const RELAY_SETTLE_MS = 300;
+/** After a relay route over TCP: time for one over UDP, which doesn't lag. */
+export const RELAY_SETTLE_MS = 500;
+/** After one over UDP: only time for another network's. */
+const UDP_SETTLE_MS = 50;
 export const DISCONNECT_GRACE_MS = 15_000;
 /** A fallback: the server's own ring timeout (45s) should end it first. */
 export const RING_TIMEOUT_MS = 50_000;
@@ -112,13 +118,16 @@ interface Session {
   /** The video slot every call has, empty until a camera or screen is put in it. */
   video?: RTCRtpSender;
   videoTrack?: MediaStreamTrack;
-  /** Started as a video call: my camera goes on once we are connected. */
+  /** Started as a video call: my camera is sent once we are connected. */
   withVideo?: boolean;
   /** Counts camera and share taps, so only the latest one takes effect. */
   videoRequest: number;
   /** Tells the other side what the slot holds. Encrypted like the media. */
   channel?: RTCDataChannel;
+  audio?: RTCRtpSender;
   pc?: RTCPeerConnection;
+  /** The callee gets its connection ready while the offer is on its way. */
+  setup?: Promise<RTCPeerConnection | null>;
   callee: boolean;
   /** The other side knows about this call from this tab, so it must be told when it ends. */
   joined: boolean;
@@ -150,7 +159,7 @@ export class CallController {
 
   private begin(view: Pick<CallView, "callId" | "conversationId" | "peerId" | "phase">): Session {
     if (this.session) this.release(this.session);
-    const s: Session = { videoRequest: 0, view: { ...view, muted: false, sending: "off", receiving: "off", facing: "user" }, callee: view.phase === "incoming", joined: false, heard: false };
+    const s: Session = { videoRequest: 0, view: { ...view, callee: view.phase === "incoming", muted: false, sending: "off", receiving: "off", facing: "user" }, callee: view.phase === "incoming", joined: false, heard: false };
     this.session = s;
     this.deps.onChange(s.view);
     return s;
@@ -163,6 +172,7 @@ export class CallController {
     s.stream?.getTracks().forEach((t) => t.stop());
     s.stream = undefined;
     s.videoTrack?.stop();
+    if (s.videoTrack) this.deps.onLocalVideo(null);
     s.videoTrack = undefined;
     s.video = undefined;
     if (s.channel) s.channel.onmessage = s.channel.onopen = null;
@@ -174,7 +184,6 @@ export class CallController {
       s.pc = undefined;
       this.deps.onRemote(null);
       this.deps.onRemoteVideo(null);
-      this.deps.onLocalVideo(null);
     }
   }
 
@@ -219,6 +228,38 @@ export class CallController {
     s.joined = true;
     this.update(s, { phase: "ringing" });
     this.after(s, RING_TIMEOUT_MS, "unanswered");
+    // The camera button may have been used while the microphone was being asked for.
+    if (s.withVideo && !s.videoTrack) await this.preview(s);
+  }
+
+  /** Shows me my own camera before the call connects. Nothing is sent. */
+  private async preview(s: Session) {
+    const request = ++s.videoRequest;
+    s.withVideo = true;
+    let track: MediaStreamTrack;
+    try {
+      track = await this.deps.camera(s.view.facing);
+    } catch {
+      return; // asked again, and explained, once connected
+    }
+    if (!this.live(s) || s.videoRequest !== request) return track.stop();
+    s.videoTrack?.stop(); // never lose hold of a running camera
+    s.videoTrack = track;
+    this.update(s, { preview: true });
+    this.deps.onLocalVideo(track);
+  }
+
+  /** The camera button before the call connects. Only the caller has one. */
+  private async beforeConnected(s: Session, kind: VideoKind) {
+    if (s.callee) return;
+    if (kind === "camera") return this.preview(s);
+    if (kind !== "off") return;
+    s.withVideo = false;
+    s.videoRequest++;
+    s.videoTrack?.stop();
+    s.videoTrack = undefined;
+    this.update(s, { preview: false });
+    this.deps.onLocalVideo(null);
   }
 
   async accept(): Promise<void> {
@@ -294,9 +335,10 @@ export class CallController {
     this.update(s, { muted });
   }
 
-  /** Turns the camera or screen share on or off. Only once the call is connected. */
-  async show(kind: VideoKind, facing?: Facing): Promise<void> {
+  /** Turns the camera or screen share on or off. Sent only once the call is connected. */
+  async show(kind: VideoKind, facing?: Facing, ready?: MediaStreamTrack): Promise<void> {
     const s = this.session;
+    if (s && this.live(s) && s.view.phase !== "active") return this.beforeConnected(s, kind);
     if (!s?.video || s.view.phase !== "active") return;
     const sender = s.video;
     const side = facing ?? s.view.facing;
@@ -307,7 +349,7 @@ export class CallController {
       try {
         // Flipping: phones give one camera at a time, so let the old one go first.
         if (kind === "camera" && s.view.sending === "camera") s.videoTrack?.stop();
-        track = await (kind === "camera" ? this.deps.camera(side) : this.deps.screen());
+        track = ready ?? (await (kind === "camera" ? this.deps.camera(side) : this.deps.screen()));
       } catch {
         // Closing the screen picker is a choice, not a problem.
         if (!latest() || kind === "screen") return;
@@ -377,6 +419,11 @@ export class CallController {
       if (mine) {
         // Answered on another device, unless this tab is the one that answered.
         if (!s.joined && (phase === "incoming" || phase === "connecting")) this.close(s);
+        // The server took my answer, so it gives me relays now: don't wait for the offer.
+        else if (s.joined && s.callee && phase === "connecting" && !s.setup) {
+          s.setup = this.connect(s);
+          s.setup.catch(() => {}); // answer() awaits it and reports the failure
+        }
       } else if (phase === "ringing") {
         this.update(s, { phase: "connecting" });
         this.after(s, CONNECT_TIMEOUT_MS, "failed");
@@ -385,11 +432,11 @@ export class CallController {
       return;
     }
     if (mine || !p.data || phase !== "connecting" || !s.joined || s.heard) return;
-    // A callee takes one offer (it has no connection yet), a caller one answer.
-    if (p.kind === "offer" && !s.pc) {
+    // A callee takes one offer, a caller one answer.
+    if (p.kind === "offer" && s.callee) {
       s.heard = true;
       void this.answer(s, p.data);
-    } else if (p.kind === "answer" && s.pc) {
+    } else if (p.kind === "answer" && !s.callee && s.pc) {
       s.heard = true;
       void this.applyAnswer(s, p.data);
     }
@@ -398,9 +445,14 @@ export class CallController {
   private async connect(s: Session): Promise<RTCPeerConnection | null> {
     const { iceServers, relayOnly } = await this.deps.ice(s.view.callId);
     if (!this.live(s) || !s.stream) return null;
-    const pc = this.deps.peer({ iceServers, iceTransportPolicy: relayOnly ? "relay" : "all", bundlePolicy: "max-bundle" });
+    const pc = this.deps.peer({
+      iceServers,
+      iceTransportPolicy: relayOnly ? "relay" : "all",
+      bundlePolicy: "max-bundle",
+      ...(s.callee && { iceCandidatePoolSize: 1 }), // finds its routes before the offer arrives
+    });
     s.pc = pc;
-    for (const track of s.stream.getTracks()) pc.addTrack(track, s.stream);
+    for (const track of s.stream.getTracks()) s.audio = pc.addTrack(track, s.stream);
     // The caller makes the video slot; the callee finds it in the offer.
     if (!s.callee) s.video = pc.addTransceiver("video", { direction: "sendrecv", streams: [s.stream] }).sender;
     const channel = pc.createDataChannel("state", { negotiated: true, id: 0 });
@@ -427,15 +479,29 @@ export class CallController {
       s.drop = undefined;
       if (state === "connected") {
         clearTimeout(s.timer);
-        this.update(s, { phase: "active", since: s.view.since ?? Date.now(), weak: false });
+        this.update(s, { phase: "active", since: s.view.since ?? Date.now(), weak: false, preview: false });
+        void this.putVoiceFirst(s);
         this.watch(s, pc);
         if (s.withVideo) {
           s.withVideo = false; // once: a reconnect must not turn it on again
-          void this.show("camera");
+          // One that was unplugged meanwhile is asked for again.
+          void this.show("camera", undefined, s.videoTrack?.readyState === "live" ? s.videoTrack : undefined);
         }
       }
     };
     return pc;
+  }
+
+  /** On a slow connection the picture gives way before the voice does. */
+  private async putVoiceFirst(s: Session) {
+    try {
+      const params = s.audio?.getParameters();
+      if (!s.audio || !params?.encodings.length) return;
+      for (const encoding of params.encodings) encoding.priority = "high";
+      await s.audio.setParameters(params);
+    } catch {
+      // A hint only: the call works without it.
+    }
   }
 
   /** Says so when the last few seconds were poor. */
@@ -497,7 +563,7 @@ export class CallController {
     try {
       if (!this.live(s)) return;
       s.offer = sdp;
-      const pc = await this.connect(s);
+      const pc = await (s.setup ??= this.connect(s));
       if (!pc) return;
       await pc.setRemoteDescription({ type: "offer", sdp });
       const slot = pc.getTransceivers().find((t) => t.receiver.track.kind === "video");
@@ -544,7 +610,12 @@ function gathered(pc: RTCPeerConnection): Promise<void> {
     };
     const check = () => pc.iceGatheringState === "complete" && done();
     const found = (e: RTCPeerConnectionIceEvent) => {
-      if (e.candidate?.type === "relay") settle ??= setTimeout(done, RELAY_SETTLE_MS);
+      // Missing from TypeScript's own types; browsers without it wait the longer time.
+      const c = e.candidate as (RTCIceCandidate & { relayProtocol?: string }) | null;
+      if (c?.type !== "relay") return;
+      if (c.relayProtocol !== "udp") return void (settle ??= setTimeout(done, RELAY_SETTLE_MS));
+      clearTimeout(settle);
+      settle = setTimeout(done, UDP_SETTLE_MS);
     };
     const timer = setTimeout(done, GATHER_TIMEOUT_MS);
     pc.addEventListener("icecandidate", found);

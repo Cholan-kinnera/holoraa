@@ -25,4 +25,4 @@ M17a adds voice calls between two people with an accepted chat. A direct peer co
 
 ## Video and screen sharing (M17b)
 
-Every call negotiates one empty video slot, so turning a camera or screen share on replaces its track with no new signalling or server change. A data channel on the same encrypted connection says which of the two it holds. The sender caps video at 0.8 Mbit/s (camera) and 1.5 Mbit/s (screen): at the 10,000-minute cap that is at most about 225 GB a month relayed, inside the free 1,000 GB. The cap is applied by the sender's browser; a modified client could ignore it.
+Every call negotiates one empty video slot, so turning a camera or screen share on replaces its track with no new signalling or server change. A data channel on the same encrypted connection says which of the two it holds. The sender caps video at 1.5 Mbit/s, camera (raised from 0.8 on 2026-12-27 for 720p) and screen alike: with both people sending for all of the 10,000-minute cap that is about 225 GB a month, or 450 GB if traffic between the two relays is counted twice, inside the free 1,000 GB. The cap is applied by the sender's browser; a modified client could ignore it.
