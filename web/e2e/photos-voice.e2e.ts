@@ -132,6 +132,19 @@ test.describe("M19e: photos and voice notes", () => {
       await b.screenshot({ path: `${shots}/m19e-phone.png` });
     }
 
+    // On a wide screen each side keeps to its own edge.
+    await a.setViewportSize({ width: 1738, height: 911 });
+    const gaps = await threadA.evaluate((thread) => {
+      const box = thread.getBoundingClientRect();
+      const theirs = thread.querySelector(".msg-group:not(.msg-group--mine) .msg")!.getBoundingClientRect();
+      const mine = thread.querySelector(".msg-group--mine .msg")!.getBoundingClientRect();
+      return { left: theirs.left - box.left, right: box.right - mine.right };
+    });
+    expect(gaps.left).toBeLessThan(40);
+    expect(gaps.right).toBeLessThan(40);
+    if (shots) await a.screenshot({ path: `${shots}/m19f-wide.png` });
+    await a.setViewportSize({ width: 1280, height: 800 });
+
     // After a reload both come back from the bucket.
     await b.reload();
     await expect(opened).toBeEnabled();
