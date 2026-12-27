@@ -62,10 +62,10 @@ export function AppShell({
 
   return (
     <MessagingProvider user={user} initialConversations={initialConversations}>
+      <NotesProvider>
       <CallProvider userId={user.id}>
       <OpenProfileContext.Provider value={openProfile}>
       <OpenSearchContext.Provider value={openSearch}>
-      <NotesProvider>
       <ShellFrame
         nav={<AppNav account={<ProfileMenu user={user} signOut={() => signOutHere(user.id)} />} />}
         sidebar={
@@ -102,7 +102,6 @@ export function AppShell({
       >
         {children}
       </ShellFrame>
-      </NotesProvider>
       </OpenSearchContext.Provider>
       </OpenProfileContext.Provider>
       </CallProvider>
@@ -127,6 +126,7 @@ export function AppShell({
         onClose={() => setProfileName(null)}
         isCurrentUser={profileName === user.username}
       />
+      </NotesProvider>
     </MessagingProvider>
   );
 }

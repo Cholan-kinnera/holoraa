@@ -272,6 +272,13 @@ Approved by the owner in chat on 2026-12-27.
 - **Scope:** a line in the chat for each call with Call back, a call bar that shrinks, a weak-connection warning measured in the browser, and clearer screen-share status. The server still can't tell whether video was used.
 - **Gates:** `make check-all` and the two-browser call test pass; database tests cover each outcome and deletion after 60 days, as the privacy page promises; review before commit.
 
+## M19d: Fuller profile, Holories and Orbit
+
+Approved by the owner in chat on 2026-12-27.
+
+- **Scope:** one set of words (Circle, Added you, You added); a profile with your note, Circle and links to kept moments; notes and online state in Holories and on profile cards. No new server data: each screen shows only what that person could already see.
+- **Gates:** `make web-check` and the browser suite pass; phone and desktop screenshots checked.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

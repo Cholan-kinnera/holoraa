@@ -5,8 +5,9 @@ import { InstallApp } from "@/components/app/DeviceSettings";
 import { ProfileForm } from "@/components/app/ProfileForm";
 import { ProfileHeader } from "@/components/app/ProfileHeader";
 import { SignOutButton } from "@/components/app/SignOutButton";
-import { getPublicProfileAction } from "@/app/app/actions";
+import { getFollowPeopleAction, getPublicProfileAction } from "@/app/app/actions";
 import { getSession } from "@/lib/auth/server";
+import { filterPeople } from "@/lib/people";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,10 @@ export default async function ProfilePage({
   const resolvedParams = searchParams ? await searchParams : undefined;
   const needsSetup = resolvedParams?.setup === "1" || !session.user.profileComplete;
 
-  const me = !needsSetup && session.user.username ? await getPublicProfileAction(session.user.username) : null;
+  const [me, people] =
+    !needsSetup && session.user.username
+      ? await Promise.all([getPublicProfileAction(session.user.username), getFollowPeopleAction()])
+      : [null, null];
 
   return (
     <section className="profile" aria-labelledby="profile-title">
@@ -40,7 +44,11 @@ export default async function ProfilePage({
           </p>
         </>
       ) : (
-        <ProfileHeader user={session.user} counts={me?.ok ? me.profile : null} />
+        <ProfileHeader
+          user={session.user}
+          counts={me?.ok ? me.profile : null}
+          circle={people?.ok ? filterPeople(people.people, "circle") : null}
+        />
       )}
       {needsSetup ? (
         <>
