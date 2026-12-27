@@ -21,6 +21,7 @@ import (
 	"github.com/Cholan-kinnera/holoraa/backend/internal/profile"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/push"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/realtime"
+	"github.com/Cholan-kinnera/holoraa/backend/internal/report"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/store"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/turn"
 )
@@ -84,6 +85,7 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		return err
 	}
 	defer pushSvc.Close() // before the pool closes
+	reports := report.New(pool, sender, cfg.OwnerUserID, siteURL, log)
 	hub.SetOnAway(pushSvc.Notify)
 
 	// A restart means everyone left their chats. If this fails, the next leave
@@ -100,7 +102,7 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}()
 
 	// Temporary messages nobody has seen still go after 24 hours, and call
-	// records after 60 days. Files without a message go too.
+	// records after 60 days, reports after 90. Files without a message go too.
 	go func() {
 		ticker := time.NewTicker(10 * time.Minute)
 		defer ticker.Stop()
@@ -114,6 +116,12 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 				}
 				if err := hub.PurgeOldCalls(relayCtx); err != nil {
 					log.ErrorContext(relayCtx, "delete old calls", "error", err.Error())
+				}
+				if err := reports.Purge(relayCtx); err != nil {
+					log.ErrorContext(relayCtx, "delete old reports", "error", err.Error())
+				}
+				if err := reports.Announce(relayCtx); err != nil {
+					log.ErrorContext(relayCtx, "email about reports", "error", err.Error())
 				}
 				if err := msgSvc.SweepFiles(relayCtx); err != nil {
 					log.ErrorContext(relayCtx, "delete files", "error", err.Error())
@@ -133,6 +141,7 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 			Tickets:   tickets,
 			Hub:       hub,
 			Push:      pushSvc,
+			Reports:   reports,
 			Security: httpapi.Security{
 				CookieName:     cfg.CookieName,
 				CookieSecure:   cfg.CookieSecure,

@@ -72,6 +72,17 @@ func TestLoadWSMaxConnsPerUser(t *testing.T) {
 	}
 }
 
+func TestLoadOwnerUserID(t *testing.T) {
+	const id = "0190F0F0-0000-7000-8000-0000000000AA"
+	cfg, err := Load(fakeEnv(map[string]string{EnvDatabaseURL: validDSN, EnvOwnerUserID: " " + id + " "}))
+	if err != nil || cfg.OwnerUserID != strings.ToLower(id) {
+		t.Fatalf("owner = %q, %v", cfg.OwnerUserID, err)
+	}
+	if _, err := Load(fakeEnv(map[string]string{EnvDatabaseURL: validDSN, EnvOwnerUserID: "me@example.test"})); err == nil {
+		t.Fatal("an email address was accepted as an account ID")
+	}
+}
+
 func TestLoadRequiresDatabaseURL(t *testing.T) {
 	_, err := Load(fakeEnv(nil))
 	assertSetting(t, err, EnvDatabaseURL)

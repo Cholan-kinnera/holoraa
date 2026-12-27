@@ -74,3 +74,16 @@ export function validatePushEndpoint(value: unknown): string | null {
   }
   return null;
 }
+
+const REPORT_REASONS = ["harassment", "spam", "sexual", "violence", "underage", "impersonation", "other"];
+
+/** A report as the browser sent it. The server checks the same, and that the messages are real. */
+export function validateReport(r: { reason: string; note: string; messages: { id: string; text: string }[] }): string | null {
+  if (!r || !REPORT_REASONS.includes(r.reason)) return "Choose a reason.";
+  if (typeof r.note !== "string" || [...r.note].length > 500) return "Keep the note under 500 characters.";
+  if (!Array.isArray(r.messages) || r.messages.length > 5) return "Choose up to 5 messages.";
+  const bad = r.messages.some(
+    (m) => typeof m?.id !== "string" || validateUuid(m.id) !== null || typeof m.text !== "string" || !m.text || m.text.length > 4000,
+  );
+  return bad ? "One of the messages can’t be reported." : null;
+}

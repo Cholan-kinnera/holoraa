@@ -314,6 +314,14 @@ Asked for by the owner on 2026-12-27, with WhatsApp Web as the reference.
 - **Scope:** the message box floats on the wallpaper as one card; the message being answered opens and closes inside it with a short motion; quotes show whose message it is by name and colour; time and ticks sit inside each bubble; a shrunk call is one slim row and the chat moves down for it. Motion is off when the device asks for less. No server or encryption change.
 - **Gates:** `make web-check` and the browser suite pass; phone, desktop, dark and light screenshots checked.
 
+## M20a: Reports
+
+Approved by the owner on 2026-12-27, before Discover, groups and people nearby.
+
+- **Scope:** report a person from their profile, a chat or a message; a reason, an optional note and up to five of their messages that the reporter ticks; an offer to block; a page only the owner's account can open; an email that names nobody; deletion after 90 days. ADR 0011 says what leaves the encryption.
+- **Not in it:** suspending an account. The owner reads reports, but has no button to act on an account yet.
+- **Gates:** `make check-all`, `make test-db` and the browser suite pass; a second person cannot open the page; the owner sets `HOLORAA_OWNER_USER_ID` in Render.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

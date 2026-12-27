@@ -77,8 +77,9 @@ test.describe("P0.3 Slice C: Offline message catch-up on reconnect", () => {
     await expect(threadB.locator("ol.thread__list")).toContainText(msg1);
 
     // 2. Take Alice offline while keeping the API restarted for Bob to send missed messages.
-    await ctxA.setOffline(true);
+    // The server goes first: offline, its goodbye could be lost, and only the slower heartbeat would notice.
     await stack.stopApi();
+    await ctxA.setOffline(true);
     await expect(threadA).not.toHaveAttribute("data-connection-state", "CONNECTED");
     await expect(threadB).not.toHaveAttribute("data-connection-state", "CONNECTED");
 

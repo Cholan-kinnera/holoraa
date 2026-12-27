@@ -759,6 +759,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/users/{username}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report a user
+         * @description Stores a report for the owner to read, deleted after 90 days. The
+         *     reported person is never told. Each message must be one they sent to
+         *     the caller; its text is what the caller chose to show, because the
+         *     server cannot read the original. 10 reports a day.
+         */
+        post: operations["reportUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reports, for the owner
+         * @description The newest 100, open ones first. 404 for everyone but the configured owner account.
+         */
+        get: operations["listReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a report as handled
+         * @description 404 for everyone but the configured owner account. Idempotent.
+         */
+        post: operations["resolveReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/conversations": {
         parameters: {
             query?: never;
@@ -1385,6 +1448,37 @@ export interface components {
              * @description The https push service URL the browser issued.
              */
             endpoint: string;
+        };
+        /** @enum {string} */
+        ReportReason: "harassment" | "spam" | "sexual" | "violence" | "underage" | "impersonation" | "other";
+        ReportRequest: {
+            reason: components["schemas"]["ReportReason"];
+            note: string;
+            messages: {
+                /** Format: uuid */
+                id: string;
+                text: string;
+            }[];
+        };
+        Report: {
+            /** Format: uuid */
+            id: string;
+            /** @description Null once the reporter deleted their account. */
+            reporterUsername: string | null;
+            reportedUsername: string;
+            accountDeleted: boolean;
+            reason: components["schemas"]["ReportReason"];
+            note: string;
+            /** @description As the reporter gave them, oldest first. The times are the server's. */
+            messages: {
+                /** Format: date-time */
+                sentAt: string;
+                text: string;
+            }[];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            resolvedAt: string | null;
         };
         Note: {
             /** Format: uuid */
@@ -2729,6 +2823,88 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Block removed or was not present. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    reportUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The target username, case-insensitive. */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportRequest"];
+            };
+        };
+        responses: {
+            /** @description The report was stored. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            415: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listReports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reports. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        reports: components["schemas"]["Report"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    resolveReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The report. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report is marked as handled. */
             204: {
                 headers: {
                     [name: string]: unknown;

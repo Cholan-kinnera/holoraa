@@ -1,0 +1,176 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/Cholan-kinnera/holoraa/backend/internal/health"
+	"github.com/Cholan-kinnera/holoraa/backend/internal/messaging"
+	"github.com/Cholan-kinnera/holoraa/backend/internal/profile"
+	"github.com/Cholan-kinnera/holoraa/backend/internal/report"
+)
+
+func TestReports(t *testing.T) {
+	f := newAuthFixture(t)
+	alice, bob, owner := f.signIn(t, "rep-a@example.test"), f.signIn(t, "rep-b@example.test"), f.signIn(t, "rep-o@example.test")
+	log := slog.New(slog.DiscardHandler)
+	msgs := messaging.NewService(f.pool)
+	serve := func(ownerID string) {
+		f.h = NewRouter(Deps{
+			Log: log, Health: health.New(f.pool, 0, log), Auth: f.auth, Profiles: profile.NewRepo(f.pool), Messaging: msgs,
+			Reports:  report.New(f.pool, f.mail, ownerID, "https://site.example", log),
+			Security: Security{CookieName: testCookieName, CookieSecure: true, AllowedOrigins: []string{testOrigin}},
+		})
+	}
+	serve("")
+	write := func(cookie *http.Cookie) map[string]string {
+		return map[string]string{"Origin": testOrigin, "Content-Type": jsonCT, CSRFHeader: f.csrf(t, cookie)}
+	}
+	ids := map[*http.Cookie]string{}
+	for cookie, name := range map[*http.Cookie]string{alice: "t_alice", bob: "t_bob", owner: "t_owner"} {
+		rec := f.do(http.MethodPatch, "/v1/me", `{"username":"`+name+`"}`, write(cookie), cookie)
+		var got struct {
+			User struct {
+				ID string `json:"id"`
+			} `json:"user"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK || got.User.ID == "" {
+			t.Fatalf("username: %d %s", rec.Code, rec.Body)
+		}
+		ids[cookie] = got.User.ID
+	}
+	send := func(who *http.Cookie, target, body string, want int) {
+		t.Helper()
+		if rec := f.do(http.MethodPost, "/v1/users/"+target+"/report", body, write(who), who); rec.Code != want {
+			t.Fatalf("report %s: %d, want %d: %s", body, rec.Code, want, rec.Body)
+		}
+	}
+	list := func(who *http.Cookie, want int) []report.Report {
+		t.Helper()
+		rec := f.do(http.MethodGet, "/v1/reports", "", nil, who)
+		if rec.Code != want {
+			t.Fatalf("list: %d, want %d: %s", rec.Code, want, rec.Body)
+		}
+		var got struct {
+			Reports []report.Report `json:"reports"`
+		}
+		if want == http.StatusOK {
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return got.Reports
+	}
+
+	// Without an owner the page exists for nobody.
+	list(owner, http.StatusNotFound)
+	serve(ids[owner])
+	list(alice, http.StatusNotFound)
+	list(nil, http.StatusUnauthorized)
+
+	conv, _, err := msgs.GetOrCreateDirectConversation(t.Context(), ids[alice], "t_bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine, err := msgs.SendMessage(t.Context(), ids[alice], conv.ID, messaging.NewUUID(), "e2e1.mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := msgs.AcceptConversation(t.Context(), ids[bob], conv.ID); err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := msgs.SendMessage(t.Context(), ids[bob], conv.ID, messaging.NewUUID(), "e2e1.theirs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	with := func(messages string) string {
+		return `{"reason":"harassment","note":" stop ","messages":[` + messages + `]}`
+	}
+	show := func(id string) string { return `{"id":"` + id + `","text":"rude words"}` }
+
+	send(alice, "t_bob", `{"reason":"boring","note":"","messages":[]}`, http.StatusBadRequest)
+	send(alice, "t_bob", `{"reason":"spam","note":"`+strings.Repeat("x", 501)+`","messages":[]}`, http.StatusBadRequest)
+	send(alice, "t_bob", `{"reason":"spam","note":"\u0000","messages":[]}`, http.StatusBadRequest)
+	send(alice, "t_alice", with(""), http.StatusBadRequest)
+	send(alice, "nobody_here", with(""), http.StatusNotFound)
+	send(owner, "%00abc", with(""), http.StatusNotFound)
+	send(owner, "%FFabc", with(""), http.StatusNotFound)
+	send(alice, "t_bob", with(show(mine.ID)), http.StatusBadRequest)                       // not theirs
+	send(owner, "t_bob", with(show(theirs.ID)), http.StatusBadRequest)                     // not in that chat
+	send(alice, "t_bob", with(show(theirs.ID)+","+show(theirs.ID)), http.StatusBadRequest) // twice
+	if got := list(owner, http.StatusOK); len(got) != 0 {
+		t.Fatalf("a refused report was stored: %+v", got)
+	}
+
+	f.mail.msgs = nil
+	send(alice, "T_Bob", with(show(theirs.ID)), http.StatusNoContent)
+	send(alice, "t_bob", with(""), http.StatusNoContent)
+	send(alice, "t_bob", with(""), http.StatusNoContent) // the tenth of the day
+	send(alice, "t_bob", with(""), http.StatusTooManyRequests)
+
+	// One email for all of them, with no names or words from the report.
+	if len(f.mail.msgs) != 1 || f.mail.msgs[0].To != "rep-o@example.test" {
+		t.Fatalf("emails: %+v", f.mail.msgs)
+	}
+	for _, secret := range []string{"alice", "bob", "rude", "stop", "harassment"} {
+		if m := f.mail.msgs[0]; strings.Contains(strings.ToLower(m.Subject+m.Text), secret) {
+			t.Fatalf("the email says %q: %s", secret, m.Text)
+		}
+	}
+
+	// The ones that came within the hour are announced after it, once.
+	if _, err := f.pool.Exec(t.Context(), `UPDATE reports SET announced_at = announced_at - interval '2 hours'`); err != nil {
+		t.Fatal(err)
+	}
+	sweep := report.New(f.pool, f.mail, ids[owner], "", log)
+	for range 2 {
+		if err := sweep.Announce(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(f.mail.msgs) != 2 {
+		t.Fatalf("emails after an hour: %d, want 2", len(f.mail.msgs))
+	}
+
+	got := list(owner, http.StatusOK)
+	first := got[len(got)-1]
+	if len(got) != 3 || first.ReporterUsername == nil || *first.ReporterUsername != "t_alice" || first.ReportedUsername != "t_bob" ||
+		first.Note != "stop" || len(first.Messages) != 1 || first.Messages[0].Text != "rude words" ||
+		first.Messages[0].SentAt.Unix() != theirs.CreatedAt.Unix() {
+		t.Fatalf("reports: %+v", got)
+	}
+
+	resolve := func(who *http.Cookie, id string, want int) {
+		t.Helper()
+		if rec := f.do(http.MethodPost, "/v1/reports/"+id+"/resolve", "", write(who), who); rec.Code != want {
+			t.Fatalf("resolve: %d, want %d: %s", rec.Code, want, rec.Body)
+		}
+	}
+	resolve(alice, first.ID, http.StatusNotFound)
+	resolve(owner, "nonsense", http.StatusNotFound)
+	resolve(owner, first.ID, http.StatusNoContent)
+
+	// Deleting both accounts leaves the report, and the reported name on it.
+	if _, err := f.pool.Exec(t.Context(), `DELETE FROM users WHERE username IN ('t_alice', 't_bob')`); err != nil {
+		t.Fatal(err)
+	}
+	got = list(owner, http.StatusOK)
+	last := got[len(got)-1]
+	if last.ID != first.ID || last.ResolvedAt == nil || !last.AccountDeleted || last.ReporterUsername != nil || last.ReportedUsername != "t_bob" {
+		t.Fatalf("after deletion: %+v", last)
+	}
+
+	if _, err := f.pool.Exec(t.Context(), `UPDATE reports SET created_at = now() - interval '91 days' WHERE id = $1`, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := report.New(f.pool, f.mail, "", "", log).Purge(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := f.pool.QueryRow(t.Context(), `SELECT count(*) FROM reports`).Scan(&left); err != nil || left != 2 {
+		t.Fatalf("after 90 days: %d left, %v", left, err)
+	}
+}

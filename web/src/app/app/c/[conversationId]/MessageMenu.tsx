@@ -46,6 +46,7 @@ export function MessageMenu({
   onReply,
   onReact,
   onKeep,
+  onReport,
   onDelete,
 }: {
   kind: MenuKind;
@@ -55,6 +56,7 @@ export function MessageMenu({
   onReact?: (emoji: string) => void;
   /** Keeps it in Our Holorie. */
   onKeep?: () => void;
+  onReport?: () => void;
   /** Deletes for everyone; asked for twice. */
   onDelete?: () => Promise<{ ok: boolean; error?: string }>;
 }) {
@@ -129,6 +131,11 @@ export function MessageMenu({
           {kind !== "react" && onKeep && (
             <button type="button" onClick={act(onKeep)}>
               Keep in Our Holorie
+            </button>
+          )}
+          {kind !== "react" && onReport && (
+            <button type="button" className="popover__danger" onClick={act(onReport)}>
+              Report
             </button>
           )}
           {kind !== "react" && onDelete && (

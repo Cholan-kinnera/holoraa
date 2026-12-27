@@ -9,6 +9,7 @@ import { MessageText } from "@/components/app/MessageText";
 import { keepMessageAction, getFileConfigAction, setTempChatAction } from "@/app/app/messages/actions";
 import { ChatDetails } from "./ChatDetails";
 import { useNotes } from "@/components/app/Notes";
+import { ReportDialog } from "@/components/app/ReportDialog";
 import { playSound } from "@/lib/sounds";
 import { useOpenProfile } from "@/components/app/OpenProfile";
 import { presenceLabel } from "@/lib/messaging/presence";
@@ -122,6 +123,7 @@ export function ConversationView({
     const timer = window.setTimeout(() => setKept(null), 3000);
     return () => window.clearTimeout(timer);
   }, [kept]);
+  const [reporting, setReporting] = useState<{ chat: string; picked?: string } | null>(null);
   const [replyTo, setReplyTo] = useState<{ chat: string; message: UiMessage } | null>(null);
   // A deleted message can no longer be answered.
   const replying =
@@ -377,8 +379,12 @@ export function ConversationView({
           tempBusy={tempBusy}
           onToggleTemp={toggleTemp}
           onViewProfile={() => openProfile(peer.username)}
+          onReport={() => setReporting({ chat: conversationId })}
           onClose={() => setDetailsFor(null)}
         />
+      )}
+      {reporting?.chat === conversationId && (
+        <ReportDialog user={peer} messages={activeMessages} picked={reporting.picked} onClose={() => setReporting(null)} />
       )}
 
       {conversation.tempOn && (
@@ -453,6 +459,7 @@ export function ConversationView({
                     ? () => calls.start(conversationId, peer.id)
                     : undefined
                 }
+                onReport={(message) => setReporting({ chat: conversationId, picked: message.id })}
                 onChangeDetails={conversation.status === "accepted" ? () => setDetailsFor(conversationId) : undefined}
                 {...(conversation.status === "accepted"
                   ? {

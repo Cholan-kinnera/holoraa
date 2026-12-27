@@ -141,6 +141,11 @@ export class LocalTestStack {
     this.webEnv = env;
   }
 
+  /** Changes the API's environment; it takes effect at the next startApi. */
+  setApiEnv(env: Record<string, string>): void {
+    Object.assign(this.envVars, env);
+  }
+
   migrateUp(): void {
     execFileSync(API_BIN, ["migrate", "up"], {
       cwd: REPO_ROOT,

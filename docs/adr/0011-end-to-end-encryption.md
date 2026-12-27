@@ -89,6 +89,19 @@ The browser pins the other person's identity keys the first time it sees them
   later"). Upgrade path: a hybrid X25519 + ML-KEM key encapsulation once browsers
   ship ML-KEM in WebCrypto. `TODO(owner):` revisit when that is available.
 
+## Reports (approved by the owner on 2026-12-27)
+
+A person who reports someone may tick up to five messages that person sent them. Their
+browser then sends the decrypted text of those messages to the server, after a warning on
+the same screen. Nothing else leaves the encryption, and no key does.
+
+- The server checks that the reported person sent a message with that ID to the reporter.
+  It cannot check the wording, so the owner's page says the text is the reporter's.
+- Only the account named by `HOLORAA_OWNER_USER_ID` can read reports. For everyone else,
+  and when it is unset, the routes answer 404.
+- The email to the owner says only that a report exists.
+- Reports are plain text in the database and are deleted after 90 days.
+
 ## Consequences
 
 - No server-side search or moderation of message content.

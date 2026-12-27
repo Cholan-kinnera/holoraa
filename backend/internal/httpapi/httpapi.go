@@ -30,6 +30,7 @@ import (
 	"github.com/Cholan-kinnera/holoraa/backend/internal/profile"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/push"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/realtime"
+	"github.com/Cholan-kinnera/holoraa/backend/internal/report"
 )
 
 // RequestIDHeader carries the request ID in and out of the API.
@@ -53,6 +54,7 @@ type Deps struct {
 	Tickets          *realtime.TicketService
 	Hub              *realtime.Hub
 	Push             *push.Service
+	Reports          *report.Service
 	Security         Security
 	SearchLimiter    *SearchLimiter
 	FollowLimiter    *SlidingLimiter
@@ -60,6 +62,7 @@ type Deps struct {
 	WSUpgradeLimiter *SlidingLimiter
 	MessageLimiter   *SlidingLimiter
 	AvatarLimiter    *SlidingLimiter
+	ReportLimiter    *SlidingLimiter
 	// Uploads and links per day, for each person and for everyone. They keep R2
 	// inside its free million writes and ten million reads a month.
 	FileUploads, AllFileUploads *SlidingLimiter
@@ -92,6 +95,9 @@ func NewRouter(d Deps) http.Handler {
 	if d.AvatarLimiter == nil {
 		d.AvatarLimiter = NewSlidingLimiter(10, time.Minute)
 	}
+	if d.ReportLimiter == nil {
+		d.ReportLimiter = NewSlidingLimiter(10, 24*time.Hour)
+	}
 	r := chi.NewRouter()
 	r.Use(securityHeaders)
 	r.Use(requestLimits(d.Log))
@@ -114,6 +120,9 @@ func NewRouter(d Deps) http.Handler {
 			d.registerProfileRoutes(v1)
 			if d.Push != nil {
 				d.registerPushRoutes(v1)
+			}
+			if d.Reports != nil {
+				d.registerReportRoutes(v1)
 			}
 		}
 		if d.Messaging != nil {
