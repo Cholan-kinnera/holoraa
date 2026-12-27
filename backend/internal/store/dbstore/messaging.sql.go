@@ -268,7 +268,7 @@ INSERT INTO conversations (
 VALUES (
     $1, 'direct', $2, LEAST($3::uuid, $4::uuid), GREATEST($3::uuid, $4::uuid), $5::uuid
 )
-RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper
+RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper, nickname_a, nickname_b
 `
 
 type CreateDirectConversationParams struct {
@@ -302,6 +302,8 @@ func (q *Queries) CreateDirectConversation(ctx context.Context, arg CreateDirect
 		&i.TempOn,
 		&i.Theme,
 		&i.Wallpaper,
+		&i.NicknameA,
+		&i.NicknameB,
 	)
 	return i, err
 }
@@ -549,7 +551,7 @@ func (q *Queries) GetBlockRelationship(ctx context.Context, arg GetBlockRelation
 }
 
 const getConversationByID = `-- name: GetConversationByID :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper, nickname_a, nickname_b
 FROM conversations
 WHERE id = $1
 `
@@ -572,12 +574,14 @@ func (q *Queries) GetConversationByID(ctx context.Context, id string) (Conversat
 		&i.TempOn,
 		&i.Theme,
 		&i.Wallpaper,
+		&i.NicknameA,
+		&i.NicknameB,
 	)
 	return i, err
 }
 
 const getConversationForUpdate = `-- name: GetConversationForUpdate :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper, nickname_a, nickname_b
 FROM conversations
 WHERE id = $1
 FOR NO KEY UPDATE
@@ -602,6 +606,8 @@ func (q *Queries) GetConversationForUpdate(ctx context.Context, id string) (Conv
 		&i.TempOn,
 		&i.Theme,
 		&i.Wallpaper,
+		&i.NicknameA,
+		&i.NicknameB,
 	)
 	return i, err
 }
@@ -618,6 +624,8 @@ SELECT
     c.temp_on,
     c.theme,
     c.wallpaper,
+    (CASE WHEN c.user_a_id = $1::uuid THEN c.nickname_b ELSE c.nickname_a END)::text AS nickname,
+    (CASE WHEN c.user_a_id = $1::uuid THEN c.nickname_a ELSE c.nickname_b END)::text AS my_nickname,
     cm.last_read_sequence,
     cm.receipt_sequence,
     cm.pinned,
@@ -675,6 +683,8 @@ type GetConversationForUserRow struct {
 	TempOn                 bool               `json:"temp_on"`
 	Theme                  string             `json:"theme"`
 	Wallpaper              string             `json:"wallpaper"`
+	Nickname               string             `json:"nickname"`
+	MyNickname             string             `json:"my_nickname"`
 	LastReadSequence       int64              `json:"last_read_sequence"`
 	ReceiptSequence        int64              `json:"receipt_sequence"`
 	Pinned                 bool               `json:"pinned"`
@@ -710,6 +720,8 @@ func (q *Queries) GetConversationForUser(ctx context.Context, arg GetConversatio
 		&i.TempOn,
 		&i.Theme,
 		&i.Wallpaper,
+		&i.Nickname,
+		&i.MyNickname,
 		&i.LastReadSequence,
 		&i.ReceiptSequence,
 		&i.Pinned,
@@ -900,7 +912,7 @@ func (q *Queries) GetConversationMembers(ctx context.Context, conversationID str
 }
 
 const getDirectConversationByUsers = `-- name: GetDirectConversationByUsers :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper, nickname_a, nickname_b
 FROM conversations
 WHERE user_a_id = LEAST($1::uuid, $2::uuid)
   AND user_b_id = GREATEST($1::uuid, $2::uuid)
@@ -928,6 +940,8 @@ func (q *Queries) GetDirectConversationByUsers(ctx context.Context, arg GetDirec
 		&i.TempOn,
 		&i.Theme,
 		&i.Wallpaper,
+		&i.NicknameA,
+		&i.NicknameB,
 	)
 	return i, err
 }
@@ -1383,6 +1397,8 @@ SELECT
     c.temp_on,
     c.theme,
     c.wallpaper,
+    (CASE WHEN c.user_a_id = $1::uuid THEN c.nickname_b ELSE c.nickname_a END)::text AS nickname,
+    (CASE WHEN c.user_a_id = $1::uuid THEN c.nickname_a ELSE c.nickname_b END)::text AS my_nickname,
     cm.last_read_sequence,
     cm.receipt_sequence,
     cm.pinned,
@@ -1435,6 +1451,8 @@ type ListConversationsForUserRow struct {
 	TempOn                 bool               `json:"temp_on"`
 	Theme                  string             `json:"theme"`
 	Wallpaper              string             `json:"wallpaper"`
+	Nickname               string             `json:"nickname"`
+	MyNickname             string             `json:"my_nickname"`
 	LastReadSequence       int64              `json:"last_read_sequence"`
 	ReceiptSequence        int64              `json:"receipt_sequence"`
 	Pinned                 bool               `json:"pinned"`
@@ -1476,6 +1494,8 @@ func (q *Queries) ListConversationsForUser(ctx context.Context, userID string) (
 			&i.TempOn,
 			&i.Theme,
 			&i.Wallpaper,
+			&i.Nickname,
+			&i.MyNickname,
 			&i.LastReadSequence,
 			&i.ReceiptSequence,
 			&i.Pinned,
@@ -2228,6 +2248,21 @@ func (q *Queries) SetConversationLook(ctx context.Context, arg SetConversationLo
 	return err
 }
 
+const setConversationNicknames = `-- name: SetConversationNicknames :exec
+UPDATE conversations SET nickname_a = $1::text, nickname_b = $2::text WHERE id = $3::uuid
+`
+
+type SetConversationNicknamesParams struct {
+	NicknameA      string `json:"nickname_a"`
+	NicknameB      string `json:"nickname_b"`
+	ConversationID string `json:"conversation_id"`
+}
+
+func (q *Queries) SetConversationNicknames(ctx context.Context, arg SetConversationNicknamesParams) error {
+	_, err := q.db.Exec(ctx, setConversationNicknames, arg.NicknameA, arg.NicknameB, arg.ConversationID)
+	return err
+}
+
 const setConversationPreferences = `-- name: SetConversationPreferences :execrows
 UPDATE conversation_members
 SET pinned = COALESCE($1::boolean, pinned),
@@ -2326,7 +2361,7 @@ UPDATE conversations
 SET status = $2, updated_at = now(),
     accepted_at = CASE WHEN $2 = 'accepted' THEN now() ELSE accepted_at END
 WHERE id = $1
-RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper
+RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper, nickname_a, nickname_b
 `
 
 type UpdateConversationStatusParams struct {
@@ -2351,6 +2386,8 @@ func (q *Queries) UpdateConversationStatus(ctx context.Context, arg UpdateConver
 		&i.TempOn,
 		&i.Theme,
 		&i.Wallpaper,
+		&i.NicknameA,
+		&i.NicknameB,
 	)
 	return i, err
 }

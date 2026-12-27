@@ -319,6 +319,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/conversations/{id}/nickname": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set what the caller calls the other person in this chat
+         * @description Seen by both people, in this chat only. Accepted, unblocked chats only. Not end-to-end encrypted.
+         */
+        put: operations["setNickname"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/conversations/{id}/notices": {
         parameters: {
             query?: never;
@@ -328,7 +348,7 @@ export interface paths {
         };
         /**
          * Lines about changes to a chat
-         * @description Who changed the theme or wallpaper, for the two people in the conversation only. Not end-to-end encrypted; never holds message text.
+         * @description Who changed the theme, wallpaper or a nickname, for the two people in the conversation only. Not end-to-end encrypted; never holds message text.
          */
         get: operations["listChatNotices"];
         put?: never;
@@ -1169,8 +1189,8 @@ export interface components {
              */
             userId: string;
             /** @enum {string} */
-            kind: "theme" | "wallpaper";
-            /** @description The new theme or wallpaper. */
+            kind: "theme" | "wallpaper" | "nickname";
+            /** @description The new theme, wallpaper or nickname. The nickname is the other person's, and empty when it was removed. */
             value: string;
             /** Format: date-time */
             createdAt: string;
@@ -1183,6 +1203,10 @@ export interface components {
             tempOn?: boolean;
             theme?: components["schemas"]["ChatTheme"];
             wallpaper?: components["schemas"]["ChatWallpaper"];
+            /** @description What the caller calls the other person in this chat. Empty means none. */
+            nickname?: string;
+            /** @description What the other person calls the caller in this chat. Empty means none. */
+            myNickname?: string;
             /** Format: uuid */
             id: string;
             /** @enum {string} */
@@ -1849,6 +1873,38 @@ export interface operations {
                 "application/json": {
                     theme: components["schemas"]["ChatTheme"];
                     wallpaper: components["schemas"]["ChatWallpaper"];
+                };
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setNickname: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Empty removes the nickname. */
+                    nickname: string;
                 };
             };
         };

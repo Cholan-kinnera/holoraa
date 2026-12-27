@@ -1,5 +1,6 @@
 "use client";
 
+import { chatName, ownName } from "@/lib/messaging/look";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { createCallIceAction, getCallConfigAction } from "@/app/app/messages/actions";
@@ -38,7 +39,7 @@ function Timer({ since }: { since: number }) {
   );
 }
 
-function Incoming({ name, avatar, onAccept, onDecline }: { name: string; avatar?: string | null; onAccept: () => void; onDecline: () => void }) {
+function Incoming({ name, avatar, avatarName, onAccept, onDecline }: { name: string; avatar?: string | null; avatarName: string; onAccept: () => void; onDecline: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -58,7 +59,7 @@ function Incoming({ name, avatar, onAccept, onDecline }: { name: string; avatar?
       }}
     >
       <span className="call-incoming__ring">
-        <Avatar src={avatar} alt={name} size="2xl" />
+        <Avatar src={avatar} alt={avatarName} size="2xl" />
       </span>
       <h2 id="call-incoming-name">{name}</h2>
       <p id="call-incoming-note" className="muted">
@@ -150,8 +151,9 @@ export function CallProvider({ userId, children }: { userId: string; children: R
     if (remote) el.play().then(() => setBlocked(false), () => setBlocked(true));
   }, [remote]);
 
-  const peer = view ? conversations.find((c) => c.id === view.conversationId)?.peer : undefined;
-  const name = peer?.displayName || peer?.username || "Someone";
+  const chat = view ? conversations.find((c) => c.id === view.conversationId) : undefined;
+  const peer = chat?.peer;
+  const name = chat ? chatName(chat) : "Someone";
   const hasVideo = view?.phase === "active" && (view.sending !== "off" || view.receiving !== "off");
   // Phones can watch a screen but not share one; they can flip the camera.
   const touch = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
@@ -173,6 +175,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
       {view?.phase === "incoming" && (
         <Incoming
           name={name}
+          avatarName={peer ? ownName(peer) : name}
           avatar={peer?.avatarUrl}
           onAccept={() => {
             unlockSounds();
@@ -201,7 +204,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
               {view.notice}
             </p>
           )}
-          <Avatar src={peer?.avatarUrl} alt={name} size="lg" />
+          <Avatar src={peer?.avatarUrl} alt={peer ? ownName(peer) : name} size="lg" />
           <span className="call-bar__who">
             <span className="person__name">{name}</span>
             <span className="person__note">

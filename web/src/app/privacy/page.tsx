@@ -46,8 +46,8 @@ export default function PrivacyPage() {
             what they chose.
           </li>
           <li>
-            Each chat&apos;s theme and wallpaper, and a line in the chat saying who changed them and when. This is not
-            end-to-end encrypted. The newest 100 lines are kept.
+            Each chat&apos;s theme, wallpaper and nicknames, and a line in the chat saying who changed them and when.
+            Both of you can see these. They are not end-to-end encrypted. The newest 100 lines are kept.
           </li>
           <li>
             Temp chat messages only until they have been seen and either of you leaves the chat (after 1 minute if the

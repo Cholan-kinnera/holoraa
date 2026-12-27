@@ -128,7 +128,7 @@ test.describe("M15d: chat essentials", () => {
     // Mute, from the chat header: no tab count for that chat.
     await rowCarol.click();
     await expect(a).toHaveURL(new RegExp(withCarol));
-    await threadA.getByRole("button", { name: "Chat options" }).click();
+    await threadA.getByRole("button", { name: "Chat details" }).click();
     await threadA.getByRole("button", { name: "Mute" }).click();
     await expect(rowCarol.getByText("Muted")).toBeAttached();
     await rowBob.click();
@@ -140,7 +140,7 @@ test.describe("M15d: chat essentials", () => {
 
     // Temp chat from the menu on desktop.
     for (const [name, banners] of [["Turn temp chat on", 1], ["Turn temp chat off", 0]] as const) {
-      await threadA.getByRole("button", { name: "Chat options" }).click();
+      await threadA.getByRole("button", { name: "Chat details" }).click();
       await threadA.getByRole("button", { name }).click();
       await expect(threadB.locator(".temp-banner")).toHaveCount(banners);
     }

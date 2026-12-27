@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { getConversationAction } from "@/app/app/messages/actions";
 import { getSession } from "@/lib/auth/server";
+import { chatName } from "@/lib/messaging/look";
 import { validateUuid } from "@/lib/messaging/validation";
 
 import { HolorieView } from "./HolorieView";
@@ -24,6 +25,5 @@ export default async function HoloriePage({ params }: { params: Promise<{ conver
   if (!res.ok) {
     redirect(res.expired ? "/sign-in?expired=1" : "/app");
   }
-  const { peer } = res.conversation;
-  return <HolorieView conversationId={conversationId} peerName={peer.displayName || peer.username} />;
+  return <HolorieView conversationId={conversationId} peerName={chatName(res.conversation)} />;
 }

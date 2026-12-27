@@ -127,7 +127,7 @@ test.describe("M12b: chat feel", () => {
     await threadA.getByRole("button", { name: "Close" }).click();
 
     // Temp chat: seen messages go when either person leaves; older ones stay.
-    await threadA.getByRole("button", { name: "Chat options" }).click();
+    await threadA.getByRole("button", { name: "Chat details" }).click();
     await threadA.getByRole("button", { name: "Turn temp chat on" }).click();
     await expect(threadB.locator(".temp-banner")).toBeVisible();
     await threadA.getByRole("textbox").fill("this will vanish");
@@ -162,7 +162,7 @@ test.describe("M12b: chat feel", () => {
     await b.locator("a.conv-row").first().click();
     await expect(threadB.locator(".msg", { hasText: "one o'clock" })).toBeVisible();
     await expect(threadB.getByText("gone on reload")).toHaveCount(0);
-    await threadA.getByRole("button", { name: "Chat options" }).click();
+    await threadA.getByRole("button", { name: "Chat details" }).click();
     await threadA.getByRole("button", { name: "Turn temp chat off" }).click();
     await expect(threadB.locator(".temp-banner")).toHaveCount(0);
 

@@ -22,9 +22,28 @@ export const CHAT_WALLPAPERS = [
   { id: "grid", label: "Grid" },
 ] as const satisfies ReadonlyArray<{ id: ChatWallpaper; label: string }>;
 
-/** "Ana changed the theme to Forest". */
-export function noticeText(notice: ChatNotice, name: string): string {
+export const NICKNAME_MAX = 40;
+
+type Named = Pick<components["schemas"]["Conversation"], "nickname" | "peer">;
+
+/** A person's own name. Avatars take their letters and colour from it, so a nickname never changes them. */
+export function ownName(peer: Named["peer"]): string {
+  return peer.displayName?.trim() || peer.username;
+}
+
+/** What to call the other person in a chat: their nickname here, else their own name. */
+export function chatName({ nickname, peer }: Named): string {
+  return nickname || ownName(peer);
+}
+
+/** "Ana changed the theme to Forest". `peer` is the other person: as called here, and their own name. */
+export function noticeText(notice: ChatNotice, mine: boolean, peer: { name: string; ownName: string }): string {
+  const who = mine ? "You" : peer.name;
+  if (notice.kind === "nickname") {
+    const whose = mine ? `${peer.ownName}’s` : "your";
+    return notice.value ? `${who} set ${whose} nickname to ${notice.value}` : `${who} removed ${whose} nickname`;
+  }
   const choices: ReadonlyArray<{ id: string; label: string }> = notice.kind === "theme" ? CHAT_THEMES : CHAT_WALLPAPERS;
   const label = choices.find((c) => c.id === notice.value)?.label;
-  return `${name} changed the ${notice.kind}${label ? ` to ${label}` : ""}`;
+  return `${who} changed the ${notice.kind}${label ? ` to ${label}` : ""}`;
 }

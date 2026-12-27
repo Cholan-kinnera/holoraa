@@ -65,6 +65,7 @@ export interface MessagingContextValue extends MessagingState {
   selectConversation: (conversationId: string | null) => void;
   /** Shows a saved look at once; the socket event may be late or lost. */
   applyLook: (conversationId: string, theme: ChatTheme, wallpaper: ChatWallpaper) => void;
+  applyNickname: (conversationId: string, nickname: string) => void;
   hydrateConversationMessages: (
     conversationId: string,
     messages: Message[],
@@ -293,6 +294,10 @@ export function MessagingProvider({
     const unsubLook = subscribe("look.updated", (payload) => {
       dispatch({ type: "LOOK_UPDATED", ...payload });
     });
+    const unsubNotice = subscribe("chat.notice", ({ conversationId, notice }) => {
+      if (notice.kind !== "nickname") return;
+      dispatch({ type: "NICKNAME_UPDATED", conversationId, nickname: notice.value, mine: notice.userId !== user.id });
+    });
     const onShown = () => {
       const active = stateRef.current.activeConversationId;
       if (!document.hidden && active) void markAsRead(active);
@@ -313,6 +318,7 @@ export function MessagingProvider({
       unsubDeleted();
       unsubTemp();
       unsubLook();
+      unsubNotice();
       document.removeEventListener("visibilitychange", onShown);
     };
   }, [subscribe, markAsRead, user.id]);
@@ -575,6 +581,10 @@ export function MessagingProvider({
 
   const applyLook = useCallback((conversationId: string, theme: ChatTheme, wallpaper: ChatWallpaper) => {
     dispatch({ type: "LOOK_UPDATED", conversationId, theme, wallpaper });
+  }, []);
+
+  const applyNickname = useCallback((conversationId: string, nickname: string) => {
+    dispatch({ type: "NICKNAME_UPDATED", conversationId, nickname, mine: false });
   }, []);
 
   // 2. Select conversation
@@ -938,6 +948,7 @@ export function MessagingProvider({
       pendingRequestsCount,
       selectConversation,
       applyLook,
+      applyNickname,
       hydrateConversationMessages,
       loadConversationMessages,
       loadOlderMessages,
@@ -962,6 +973,7 @@ export function MessagingProvider({
       pendingRequestsCount,
       selectConversation,
       applyLook,
+      applyNickname,
       hydrateConversationMessages,
       loadConversationMessages,
       loadOlderMessages,

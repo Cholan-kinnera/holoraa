@@ -1,6 +1,6 @@
 "use server";
 
-import { CHAT_THEMES, CHAT_WALLPAPERS, type ChatTheme, type ChatWallpaper } from "@/lib/messaging/look";
+import { CHAT_THEMES, CHAT_WALLPAPERS, NICKNAME_MAX, type ChatTheme, type ChatWallpaper } from "@/lib/messaging/look";
 import { revalidatePath } from "next/cache";
 
 import { readApiBaseUrl } from "@/lib/api/client";
@@ -18,6 +18,7 @@ import {
   setReaction,
   setTempChat,
   setChatLook,
+  setNickname,
   setConversationPreferences,
   type ServerReaction,
   getConversation,
@@ -849,6 +850,28 @@ export async function createCallIceAction(callId: string): Promise<FlowResult<Ca
     cookieHeader: await currentCookieHeader(),
     csrfToken: session.csrfToken,
     callId,
+  });
+}
+
+export async function setNicknameAction(conversationId: string, nickname: string): Promise<FlowResult> {
+  const invalid = validateUuid(conversationId, "conversation ID");
+  if (invalid || typeof nickname !== "string" || [...nickname].length > NICKNAME_MAX) {
+    return { ok: false, message: invalid ?? `Use at most ${NICKNAME_MAX} characters.` };
+  }
+  const context = await requestContext();
+  if (!context.ok) {
+    return { ok: false, message: context.message };
+  }
+  const session = await getSession();
+  if (session.state !== "signed-in") {
+    return { ok: false, message: "Your session has ended. Sign in again to continue.", expired: true };
+  }
+  return setNickname(context.client, {
+    origin: context.origin,
+    cookieHeader: await currentCookieHeader(),
+    csrfToken: session.csrfToken,
+    conversationId,
+    nickname,
   });
 }
 

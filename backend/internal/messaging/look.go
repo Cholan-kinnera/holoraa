@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Cholan-kinnera/holoraa/backend/internal/store/dbstore"
 )
 
@@ -19,6 +21,25 @@ type lookPayload struct {
 	Wallpaper      string `json:"wallpaper"`
 }
 
+// lockOpenChat is lockConversation for changes both people see: only in an
+// accepted chat with no block. Every refusal looks like not found.
+func (s *Service) lockOpenChat(ctx context.Context, callerID, convID string) (pgx.Tx, *dbstore.Queries, dbstore.Conversation, error) {
+	tx, qtx, conv, err := s.lockConversation(ctx, callerID, convID)
+	if err != nil {
+		return nil, nil, conv, err
+	}
+	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: conv.UserAID, UserB: conv.UserBID})
+	if err != nil {
+		_ = tx.Rollback(ctx)
+		return nil, nil, conv, fmt.Errorf("check block: %w", err)
+	}
+	if blocked || conv.Status != "accepted" {
+		_ = tx.Rollback(ctx)
+		return nil, nil, conv, ErrNotFound
+	}
+	return tx, qtx, conv, nil
+}
+
 // SetLook changes a chat's theme and wallpaper for both people. Only in an
 // accepted chat with no block; every refusal looks like not found.
 func (s *Service) SetLook(ctx context.Context, callerID, convID, theme, wallpaper string) error {
@@ -28,18 +49,11 @@ func (s *Service) SetLook(ctx context.Context, callerID, convID, theme, wallpape
 	if !slices.Contains(chatWallpapers, wallpaper) {
 		return &ValidationError{Field: "wallpaper", Reason: "is not one of the wallpapers"}
 	}
-	tx, qtx, conv, err := s.lockConversation(ctx, callerID, convID)
+	tx, qtx, conv, err := s.lockOpenChat(ctx, callerID, convID)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: conv.UserAID, UserB: conv.UserBID})
-	if err != nil {
-		return fmt.Errorf("check block: %w", err)
-	}
-	if blocked || conv.Status != "accepted" {
-		return ErrNotFound
-	}
 	if conv.Theme == theme && conv.Wallpaper == wallpaper {
 		return nil
 	}

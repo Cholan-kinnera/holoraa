@@ -1,5 +1,6 @@
 "use client";
 
+import { chatName, ownName } from "@/lib/messaging/look";
 import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -121,8 +122,8 @@ function ConversationRow({
   typing: boolean;
   tick: ReturnType<typeof lastMessageTick>;
 }) {
-  const name = c.peer.displayName?.trim() || `@${c.peer.username}`;
-  const showUsername = Boolean(c.peer.displayName?.trim());
+  const named = Boolean(c.nickname || c.peer.displayName?.trim());
+  const name = named ? chatName(c) : `@${c.peer.username}`;
   const unread = c.unreadCount;
   const preview = previewText(c, currentUserId);
   const time = c.lastMessage?.createdAt ?? c.updatedAt;
@@ -176,12 +177,12 @@ function ConversationRow({
           setMenu(true);
         }}
       >
-        <Avatar src={c.peer.avatarUrl} alt={name} size="md" />
+        <Avatar src={c.peer.avatarUrl} alt={ownName(c.peer)} size="md" />
         <span className="conv-row__body">
           <span className="conv-row__top">
             <span className="conv-row__name">
               {name}
-              {showUsername && <span className="conv-row__username"> @{c.peer.username}</span>}
+              {named && <span className="conv-row__username"> @{c.peer.username}</span>}
             </span>
             {c.pinned && <RowIcon label="Pinned" path="M6 2h4l-.5 4 2.5 3H4l2.5-3L6 2ZM8 9v5" />}
             {c.muted && <RowIcon label="Muted" path="M3 6v4h2.5L9 13V3L5.5 6H3Zm8 .5 3 3m0-3-3 3" />}

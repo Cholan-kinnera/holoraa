@@ -258,6 +258,13 @@ Approved by the owner in chat on 2026-12-27.
 - **Scope:** logo loading screen, new text and heading fonts (the logo is unchanged), theme and wallpaper notices in the chat, themes that colour the whole chat, any emoji as a reaction, and a long chat that stays smooth. Notices are not end-to-end encrypted and the privacy page says so.
 - **Gates:** `make check-all` and the two-browser tests pass; database tests cover strangers, repeated changes and trimming; a 500-message chat loads without the view jumping; phone and desktop screenshots; review before commit.
 
+## M19b: Nicknames and one details panel
+
+Approved by the owner in chat on 2026-12-27.
+
+- **Scope:** a nickname for the other person in a chat, seen by both, and one panel for nickname, theme, wallpaper, temp chat, Our Holorie, pin, mute and block. Nicknames are not end-to-end encrypted and the privacy page says so. Security messages keep using the person's own name.
+- **Gates:** `make check-all` and the two-browser tests pass; database tests cover strangers, blocks, length and control characters; phone and desktop screenshots; review before commit.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.
