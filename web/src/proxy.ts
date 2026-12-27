@@ -11,6 +11,7 @@ export function proxy(request: NextRequest) {
   const nonce = generateNonce();
   const policy = buildContentSecurityPolicy(nonce, {
     isDev: process.env.NODE_ENV === "development",
+    filesOrigin: process.env.HOLORAA_R2_ENDPOINT?.trim(),
   });
 
   const requestHeaders = new Headers(request.headers);

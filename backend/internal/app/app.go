@@ -17,6 +17,7 @@ import (
 	"github.com/Cholan-kinnera/holoraa/backend/internal/httpapi"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/mail"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/messaging"
+	"github.com/Cholan-kinnera/holoraa/backend/internal/objectstore"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/profile"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/push"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/realtime"
@@ -56,6 +57,9 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 
 	msgSvc := messaging.NewService(pool)
+	if cfg.R2Endpoint != "" {
+		msgSvc.SetFileStore(objectstore.New(cfg.R2Endpoint, cfg.R2Bucket, cfg.R2AccessKeyID, cfg.R2SecretAccessKey))
+	}
 	tickets := realtime.NewTicketService(pool)
 	var relayKey *turn.Client
 	if cfg.TURNKeyID != "" {
@@ -96,7 +100,7 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}()
 
 	// Temporary messages nobody has seen still go after 24 hours, and call
-	// records after 60 days.
+	// records after 60 days. Files without a message go too.
 	go func() {
 		ticker := time.NewTicker(10 * time.Minute)
 		defer ticker.Stop()
@@ -110,6 +114,9 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 				}
 				if err := hub.PurgeOldCalls(relayCtx); err != nil {
 					log.ErrorContext(relayCtx, "delete old calls", "error", err.Error())
+				}
+				if err := msgSvc.SweepFiles(relayCtx); err != nil {
+					log.ErrorContext(relayCtx, "delete files", "error", err.Error())
 				}
 			}
 		}

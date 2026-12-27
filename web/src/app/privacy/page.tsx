@@ -76,6 +76,27 @@ export default function PrivacyPage() {
           <li>One session cookie that keeps you signed in. It cannot be read by scripts on the page.</li>
         </ul>
 
+        <h2>Photos and voice notes</h2>
+        <ul>
+          <li>
+            They are encrypted in your browser with a key that travels only inside the encrypted message. We and
+            Cloudflare, which stores the files, hold only scrambled bytes.
+          </li>
+          <li>
+            A photo is redrawn before it is sent, so the place, time and camera details inside it are left out.
+          </li>
+          <li>
+            We can see that a message has a file, when it was sent and its rough size, not whether it is a photo or a
+            voice note. Cloudflare sees the IP address of whoever sends or opens one. The other person never does.
+          </li>
+          <li>
+            Files are deleted after 30 days unless one of you keeps the message in Our Holorie. Deleting the message, the
+            chat or your account, or a temp chat ending, closes the file at once; the scrambled copy is removed soon
+            after, normally within half an hour. A file that was uploaded but never sent goes after about an hour.
+          </li>
+          <li>The other person can save or copy what you send.</li>
+        </ul>
+
         <h2>Calls</h2>
         <ul>
           <li>
@@ -148,7 +169,10 @@ export default function PrivacyPage() {
         <ul>
           <li>Render hosts the app and API.</li>
           <li>Neon hosts the database.</li>
-          <li>Cloudflare relays voice calls, so it sees both IP addresses but not the audio.</li>
+          <li>
+            Cloudflare relays calls and stores encrypted photos and voice notes, so it sees IP addresses but not what is
+            said or shown.
+          </li>
           <li>Resend delivers our code emails, so it sees your email address and the code.</li>
         </ul>
       </main>

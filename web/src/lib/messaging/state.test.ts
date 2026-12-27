@@ -502,3 +502,25 @@ describe("messagingReducer: MESSAGE_DELETED", () => {
     expect(s.messages).toBe(before);
   });
 });
+
+describe("retrying a failed message", () => {
+  it("leaves one copy once it is sent", () => {
+    const waiting: UiMessage = {
+      id: "opt-1", conversationId: CONV_BOB, senderId: ME, clientMessageId: "c-1", content: "hi", sequenceNum: 0,
+      createdAt: "2026-12-27T10:00:00Z", deliveryStatus: "sending", isOptimistic: true, temporary: false,
+    };
+    const actions: Parameters<typeof messagingReducer>[1][] = [
+      { type: "OPTIMISTIC_MESSAGE_ENQUEUE", conversationId: CONV_BOB, optimisticMessage: waiting },
+      { type: "OPTIMISTIC_MESSAGE_FAILED", conversationId: CONV_BOB, clientMessageId: "c-1", error: "no" },
+      { type: "OPTIMISTIC_MESSAGE_ENQUEUE", conversationId: CONV_BOB, optimisticMessage: waiting },
+    ];
+    let state = actions.reduce(messagingReducer, stateWith([conv(CONV_BOB, BOB)]));
+    expect(state.messages[CONV_BOB]).toMatchObject([{ isOptimistic: true, deliveryStatus: "sending" }]);
+    state = messagingReducer(state, {
+      type: "OPTIMISTIC_MESSAGE_CONFIRMED", conversationId: CONV_BOB, clientMessageId: "c-1",
+      confirmedMessage: { ...waiting, id: "real-1", content: "e2e1.x", sequenceNum: 2 } as Message,
+    });
+    expect(state.messages[CONV_BOB]).toHaveLength(1);
+    expect(state.messages[CONV_BOB]![0]).toMatchObject({ id: "real-1", isOptimistic: false, deliveryStatus: "sent" });
+  });
+});

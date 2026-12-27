@@ -22,7 +22,7 @@ Encryption limits are written down in [ADR 0011](docs/adr/0011-end-to-end-encryp
 | M12 Chat feel | Typing, online and last seen, reply, reactions, unread and privacy settings | The API already tracks typing and presence; the web does not show them yet. Replies and reactions are encrypted |
 | M13 Temp chat | Messages deleted for both when either person leaves, read or not | Cannot stop screenshots, and the screen says so |
 | M14 App-like and reliable | Install on phone, push notifications with no message text, instant reopen, clear offline state | `TODO(owner)`: paid always-on hosting (the free tier sleeps) |
-| M15 Photos and voice notes | Encrypted in the browser before upload | `TODO(owner)`: file storage provider |
+| M15 Photos and voice notes | Encrypted in the browser before upload; built in M19e | Cloudflare R2 (ADR 0015); needs the bucket and its key |
 | M16 Voice calls | 1:1 calls: ring, accept, mute, end, missed call | Needs M14 to ring a closed app. `TODO(owner)`: TURN relay provider |
 | M17 Video calls | Camera on and off, switch camera, screen share | Builds on M16 |
 | M18 Groups | Small encrypted groups with admins | Needs its own encryption design and a size cap |

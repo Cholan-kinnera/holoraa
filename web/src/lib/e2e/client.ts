@@ -35,6 +35,7 @@ import {
   wipeUser,
   type DeviceRecord,
 } from "./keystore";
+import { closeAllFiles } from "./openFiles";
 import { safetyNumber } from "./safety";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -367,6 +368,7 @@ export async function acceptPeerKeys(peerId: string, theirKeys: string[]): Promi
 export async function wipeDevice(userId: string, unregister: boolean): Promise<void> {
   const rec = await loadDevice(userId).catch(() => undefined);
   if (unregister && rec?.deviceId) await deleteDeviceAction(rec.deviceId).catch(() => {});
+  closeAllFiles();
   await wipeUser(userId).catch(() => {});
   if (session?.userId === userId) {
     session = null;

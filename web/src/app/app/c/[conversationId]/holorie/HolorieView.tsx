@@ -103,7 +103,7 @@ export function HolorieView({ conversationId, peerName }: { conversationId: stri
                       </time>
                     </span>
                     <p>
-                      <MessageText conversationId={conversationId} message={m} />
+                      <MessageText conversationId={conversationId} message={m} files />
                     </p>
                     <MessageNote conversationId={conversationId} message={m} />
                     {!isEnvelope(m.content) && <span className="msg-note msg-note--warn">Not end-to-end encrypted</span>}

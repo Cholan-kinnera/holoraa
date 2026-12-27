@@ -60,6 +60,10 @@ type Deps struct {
 	WSUpgradeLimiter *SlidingLimiter
 	MessageLimiter   *SlidingLimiter
 	AvatarLimiter    *SlidingLimiter
+	// Uploads and links per day, for each person and for everyone. They keep R2
+	// inside its free million writes and ten million reads a month.
+	FileUploads, AllFileUploads *SlidingLimiter
+	FileReads, AllFileReads     *SlidingLimiter
 }
 
 // NewRouter returns the API handler.
@@ -78,6 +82,12 @@ func NewRouter(d Deps) http.Handler {
 	}
 	if d.MessageLimiter == nil {
 		d.MessageLimiter = NewSlidingLimiter(30, time.Minute)
+	}
+	if d.FileUploads == nil {
+		d.FileUploads = NewSlidingLimiter(100, 24*time.Hour)
+		d.AllFileUploads = NewSlidingLimiter(20_000, 24*time.Hour)
+		d.FileReads = NewSlidingLimiter(2000, 24*time.Hour)
+		d.AllFileReads = NewSlidingLimiter(100_000, 24*time.Hour)
 	}
 	if d.AvatarLimiter == nil {
 		d.AvatarLimiter = NewSlidingLimiter(10, time.Minute)
@@ -112,6 +122,7 @@ func NewRouter(d Deps) http.Handler {
 		if d.Tickets != nil && d.Hub != nil {
 			d.registerRealtimeRoutes(v1)
 			d.registerCallRoutes(v1)
+			d.registerFileRoutes(v1)
 		}
 	})
 	return r

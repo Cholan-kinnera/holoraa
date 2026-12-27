@@ -28,10 +28,15 @@ export function generateNonce(): string {
 
 export interface PolicyOptions {
   isDev: boolean;
+  /** Where encrypted photos and voice notes are stored (HOLORAA_R2_ENDPOINT). */
+  filesOrigin?: string;
 }
 
+// Exactly what the API accepts for the same setting.
+const FILES_ORIGIN = /^(https:\/\/[a-z0-9]{1,64}(\.(eu|us|fedramp))?\.r2\.cloudflarestorage\.com|http:\/\/127\.0\.0\.1:[0-9]{1,5})$/;
+
 /** Builds the policy header value for one request. */
-export function buildContentSecurityPolicy(nonce: string, { isDev }: PolicyOptions): string {
+export function buildContentSecurityPolicy(nonce: string, { isDev, filesOrigin }: PolicyOptions): string {
   const scriptSrc = ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'"];
   if (isDev) {
     scriptSrc.push("'unsafe-eval'");
@@ -41,10 +46,12 @@ export function buildContentSecurityPolicy(nonce: string, { isDev }: PolicyOptio
     ["default-src", ["'self'"]],
     ["script-src", scriptSrc],
     ["style-src", ["'self'", `'nonce-${nonce}'`]],
-    ["img-src", ["'self'", "data:"]],
+    // blob: is a photo or voice note this page decrypted itself.
+    ["img-src", ["'self'", "data:", "blob:"]],
+    ["media-src", ["'self'", "blob:"]],
     ["font-src", ["'self'"]],
 
-    ["connect-src", ["'self'"]],
+    ["connect-src", filesOrigin && FILES_ORIGIN.test(filesOrigin) ? ["'self'", filesOrigin] : ["'self'"]],
     // Without this, workers fall back to script-src, where 'strict-dynamic' ignores 'self'.
     ["worker-src", ["'self'"]],
     ["object-src", ["'none'"]],

@@ -2,12 +2,21 @@
 
 import { createContext, useContext } from "react";
 
+import { FileBody } from "@/components/app/FileBody";
 import type { MessageRef } from "@/lib/e2e/client";
 import { useDecrypted } from "@/lib/e2e/useDecrypted";
 import { parseBody, targetKey } from "@/lib/messaging/reply";
 
-/** A message body, decrypted in this browser. */
-export function MessageText({ conversationId, message }: { conversationId: string; message: MessageRef }) {
+/** A message body, decrypted in this browser. `files` shows a photo or voice note itself, not just its name. */
+export function MessageText({
+  conversationId,
+  message,
+  files = false,
+}: {
+  conversationId: string;
+  message: MessageRef & { temporary?: boolean; isOptimistic?: boolean };
+  files?: boolean;
+}) {
   const d = useDecrypted(conversationId, message);
   if (d === null) {
     return <span className="msg-text msg-text--pending">Decrypting…</span>;
@@ -23,7 +32,10 @@ export function MessageText({ conversationId, message }: { conversationId: strin
       </span>
     );
   }
-  return <>{parseBody(d.text).text}</>;
+  const { text, file } = parseBody(d.text);
+  // Until it is sent, this tab has the only copy.
+  if (file && files) return <FileBody id={message.clientMessageId} file={file} temporary={!!message.temporary && !message.isOptimistic} />;
+  return <>{text}</>;
 }
 
 /** A small note under a bubble from a device the chat doesn't list. */

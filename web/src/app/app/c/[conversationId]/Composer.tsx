@@ -5,11 +5,15 @@ import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, t
 import { EmojiGrid } from "@/components/ui/EmojiGrid";
 import { Popover } from "@/components/ui/Popover";
 import { readDraft, writeDraft } from "@/lib/drafts";
+import { preparePhoto, type Media } from "@/lib/messaging/media";
 import { validateMessageContent } from "@/lib/messaging/validation";
+
+import { VoiceRecorder } from "./VoiceRecorder";
 
 export const MAX_MESSAGE_LENGTH = 4000;
 /** Show the remaining-characters counter from this many characters left. */
 const COUNTER_FROM = 500;
+const MAX_PHOTOS = 10;
 /** Cap the auto-growing textarea; it scrolls beyond this. */
 const MAX_INPUT_PX = 160;
 
@@ -34,6 +38,7 @@ export function Composer({
   peerName,
   disabledReason,
   onSend,
+  onMedia,
   replyingTo = null,
   onCancelReply,
   onTyping,
@@ -45,6 +50,8 @@ export function Composer({
   /** Why sending is not possible right now, or null when it is. */
   disabledReason: string | null;
   onSend: (content: string) => void;
+  /** Sends a photo or voice note; absent when they are not available. */
+  onMedia?: (media: Media) => void;
   /** A preview of the message being answered. */
   replyingTo?: ReactNode;
   onCancelReply?: () => void;
@@ -69,6 +76,9 @@ export function Composer({
   }
   const [text, setText] = useState(() => (draftKey ? readDraft(draftKey) : ""));
   const [picking, setPicking] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const photoRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const noteId = useId();
@@ -113,6 +123,20 @@ export function Composer({
     resize(el);
   }
 
+  async function sendPhotos(picked: File[]) {
+    if (!onMedia || preparing || picked.length === 0) return;
+    setPreparing(true);
+    setError(picked.length > MAX_PHOTOS ? `Only the first ${MAX_PHOTOS} photos were sent.` : null);
+    for (const file of picked.slice(0, MAX_PHOTOS)) {
+      try {
+        onMedia(await preparePhoto(file));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Couldn’t prepare that photo. Try again.");
+      }
+    }
+    setPreparing(false);
+  }
+
   function submit() {
     if (disabled) return;
     const problem = validateMessageContent(text);
@@ -148,6 +172,18 @@ export function Composer({
 
   const note = error ?? disabledReason;
 
+  if (recording && onMedia && !disabled) {
+    return (
+      <VoiceRecorder
+        onSend={onMedia}
+        onDone={(problem) => {
+          setRecording(false);
+          setError(problem ?? null);
+        }}
+      />
+    );
+  }
+
   return (
     <form className="composer thread__composer" onSubmit={handleSubmit}>
       {replyingTo && (
@@ -161,6 +197,41 @@ export function Composer({
       <label className="sr-only" htmlFor={`${noteId}-input`}>
         Message {peerName}
       </label>
+      {!disabled && onMedia && (
+        <>
+          <button
+            type="button"
+            className="composer__tool"
+            aria-label="Send photos"
+            title="Send photos"
+            disabled={preparing}
+            onClick={() => photoRef.current?.click()}
+          >
+            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
+              <path
+                d="M4.5 3.750h11A1.75 1.75 0 0 1 17.25 5.500v9a1.75 1.75 0 0 1-1.75 1.750h-11A1.75 1.75 0 0 1 2.75 14.500v-9A1.75 1.75 0 0 1 4.5 3.750ZM3 13.500l3.7-3.700a1 1 0 0 1 1.4 0l5.9 6M11.5 13l1.7-1.700a1 1 0 0 1 1.4 0L17 13.600M12.75 7.500v.01"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+          <input
+            ref={photoRef}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              const picked = [...(e.target.files ?? [])];
+              e.target.value = ""; // the same photo can be picked again
+              void sendPhotos(picked);
+            }}
+          />
+        </>
+      )}
       {!disabled && (
         <button
           type="button"
@@ -186,12 +257,41 @@ export function Composer({
         value={text}
         onChange={handleChange}
         onKeyDown={handleKeyDown}
+        onPaste={(e) => {
+          const photos = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+          if (!onMedia || photos.length === 0 || e.clipboardData.types.includes("text/plain")) return;
+          e.preventDefault();
+          void sendPhotos(photos);
+        }}
         disabled={disabled}
         placeholder={disabled ? `Can't message ${peerName} yet` : `Message ${peerName}`}
         enterKeyHint="send"
         aria-describedby={note ? noteId : undefined}
         aria-invalid={error ? true : undefined}
       />
+      {onMedia && !disabled && !text.trim() ? (
+        <button
+          type="button"
+          className="btn btn--primary composer__send"
+          aria-label="Record a voice note"
+          title="Record a voice note"
+          onClick={() => {
+            setError(null);
+            setRecording(true);
+          }}
+        >
+          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
+            <path
+              d="M10 2.750a2.5 2.5 0 0 1 2.5 2.500v4a2.5 2.5 0 0 1-5 0v-4A2.5 2.5 0 0 1 10 2.750ZM4.75 9.250a5.25 5.25 0 0 0 10.5 0M10 14.500v2.75"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      ) : (
       <button
         type="submit"
         className="btn btn--primary composer__send"
@@ -206,6 +306,7 @@ export function Composer({
           />
         </svg>
       </button>
+      )}
       {remaining <= COUNTER_FROM && !disabled && (
         <p className={remaining < 0 ? "composer__count composer__count--over" : "composer__count"} aria-live="polite">
           {remaining < 0 ? `${-remaining} over the limit` : `${remaining} left`}

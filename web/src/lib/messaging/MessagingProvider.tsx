@@ -19,6 +19,8 @@ import {
   remember as rememberDecrypted,
   startE2E,
 } from "@/lib/e2e/client";
+import { lockFile } from "@/lib/e2e/file";
+import { seedFile } from "@/lib/e2e/openFiles";
 import {
   acceptMessageRequestAction,
   declineMessageRequestAction,
@@ -27,6 +29,7 @@ import {
   getMessagesAction,
   markConversationDeliveredAction,
   markConversationReadAction,
+  createFileAction,
   sendMessageAction,
   setConversationPreferencesAction,
 } from "@/app/app/messages/actions";
@@ -41,7 +44,8 @@ import {
 import { useMessageAlerts } from "./useMessageAlerts";
 import { useChatRoom } from "./useChatRoom";
 import { useChatFeel } from "./useChatFeel";
-import { encodeReply } from "./reply";
+import type { Media } from "./media";
+import { encodeFile, encodeReply, type ChatFile } from "./reply";
 import {
   highestSequenceMessage,
   initialMessagingState,
@@ -76,8 +80,10 @@ export interface MessagingContextValue extends MessagingState {
   loadOlderMessages: (conversationId: string) => Promise<void>;
   sendMessage: (
     conversationId: string,
-    content: string,
+    content: string | Media,
     replyTo?: string | null,
+    /** Temp chat was on when it was written or picked; a photo takes a moment to prepare. */
+    showedTemp?: boolean,
   ) => Promise<{ ok: boolean; clientMessageId?: string; error?: string }>;
   retryMessage: (
     conversationId: string,
@@ -727,16 +733,50 @@ export function MessagingProvider({
     [],
   );
 
+  // Encrypted photos and voice notes not sent yet, so a failed one can be retried.
+  const unsentFiles = useRef(new Map<string, Uint8Array<ArrayBuffer>>());
+
+  /** Uploads the message's file, if it has one, then sends the message. */
+  const deliver = useCallback(
+    async (conversationId: string, clientMessageId: string, envelope: string, temporary: boolean | undefined) => {
+      const locked = unsentFiles.current.get(clientMessageId);
+      if (locked) {
+        const link = await createFileAction(conversationId, clientMessageId, locked.length);
+        if (!link.ok) {
+          // An earlier try may have been sent with only its answer lost. The
+          // server then returns that message; it refuses a file it never got.
+          const again = await sendMessageAction(conversationId, clientMessageId, envelope, temporary, true);
+          if (!again.ok) return link;
+          unsentFiles.current.delete(clientMessageId);
+          return again;
+        }
+        const put = await fetch(link.url, { method: "PUT", body: locked, credentials: "omit", referrerPolicy: "no-referrer" });
+        if (!put.ok) return { ok: false as const, message: "Couldn’t upload it. Try again." };
+      }
+      const res = await sendMessageAction(conversationId, clientMessageId, envelope, temporary, !!locked);
+      if (res.ok) unsentFiles.current.delete(clientMessageId);
+      return res;
+    },
+    [],
+  );
+
   const sendMessage = useCallback(
-    async (conversationId: string, content: string, replyTo: string | null = null) => {
-      const text = content.trim();
-      if (!text) {
-        return { ok: false, error: "Message cannot be empty." };
+    async (conversationId: string, content: string | Media, replyTo: string | null = null, showedTemp?: boolean) => {
+      const clientMessageId = generateUuid();
+      let trimmed: string;
+      if (typeof content === "string") {
+        const text = content.trim();
+        if (!text) {
+          return { ok: false, error: "Message cannot be empty." };
+        }
+        trimmed = encodeReply(replyTo, text);
+      } else {
+        const { key, locked } = await lockFile(new Uint8Array(await content.blob.arrayBuffer()));
+        unsentFiles.current.set(clientMessageId, locked);
+        seedFile(clientMessageId, content.blob);
+        trimmed = encodeFile(replyTo, { ...content.about, key } as ChatFile);
       }
 
-      const trimmed = encodeReply(replyTo, text);
-
-      const clientMessageId = generateUuid();
       const optimisticId = `opt-${clientMessageId}`;
       const now = new Date().toISOString();
 
@@ -751,7 +791,7 @@ export function MessagingProvider({
         deliveryStatus: "sending",
         isOptimistic: true,
         // What the screen showed when it was written; retries keep it.
-        temporary: !!stateRef.current.conversations.find((c) => c.id === conversationId)?.tempOn,
+        temporary: showedTemp ?? !!stateRef.current.conversations.find((c) => c.id === conversationId)?.tempOn,
       };
 
       dispatch({
@@ -765,7 +805,7 @@ export function MessagingProvider({
         return { ok: false, clientMessageId, error: "Not encrypted, not sent." };
       }
       try {
-        const res = await sendMessageAction(conversationId, clientMessageId, envelope, optimisticMsg.temporary);
+        const res = await deliver(conversationId, clientMessageId, envelope, optimisticMsg.temporary);
         if (res.ok) {
           await rememberDecrypted(conversationId, res.message.id, clientMessageId, trimmed, res.message.temporary);
           dispatch({
@@ -795,7 +835,7 @@ export function MessagingProvider({
         return { ok: false, clientMessageId, error: errorMsg };
       }
     },
-    [user.id, encryptOrFail],
+    [user.id, encryptOrFail, deliver],
   );
 
   // 6. Retry a failed optimistic message
@@ -822,7 +862,7 @@ export function MessagingProvider({
       const envelope = await encryptOrFail(conversationId, clientMessageId, target.content);
       if (envelope === null) return;
       try {
-        const res = await sendMessageAction(conversationId, clientMessageId, envelope, target.temporary);
+        const res = await deliver(conversationId, clientMessageId, envelope, target.temporary);
         if (res.ok) {
           await rememberDecrypted(conversationId, res.message.id, clientMessageId, target.content, res.message.temporary);
           dispatch({
@@ -848,7 +888,7 @@ export function MessagingProvider({
         });
       }
     },
-    [encryptOrFail],
+    [encryptOrFail, deliver],
   );
 
   // 7. Accept message request

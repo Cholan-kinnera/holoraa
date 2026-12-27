@@ -24,7 +24,7 @@ Not done from authentication: Google sign-in (M9 slice 3).
 | M12d Chat delight | Typing character, swipe to reply, hold to react, sounds, unread count in the tab | Web only |
 | M13 Temp chat | Messages deleted for both once seen and either person leaves; unseen ones after 24 hours | Cannot stop screenshots, and the screen says so |
 | M14 App-like and reliable | Install on phone, push notifications with no message text, instant reopen, clear offline state | `TODO(owner)`: paid always-on hosting (the free tier sleeps) |
-| M15 Photos and voice notes | Encrypted in the browser before upload | `TODO(owner)`: file storage provider |
+| M15 Photos and voice notes | Encrypted in the browser before upload; built in M19e | Cloudflare R2 (ADR 0015); needs the bucket and its key |
 | M16 Voice calls | 1:1 calls: ring, accept, mute, end, missed call | Needs M14 to ring a closed app. `TODO(owner)`: TURN relay provider |
 | M17 Video calls | Camera on and off, switch camera | Builds on M16 |
 | M17b Screen share | Share a screen or window inside a call, clear "you are sharing" bar, one-tap stop | Starts from desktop browsers only; phones can watch |

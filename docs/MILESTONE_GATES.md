@@ -279,6 +279,13 @@ Approved by the owner in chat on 2026-12-27.
 - **Scope:** one set of words (Circle, Added you, You added); a profile with your note, Circle and links to kept moments; notes and online state in Holories and on profile cards. No new server data: each screen shows only what that person could already see.
 - **Gates:** `make web-check` and the browser suite pass; phone and desktop screenshots checked.
 
+## M19e: Photos and voice notes
+
+Approved by the owner in chat on 2026-12-27.
+
+- **Scope:** photos and voice notes in accepted chats, encrypted in the browser, stored in Cloudflare R2, deleted with the message or after 30 days unless kept (ADR 0015). Hidden until the bucket is configured.
+- **Gates:** `make check`, `make test-db`, `make contract-check` and `make web-check` pass; the browser suite passes with a stand-in bucket, covering a failed upload, an outsider, deletion and location data removal; one independent review; phone and desktop screenshots checked. After the owner adds the key: send a photo and a voice note on the live site.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

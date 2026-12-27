@@ -39,6 +39,10 @@ const (
 	// The Cloudflare TURN key that relays voice calls: both or neither.
 	EnvTURNKeyID           = "HOLORAA_TURN_KEY_ID"
 	EnvTURNKeyToken        = "HOLORAA_TURN_KEY_TOKEN"
+	EnvR2Endpoint          = "HOLORAA_R2_ENDPOINT"
+	EnvR2Bucket            = "HOLORAA_R2_BUCKET"
+	EnvR2AccessKeyID       = "HOLORAA_R2_ACCESS_KEY_ID"
+	EnvR2SecretAccessKey   = "HOLORAA_R2_SECRET_ACCESS_KEY"
 	EnvCallMinutesPerMonth = "HOLORAA_CALL_MINUTES_PER_MONTH"
 )
 
@@ -117,6 +121,8 @@ type Config struct {
 	TURNKeyID           string
 	TURNKeyToken        string
 	CallMinutesPerMonth int
+	// The R2 settings are all empty when photos and voice notes are off.
+	R2Endpoint, R2Bucket, R2AccessKeyID, R2SecretAccessKey string
 }
 
 // CallsEnabled reports whether voice calls work. Production needs the relay, so
@@ -231,6 +237,10 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.CallMinutesPerMonth = n
 	}
 
+	if err := loadR2(&cfg, getenv); err != nil {
+		return Config{}, err
+	}
+
 	mail, err := loadMail(env, getenv)
 	if err != nil {
 		return Config{}, err
@@ -238,6 +248,37 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.Mail = mail
 
 	return cfg, nil
+}
+
+var (
+	r2Host   = regexp.MustCompile(`^https://[a-z0-9]{1,64}(\.(eu|us|fedramp))?\.r2\.cloudflarestorage\.com$`)
+	r2Local  = regexp.MustCompile(`^http://127\.0\.0\.1:[0-9]{1,5}$`)
+	r2Bucket = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
+	r2Key    = regexp.MustCompile(`^[A-Za-z0-9]{1,128}$`)
+)
+
+// loadR2 reads the four R2 settings: all of them or none.
+func loadR2(cfg *Config, getenv func(string) string) error {
+	get := func(name string) string { return strings.TrimSpace(getenv(name)) }
+	endpoint, bucket, id, secret := get(EnvR2Endpoint), get(EnvR2Bucket), get(EnvR2AccessKeyID), get(EnvR2SecretAccessKey)
+	if endpoint+bucket+id+secret == "" {
+		return nil
+	}
+	const together = ", and all four R2 settings go together"
+	if !r2Host.MatchString(endpoint) && (cfg.Env == EnvProduction || !r2Local.MatchString(endpoint)) {
+		return &Error{Setting: EnvR2Endpoint, Reason: "must be https://<account>.r2.cloudflarestorage.com without a path" + together}
+	}
+	if !r2Bucket.MatchString(bucket) {
+		return &Error{Setting: EnvR2Bucket, Reason: "must be a bucket name" + together}
+	}
+	if !r2Key.MatchString(id) {
+		return &Error{Setting: EnvR2AccessKeyID, Reason: "must be letters and digits" + together}
+	}
+	if !r2Key.MatchString(secret) {
+		return &Error{Setting: EnvR2SecretAccessKey, Reason: "must be letters and digits" + together}
+	}
+	cfg.R2Endpoint, cfg.R2Bucket, cfg.R2AccessKeyID, cfg.R2SecretAccessKey = endpoint, bucket, id, secret
+	return nil
 }
 
 // loadMail selects the email provider. In production an explicit, supported

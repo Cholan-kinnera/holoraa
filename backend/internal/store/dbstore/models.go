@@ -114,6 +114,16 @@ type EmailOtpChallenge struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type File struct {
+	ID             string             `json:"id"`
+	ConversationID *string            `json:"conversation_id"`
+	UserID         *string            `json:"user_id"`
+	MessageID      *string            `json:"message_id"`
+	Size           int32              `json:"size"`
+	Sent           bool               `json:"sent"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type Follow struct {
 	FollowerID  string             `json:"follower_id"`
 	FollowingID string             `json:"following_id"`
