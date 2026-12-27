@@ -110,6 +110,8 @@ interface Session {
   /** The video slot every call has, empty until a camera or screen is put in it. */
   video?: RTCRtpSender;
   videoTrack?: MediaStreamTrack;
+  /** Started as a video call: my camera goes on once we are connected. */
+  withVideo?: boolean;
   /** Counts camera and share taps, so only the latest one takes effect. */
   videoRequest: number;
   /** Tells the other side what the slot holds. Encrypted like the media. */
@@ -206,9 +208,10 @@ export class CallController {
     return !!this.session && this.session.view.phase !== "ended";
   }
 
-  async start(conversationId: string, peerId: string): Promise<void> {
+  async start(conversationId: string, peerId: string, withVideo = false): Promise<void> {
     if (this.busy) return;
     const s = this.begin({ callId: this.deps.uuid(), conversationId, peerId, phase: "calling" });
+    s.withVideo = withVideo;
     if (!(await this.takeMic(s))) return;
     if (!this.signal(s, "invite")) return this.close(s, "You’re offline");
     s.joined = true;
@@ -424,6 +427,10 @@ export class CallController {
         clearTimeout(s.timer);
         this.update(s, { phase: "active", since: s.view.since ?? Date.now(), weak: false });
         this.watch(s, pc);
+        if (s.withVideo) {
+          s.withVideo = false; // once: a reconnect must not turn it on again
+          void this.show("camera");
+        }
       }
     };
     return pc;

@@ -286,6 +286,13 @@ Approved by the owner in chat on 2026-12-27.
 - **Scope:** photos and voice notes in accepted chats, encrypted in the browser, stored in Cloudflare R2, deleted with the message or after 30 days unless kept (ADR 0015). Hidden until the bucket is configured.
 - **Gates:** `make check`, `make test-db`, `make contract-check` and `make web-check` pass; the browser suite passes with a stand-in bucket, covering a failed upload, an outsider, deletion and location data removal; one independent review; phone and desktop screenshots checked. After the owner adds the key: send a photo and a voice note on the live site.
 
+## M19f: Chat edges and a video call button
+
+Asked for by the owner in chat on 2026-12-27.
+
+- **Scope:** messages and the composer use the full chat width again; a video call button beside the voice one. It turns on the caller's camera once connected, never the other person's. Call limits are unchanged (ADR 0014).
+- **Gates:** `make web-check` and the browser suite pass; phone and desktop screenshots checked.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

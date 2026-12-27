@@ -17,7 +17,8 @@ import { startRinging, unlockSounds } from "@/lib/sounds";
 interface Calls {
   enabled: boolean;
   busy: boolean;
-  start: (conversationId: string, peerId: string) => void;
+  /** withVideo turns on the caller's own camera, never the other person's. */
+  start: (conversationId: string, peerId: string, withVideo?: boolean) => void;
 }
 
 const CallsContext = createContext<Calls | null>(null);
@@ -64,7 +65,7 @@ function Incoming({ name, avatar, avatarName, onAccept, onDecline }: { name: str
       </span>
       <h2 id="call-incoming-name">{name}</h2>
       <p id="call-incoming-note" className="muted">
-        Incoming voice call
+        Incoming call. Your camera stays off until you turn it on.
       </p>
       <div className="call__actions">
         <button type="button" className="btn call__end" onClick={onDecline}>
@@ -169,9 +170,9 @@ export function CallProvider({ userId, children }: { userId: string; children: R
       value={{
         enabled,
         busy: !!view && view.phase !== "ended",
-        start: (conversationId, peerId) => {
+        start: (conversationId, peerId, withVideo) => {
           unlockSounds();
-          void calls?.start(conversationId, peerId);
+          void calls?.start(conversationId, peerId, withVideo);
         },
       }}
     >
