@@ -50,6 +50,7 @@ import {
   type MessagingState,
   type UiMessage,
 } from "./state";
+import type { ChatTheme, ChatWallpaper } from "./look";
 
 export interface MessagingContextValue extends MessagingState {
   presence: ReturnType<typeof useChatFeel>["presence"];
@@ -62,6 +63,8 @@ export interface MessagingContextValue extends MessagingState {
   activeMessages: UiMessage[];
   pendingRequestsCount: number;
   selectConversation: (conversationId: string | null) => void;
+  /** Shows a saved look at once; the socket event may be late or lost. */
+  applyLook: (conversationId: string, theme: ChatTheme, wallpaper: ChatWallpaper) => void;
   hydrateConversationMessages: (
     conversationId: string,
     messages: Message[],
@@ -287,6 +290,9 @@ export function MessagingProvider({
     const unsubTemp = subscribe("temp.updated", (payload) => {
       dispatch({ type: "TEMP_UPDATED", ...payload });
     });
+    const unsubLook = subscribe("look.updated", (payload) => {
+      dispatch({ type: "LOOK_UPDATED", ...payload });
+    });
     const onShown = () => {
       const active = stateRef.current.activeConversationId;
       if (!document.hidden && active) void markAsRead(active);
@@ -306,6 +312,7 @@ export function MessagingProvider({
       unsubUpdated();
       unsubDeleted();
       unsubTemp();
+      unsubLook();
       document.removeEventListener("visibilitychange", onShown);
     };
   }, [subscribe, markAsRead, user.id]);
@@ -565,6 +572,10 @@ export function MessagingProvider({
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [refreshConversations]);
+
+  const applyLook = useCallback((conversationId: string, theme: ChatTheme, wallpaper: ChatWallpaper) => {
+    dispatch({ type: "LOOK_UPDATED", conversationId, theme, wallpaper });
+  }, []);
 
   // 2. Select conversation
   const selectConversation = useCallback((conversationId: string | null) => {
@@ -926,6 +937,7 @@ export function MessagingProvider({
       activeMessages,
       pendingRequestsCount,
       selectConversation,
+      applyLook,
       hydrateConversationMessages,
       loadConversationMessages,
       loadOlderMessages,
@@ -949,6 +961,7 @@ export function MessagingProvider({
       activeMessages,
       pendingRequestsCount,
       selectConversation,
+      applyLook,
       hydrateConversationMessages,
       loadConversationMessages,
       loadOlderMessages,

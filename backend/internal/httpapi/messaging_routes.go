@@ -34,6 +34,7 @@ func (d Deps) registerMessagingRoutes(v1 chi.Router) {
 	v1.With(origin, session, csrf).Post("/conversations/{id}/messages/{messageId}/delivered", d.markMessageDelivered)
 	v1.With(origin, session, csrf).Delete("/conversations/{id}/messages/{messageId}", d.deleteMessage)
 	v1.With(origin, session, csrf).Put("/conversations/{id}/temp", d.setTempChat)
+	v1.With(origin, session, csrf).Put("/conversations/{id}/look", d.setChatLook)
 	v1.With(origin, session, csrf).Put("/conversations/{id}/preferences", d.setPreferences)
 	v1.With(session).Get("/conversations/{id}/reactions", d.listReactions)
 	v1.With(session).Get("/conversations/{id}/kept", d.listKept)
@@ -562,6 +563,34 @@ func (d Deps) setTempChat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := d.Messaging.SetTemporary(r.Context(), sess.UserID, chi.URLParam(r, "id"), *body.Enabled); err != nil {
+		d.messagingProblem(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d Deps) setChatLook(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r.Context())
+	if !ok {
+		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+		return
+	}
+	var body struct {
+		Theme     string `json:"theme"`
+		Wallpaper string `json:"wallpaper"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		d.writeDecodeProblem(w, r, err)
+		return
+	}
+	if d.MessageLimiter != nil {
+		if allowed, retry := d.MessageLimiter.Allow(sess.UserID); !allowed {
+			setRetryAfter(w, int64(math.Ceil(retry.Seconds())))
+			d.writeProblem(w, r, http.StatusTooManyRequests, "Too many changes. Wait a moment.")
+			return
+		}
+	}
+	if err := d.Messaging.SetLook(r.Context(), sess.UserID, chi.URLParam(r, "id"), body.Theme, body.Wallpaper); err != nil {
 		d.messagingProblem(w, r, err)
 		return
 	}

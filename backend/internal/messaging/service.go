@@ -101,6 +101,9 @@ type Conversation struct {
 	CreatedAt           time.Time       `json:"createdAt"`
 	// TempOn means new messages are deleted when either person leaves.
 	TempOn bool `json:"tempOn"`
+	// Theme and Wallpaper are the chat's shared look.
+	Theme     string `json:"theme"`
+	Wallpaper string `json:"wallpaper"`
 	// Pinned and Muted are the caller's own choices.
 	Pinned bool `json:"pinned"`
 	Muted  bool `json:"muted"`
@@ -1508,6 +1511,8 @@ func convFromRow(r dbstore.GetConversationForUserRow) Conversation {
 		ID: r.ID, Type: r.Type, Status: r.Status, InitiatedBy: r.InitiatedBy,
 		LastMessageSequence: r.LastMessageSequence,
 		TempOn:              r.TempOn,
+		Theme:               r.Theme,
+		Wallpaper:           r.Wallpaper,
 		Peer:                PeerProfile{ID: r.PeerID, Username: peer, DisplayName: r.PeerDisplayName, Bio: r.PeerBio, AvatarURL: r.PeerAvatarUrl},
 		LastMessage:         snippet, UnreadCount: r.UnreadCount,
 		Pinned: r.Pinned, Muted: r.Muted,

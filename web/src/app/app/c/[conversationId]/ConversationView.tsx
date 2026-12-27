@@ -8,6 +8,7 @@ import { useCalls } from "@/components/app/Calls";
 import { ChatPreferenceItems } from "@/components/app/ChatPreferenceItems";
 import { MessageText } from "@/components/app/MessageText";
 import { keepMessageAction, setTempChatAction } from "@/app/app/messages/actions";
+import { ChatLook } from "./ChatLook";
 import { useNotes } from "@/components/app/Notes";
 import { playSound } from "@/lib/sounds";
 import { useOpenProfile } from "@/components/app/OpenProfile";
@@ -101,6 +102,7 @@ export function ConversationView({
     replyTo?.chat === conversationId && activeMessages.some((m) => m.id === replyTo.message.id) ? replyTo.message : null;
   // The conversation whose "more" menu is open.
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [lookFor, setLookFor] = useState<string | null>(null);
   // A note being answered. It travels inside the encrypted message.
   // Gone once the note expires or changes.
   const peerNote = notes[initialConversation.peer.id];
@@ -240,6 +242,8 @@ export function ConversationView({
       aria-labelledby="active-chat-title"
       data-conversation-id={conversationId}
       data-connection-state={connectionState}
+      data-chat-theme={conversation.theme ?? "default"}
+      data-chat-wallpaper={conversation.wallpaper ?? "default"}
     >
       <header className="thread__header">
         <Link href="/app" className="thread__back" aria-label="Back to chats">
@@ -322,6 +326,17 @@ export function ConversationView({
                     </button>
                   )}
                   {conversation.status === "accepted" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuFor(null);
+                        setLookFor(conversationId);
+                      }}
+                    >
+                      Chat look
+                    </button>
+                  )}
+                  {conversation.status === "accepted" && (
                     <Link href={`/app/c/${conversationId}/holorie`}>Our Holorie</Link>
                   )}
                   <ChatPreferenceItems conversation={conversation} onDone={() => setMenuFor(null)} />
@@ -331,6 +346,15 @@ export function ConversationView({
           )}
         </div>
       </header>
+
+      {lookFor === conversationId && (
+        <ChatLook
+          conversationId={conversationId}
+          theme={conversation.theme ?? "default"}
+          wallpaper={conversation.wallpaper ?? "default"}
+          onClose={() => setLookFor(null)}
+        />
+      )}
 
       {conversation.tempOn && (
         <p className="temp-banner" role="status">

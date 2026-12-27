@@ -268,7 +268,7 @@ INSERT INTO conversations (
 VALUES (
     $1, 'direct', $2, LEAST($3::uuid, $4::uuid), GREATEST($3::uuid, $4::uuid), $5::uuid
 )
-RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
+RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper
 `
 
 type CreateDirectConversationParams struct {
@@ -300,6 +300,8 @@ func (q *Queries) CreateDirectConversation(ctx context.Context, arg CreateDirect
 		&i.UpdatedAt,
 		&i.AcceptedAt,
 		&i.TempOn,
+		&i.Theme,
+		&i.Wallpaper,
 	)
 	return i, err
 }
@@ -547,7 +549,7 @@ func (q *Queries) GetBlockRelationship(ctx context.Context, arg GetBlockRelation
 }
 
 const getConversationByID = `-- name: GetConversationByID :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper
 FROM conversations
 WHERE id = $1
 `
@@ -568,12 +570,14 @@ func (q *Queries) GetConversationByID(ctx context.Context, id string) (Conversat
 		&i.UpdatedAt,
 		&i.AcceptedAt,
 		&i.TempOn,
+		&i.Theme,
+		&i.Wallpaper,
 	)
 	return i, err
 }
 
 const getConversationForUpdate = `-- name: GetConversationForUpdate :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper
 FROM conversations
 WHERE id = $1
 FOR NO KEY UPDATE
@@ -596,6 +600,8 @@ func (q *Queries) GetConversationForUpdate(ctx context.Context, id string) (Conv
 		&i.UpdatedAt,
 		&i.AcceptedAt,
 		&i.TempOn,
+		&i.Theme,
+		&i.Wallpaper,
 	)
 	return i, err
 }
@@ -610,6 +616,8 @@ SELECT
     c.created_at,
     c.updated_at,
     c.temp_on,
+    c.theme,
+    c.wallpaper,
     cm.last_read_sequence,
     cm.receipt_sequence,
     cm.pinned,
@@ -665,6 +673,8 @@ type GetConversationForUserRow struct {
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 	TempOn                 bool               `json:"temp_on"`
+	Theme                  string             `json:"theme"`
+	Wallpaper              string             `json:"wallpaper"`
 	LastReadSequence       int64              `json:"last_read_sequence"`
 	ReceiptSequence        int64              `json:"receipt_sequence"`
 	Pinned                 bool               `json:"pinned"`
@@ -698,6 +708,8 @@ func (q *Queries) GetConversationForUser(ctx context.Context, arg GetConversatio
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TempOn,
+		&i.Theme,
+		&i.Wallpaper,
 		&i.LastReadSequence,
 		&i.ReceiptSequence,
 		&i.Pinned,
@@ -888,7 +900,7 @@ func (q *Queries) GetConversationMembers(ctx context.Context, conversationID str
 }
 
 const getDirectConversationByUsers = `-- name: GetDirectConversationByUsers :one
-SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
+SELECT id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper
 FROM conversations
 WHERE user_a_id = LEAST($1::uuid, $2::uuid)
   AND user_b_id = GREATEST($1::uuid, $2::uuid)
@@ -914,6 +926,8 @@ func (q *Queries) GetDirectConversationByUsers(ctx context.Context, arg GetDirec
 		&i.UpdatedAt,
 		&i.AcceptedAt,
 		&i.TempOn,
+		&i.Theme,
+		&i.Wallpaper,
 	)
 	return i, err
 }
@@ -1335,6 +1349,8 @@ SELECT
     c.created_at,
     c.updated_at,
     c.temp_on,
+    c.theme,
+    c.wallpaper,
     cm.last_read_sequence,
     cm.receipt_sequence,
     cm.pinned,
@@ -1385,6 +1401,8 @@ type ListConversationsForUserRow struct {
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 	TempOn                 bool               `json:"temp_on"`
+	Theme                  string             `json:"theme"`
+	Wallpaper              string             `json:"wallpaper"`
 	LastReadSequence       int64              `json:"last_read_sequence"`
 	ReceiptSequence        int64              `json:"receipt_sequence"`
 	Pinned                 bool               `json:"pinned"`
@@ -1424,6 +1442,8 @@ func (q *Queries) ListConversationsForUser(ctx context.Context, userID string) (
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.TempOn,
+			&i.Theme,
+			&i.Wallpaper,
 			&i.LastReadSequence,
 			&i.ReceiptSequence,
 			&i.Pinned,
@@ -2089,6 +2109,21 @@ func (q *Queries) ScheduleOutboxRetry(ctx context.Context, arg ScheduleOutboxRet
 	return result.RowsAffected(), nil
 }
 
+const setConversationLook = `-- name: SetConversationLook :exec
+UPDATE conversations SET theme = $1::text, wallpaper = $2::text WHERE id = $3::uuid
+`
+
+type SetConversationLookParams struct {
+	Theme          string `json:"theme"`
+	Wallpaper      string `json:"wallpaper"`
+	ConversationID string `json:"conversation_id"`
+}
+
+func (q *Queries) SetConversationLook(ctx context.Context, arg SetConversationLookParams) error {
+	_, err := q.db.Exec(ctx, setConversationLook, arg.Theme, arg.Wallpaper, arg.ConversationID)
+	return err
+}
+
 const setConversationPreferences = `-- name: SetConversationPreferences :execrows
 UPDATE conversation_members
 SET pinned = COALESCE($1::boolean, pinned),
@@ -2173,7 +2208,7 @@ UPDATE conversations
 SET status = $2, updated_at = now(),
     accepted_at = CASE WHEN $2 = 'accepted' THEN now() ELSE accepted_at END
 WHERE id = $1
-RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on
+RETURNING id, type, status, user_a_id, user_b_id, initiated_by, last_message_sequence, created_at, updated_at, accepted_at, temp_on, theme, wallpaper
 `
 
 type UpdateConversationStatusParams struct {
@@ -2196,6 +2231,8 @@ func (q *Queries) UpdateConversationStatus(ctx context.Context, arg UpdateConver
 		&i.UpdatedAt,
 		&i.AcceptedAt,
 		&i.TempOn,
+		&i.Theme,
+		&i.Wallpaper,
 	)
 	return i, err
 }
