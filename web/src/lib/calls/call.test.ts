@@ -54,6 +54,7 @@ function fakes() {
     ice: vi.fn(async () => ({ iceServers: [], relayOnly: true })),
     seal: vi.fn(async (_context: unknown, role: string, sdp: string) => `${role}:${sdp}`),
     open: vi.fn(async () => "sdp"),
+    code: vi.fn(async (_callId: string, offer: string, answer: string) => [{ emoji: offer, name: answer }]),
     uuid: () => "call-1",
     onChange: (v: CallView | null) => void (view = v),
     onRemote: vi.fn(),
@@ -74,6 +75,33 @@ const kinds = (sent: CallSignal[]) => sent.map((s) => (s.reason ? `${s.kind}:${s
 describe("CallController", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
+
+  it("makes the check code from both descriptions as they were sent, on both sides", async () => {
+    const caller = fakes();
+    await caller.calls.start("conv", "peer");
+    caller.from("peer", "accept");
+    await tick();
+    expect(caller.view()?.code).toBeUndefined();
+    caller.from("peer", "answer", { data: "answer:a" });
+    await tick();
+    const callee = fakes();
+    callee.from("peer", "invite");
+    await callee.calls.accept();
+    callee.from("peer", "offer", { data: "offer:o" });
+    await tick();
+    for (const f of [caller, callee]) expect(f.view()?.code).toEqual([{ emoji: "offer:o", name: "answer:a" }]);
+  });
+
+  it("shows no code for a description it can't verify", async () => {
+    const f = fakes();
+    f.deps.open.mockRejectedValue(new Error("not verified"));
+    await f.calls.start("conv", "peer");
+    f.from("peer", "accept");
+    await tick();
+    f.from("peer", "answer", { data: "x" });
+    await tick();
+    expect(f.deps.code).not.toHaveBeenCalled();
+  });
 
   it("warns while the connection is weak and stops when the call ends", async () => {
     const f = fakes();

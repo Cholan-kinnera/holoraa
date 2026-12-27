@@ -63,7 +63,7 @@ function Screen({ label, onEscape, children }: { label: string; onEscape: () => 
   );
 }
 
-function Top({ name, children, left }: { name: ReactNode; children: ReactNode; left?: ReactNode }) {
+function Top({ name, children, left, right }: { name: ReactNode; children: ReactNode; left?: ReactNode; right?: ReactNode }) {
   return (
     <header className="call-screen__top">
       <span className="call-screen__side">{left}</span>
@@ -71,9 +71,11 @@ function Top({ name, children, left }: { name: ReactNode; children: ReactNode; l
         <h2>{name}</h2>
         <p>{children}</p>
       </div>
-      <span className="call-screen__side call-screen__lock" role="img" aria-label="End-to-end encrypted" title="End-to-end encrypted">
-        <Lock size={18} />
-      </span>
+      {right ?? (
+        <span className="call-screen__side call-screen__lock" role="img" aria-label="End-to-end encrypted" title="End-to-end encrypted">
+          <Lock size={18} />
+        </span>
+      )}
     </header>
   );
 }
@@ -137,6 +139,9 @@ export function CallScreen({
   const theirs = active && view.receiving !== "off" ? remote : null;
   const mine = active || view.preview ? local : null;
   const cameraOn = view.sending === "camera" || !!view.preview;
+  // Open by itself on a voice call; a picture keeps the space until asked.
+  const [codeAsked, setCodeAsked] = useState<boolean>();
+  const showCode = active && !!view.code && (codeAsked ?? !(theirs || mine));
   const notes = active
     ? [
         view.sending === "screen" && "You are sharing your screen",
@@ -164,9 +169,47 @@ export function CallScreen({
             </button>
           )
         }
+        right={
+          active ? (
+            <span className="call-screen__side">
+              <button
+                type="button"
+                className="call-screen__shrink"
+                aria-label="End-to-end encrypted. Check this call"
+                title="End-to-end encrypted. Check this call"
+                aria-expanded={showCode}
+                onClick={() => setCodeAsked(!showCode)}
+              >
+                <Lock size={18} />
+              </button>
+            </span>
+          ) : undefined
+        }
       >
         <CallStatus view={view} />
       </Top>
+      {showCode && (
+        <div className="call-code">
+          {view.code!.length > 0 ? (
+            <>
+              <ul aria-label="Check code">
+                {view.code!.map((p, i) => (
+                  <li key={i}>
+                    <span aria-hidden="true">{p.emoji}</span>
+                    {p.name}
+                  </li>
+                ))}
+              </ul>
+              <p>Read these out together. If {name} sees others, someone may be listening: hang up.</p>
+            </>
+          ) : (
+            <p>This browser couldn’t make a check code.</p>
+          )}
+        </div>
+      )}
+      {active && view.code && !showCode && codeAsked === undefined && (
+        <p className="call-screen__note call-screen__note--hint">Tap the lock to check nobody is listening</p>
+      )}
       {notes.map((note) => (
         <p key={note as string} className="call-screen__note" role="status">
           {note}

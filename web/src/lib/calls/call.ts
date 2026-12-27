@@ -3,6 +3,7 @@
 
 import type { CallSignal, CallSignalPayload, CallEndReason } from "@/lib/messaging/realtime-types";
 
+import { evenVoice, type CallCode } from "./privacy";
 import type { CallContext, SdpRole } from "./signature";
 
 export interface IceConfig {
@@ -29,6 +30,8 @@ export interface CallDeps {
   seal: (context: CallContext, role: SdpRole, sdp: string) => Promise<string>;
   /** The verified SDP. Throws when it can't be trusted. */
   open: (context: CallContext, role: SdpRole, data: string) => Promise<string>;
+  /** The pictures both people can compare. */
+  code: (callId: string, offer: string, answer: string) => Promise<CallCode>;
   uuid: () => string;
   onChange: (view: CallView | null) => void;
   onRemote: (stream: MediaStream | null) => void;
@@ -58,6 +61,8 @@ export interface CallView {
   notice?: string;
   /** When audio connected (ms). */
   since?: number;
+  /** The same on both screens, unless someone is in between. */
+  code?: CallCode;
   /** Why it ended, in plain words. */
   message?: string;
 }
@@ -115,6 +120,8 @@ interface Session {
   stream?: MediaStream;
   /** The offer as signed, which the answer is tied to. */
   offer?: string;
+  /** The signed offer exactly as sent, for the check code. */
+  sealedOffer?: string;
   /** The video slot every call has, empty until a camera or screen is put in it. */
   video?: RTCRtpSender;
   videoTrack?: MediaStreamTrack;
@@ -532,7 +539,10 @@ export class CallController {
     const sdp = pc.localDescription?.sdp ?? "";
     if (role === "offer") s.offer = sdp;
     const data = await this.deps.seal(this.context(s, role, this.deps.me, s.view.peerId), role, sdp);
-    if (this.live(s)) this.signal(s, role, { data });
+    if (!this.live(s)) return;
+    if (role === "offer") s.sealedOffer = data;
+    this.signal(s, role, { data });
+    if (role === "answer") void this.showCode(s, data);
   }
 
   private async offer(s: Session) {
@@ -541,6 +551,16 @@ export class CallController {
       if (pc) await this.describe(s, pc, "offer");
     } catch {
       this.finish(s, "failed");
+    }
+  }
+
+  /** A call without a code still works: the screen says there is none. */
+  private async showCode(s: Session, answer: string) {
+    try {
+      const code = await this.deps.code(s.view.callId, s.sealedOffer!, answer);
+      if (this.live(s)) this.update(s, { code });
+    } catch {
+      if (this.live(s)) this.update(s, { code: [] });
     }
   }
 
@@ -563,9 +583,10 @@ export class CallController {
     try {
       if (!this.live(s)) return;
       s.offer = sdp;
+      s.sealedOffer = data;
       const pc = await (s.setup ??= this.connect(s));
       if (!pc) return;
-      await pc.setRemoteDescription({ type: "offer", sdp });
+      await pc.setRemoteDescription({ type: "offer", sdp: evenVoice(sdp) });
       const slot = pc.getTransceivers().find((t) => t.receiver.track.kind === "video");
       if (slot) {
         slot.direction = "sendrecv";
@@ -585,7 +606,9 @@ export class CallController {
       return this.finish(s, "failed", UNVERIFIED);
     }
     try {
-      if (this.live(s)) await s.pc?.setRemoteDescription({ type: "answer", sdp });
+      if (!this.live(s)) return;
+      void this.showCode(s, data);
+      await s.pc?.setRemoteDescription({ type: "answer", sdp: evenVoice(sdp) });
     } catch {
       this.finish(s, "failed");
     }

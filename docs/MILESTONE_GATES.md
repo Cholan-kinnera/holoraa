@@ -322,6 +322,13 @@ Approved by the owner on 2026-12-27, before Discover, groups and people nearby.
 - **Not in it:** suspending an account. The owner reads reports, but has no button to act on an account yet.
 - **Gates:** `make check-all`, `make test-db` and the browser suite pass; a second person cannot open the page; the owner sets `HOLORAA_OWNER_USER_ID` in Render.
 
+## M20b: Call check code
+
+Approved by the owner on 2026-12-27.
+
+- **Scope:** six pictures on the call screen that both people can compare; voice packets of one size, without the unencrypted loudness header. No server or contract change. ADR 0014 has the details and limits.
+- **Gates:** `make web-check` and the browser suite pass; in a real two-browser call both screens show the same code and every voice packet has the same size.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.
