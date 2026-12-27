@@ -83,28 +83,30 @@ export function ChatSettings({ userId, section }: { userId: string; section: "pr
               <span className="person__note">For messages and calls, on this device.</span>
             </span>
           </label>
-          <div className="chat-settings__row ringtone">
-            <label htmlFor="ringtone" className="person__name">
+          <div className="ringtone" role="radiogroup" aria-labelledby="ringtone-label">
+            <span id="ringtone-label" className="person__name">
               Ringtone
-            </label>
-            <select
-              id="ringtone"
-              value={tone}
-              onChange={(e) => {
-                const next = e.target.value as Ringtone;
-                setRingtone(next);
-                setTone(next);
-              }}
-            >
-              {Object.entries(RINGTONES).map(([key, t]) => (
-                <option key={key} value={key}>
-                  {t.label}
-                </option>
+            </span>
+            <span className="person__note">{sounds ? "Tap one to hear it." : "Turn sounds on to hear them."}</span>
+            <div className="ringtone__choices">
+              {(Object.keys(RINGTONES) as Ringtone[]).map((key) => (
+                <label key={key} className="ringtone__choice">
+                  <input
+                    type="radio"
+                    name="ringtone"
+                    className="sr-only"
+                    checked={tone === key}
+                    onChange={() => {
+                      setRingtone(key);
+                      setTone(key);
+                    }}
+                    // Also when it is already chosen, to hear it again.
+                    onClick={() => sounds && previewRingtone(key)}
+                  />
+                  {RINGTONES[key].label}
+                </label>
               ))}
-            </select>
-            <button type="button" className="btn btn--ghost btn--sm" disabled={!sounds} onClick={() => previewRingtone(tone)}>
-              Preview
-            </button>
+            </div>
           </div>
           <NotificationSwitch userId={userId} />
         </>

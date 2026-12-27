@@ -46,8 +46,9 @@ export function PreviewText({
   prefix: string;
 }) {
   const d = useDecrypted(conversationId, message);
+  if (d === null) return <span className="skeleton" aria-hidden="true" />;
   const body =
-    d === null ? "…" : d.kind === "unavailable" ? "Encrypted message" : parseBody(d.text).text.replace(/\s+/g, " ").trim();
+    d.kind === "unavailable" ? "Encrypted message" : parseBody(d.text).text.replace(/\s+/g, " ").trim();
   return <>{prefix + body}</>;
 }
 

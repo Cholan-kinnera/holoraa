@@ -212,7 +212,7 @@ function UserProfileModalContent({
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1 text-ink-secondary hover:text-white"
+                className="p-3 -m-2 text-ink-secondary hover:text-white"
                 aria-label="Close profile modal"
               >
                 <X size={16} />

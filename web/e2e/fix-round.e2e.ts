@@ -127,6 +127,19 @@ test.describe("M16c: fix round", () => {
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`/app/c/${chat}`);
+    // My note and the people beside it sit on one line, at one size.
+    const rings = page.locator(".list-scroll .people-row__ring");
+    await expect(rings).toHaveCount(2);
+    for (const ring of await rings.all()) await expect(ring).toBeVisible();
+    const [mine, theirs] = [await rings.nth(0).boundingBox(), await rings.nth(1).boundingBox()];
+    expect({ y: mine!.y, height: mine!.height }).toEqual({ y: theirs!.y, height: theirs!.height });
+    // Search says what to do, centred and with room around it.
+    await page.keyboard.press("Control+k");
+    const hint = page.getByRole("dialog").locator(".p-8");
+    await expect(hint).toHaveCSS("text-align", "center");
+    await expect(hint).toHaveCSS("padding-top", "32px");
+    if (shots) await page.screenshot({ path: `${shots}/polish-search.png` });
+    await page.keyboard.press("Escape");
     const box = page.locator("section.thread:visible").getByRole("textbox");
     for (const theme of ["midnight", "black", "light"]) {
       await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);

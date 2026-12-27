@@ -16,7 +16,7 @@ export function useChatRoom(
   useEffect(() => {
     if (!conversationId) return;
     const enter = () => void sendChat("chat.enter", conversationId);
-    const leave = () => void sendChat("chat.leave", conversationId);
+    const leave = () => sendChat("chat.leave", conversationId);
     enter();
     const unsubscribe = subscribe("connection.ready", enter);
     // Closing or reloading the tab counts as leaving.
@@ -36,7 +36,14 @@ export function useChatRoom(
       window.removeEventListener("beforeunload", leaving);
       window.removeEventListener("pagehide", leave);
       window.removeEventListener("pageshow", enter);
-      leave();
+      if (leave()) return;
+      // Left while offline, for example just after a reload: say so once back,
+      // or seen temp messages would outlive the visit.
+      const stop = subscribe("connection.ready", () => {
+        stop();
+        enter();
+        leave();
+      });
     };
   }, [subscribe, sendChat, conversationId]);
 }

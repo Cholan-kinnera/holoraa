@@ -93,6 +93,17 @@ test.describe("M11: navigation, requests and notifications", () => {
     await landing.goto("/");
     await landing.waitForTimeout(1500);
     if (shots) await landing.screenshot({ path: `${shots}/m11-landing.png` });
+    // On first sight the phone is in one piece.
+    const [frame, box] = await Promise.all([landing.locator(".ph-frame").boundingBox(), landing.locator(".ph-composer").boundingBox()]);
+    expect(box!.x).toBeGreaterThanOrEqual(frame!.x);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(frame!.y + frame!.height);
+    if (shots) {
+      for (const y of [500, 1000]) {
+        await landing.mouse.wheel(0, 500);
+        await landing.waitForTimeout(1500);
+        await landing.screenshot({ path: `${shots}/landing-${y}.png` });
+      }
+    }
     await ctxA.close();
     await ctxB.close();
   });

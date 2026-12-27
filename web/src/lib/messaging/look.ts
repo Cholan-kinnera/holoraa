@@ -28,7 +28,7 @@ type Named = Pick<components["schemas"]["Conversation"], "nickname" | "peer">;
 
 /** A person's own name. Avatars take their letters and colour from it, so a nickname never changes them. */
 export function ownName(peer: Named["peer"]): string {
-  return peer.displayName?.trim() || peer.username;
+  return peer.displayName?.trim() || peer.username || "New member"; // still setting up
 }
 
 /** What to call the other person in a chat: their nickname here, else their own name. */

@@ -12,7 +12,7 @@ import { Avatar } from "../ui/Avatar";
  * The hero phone. It renders the real chat MessageList with local, scripted
  * state: what the visitor types moves through sent, delivered and read, then
  * Meera answers. Nothing leaves the browser. On wide screens with motion
- * allowed, the phone starts exploded into its layers and assembles as the
+ * allowed, the phone opens into its layers and closes again as the
  * hero section scrolls.
  */
 
@@ -125,14 +125,19 @@ export function PhoneDemo() {
     const mm = gsap.matchMedia();
     mm.add("(min-width: 900px) and (prefers-reduced-motion: no-preference)", () => {
       gsap
-        .timeline({ scrollTrigger: { trigger, start: "top top", end: "bottom bottom", scrub: 0.6 } })
-        .from(q(".ph-scene"), { rotateX: 16, rotateY: -22, rotateZ: 3, scale: 0.92, ease: "none" }, 0)
-        .from(q(".ph-frame"), { z: -160, opacity: 0.35, ease: "none" }, 0)
-        .from(q(".ph-header"), { y: -56, z: 80, ease: "none" }, 0)
-        .from(q(".ph-thread"), { x: 30, z: 140, ease: "none" }, 0)
-        .from(q(".ph-composer"), { y: 56, z: 200, ease: "none" }, 0)
-        .to(q(".ph-labels li"), { opacity: 0, x: -12, stagger: 0.04, ease: "none" }, 0.5)
-        .from(q(".ph-hint"), { opacity: 0, y: 8, ease: "none" }, 0.82);
+        .timeline({ defaults: { ease: "none", duration: 0.4 }, scrollTrigger: { trigger, start: "top top", end: "bottom bottom", scrub: 0.6 } })
+        // Whole at first, opened to show its layers half way, whole again.
+        .to(q(".ph-scene"), { rotateX: 12, rotateY: -16, rotateZ: 2, scale: 0.92 }, 0)
+        .to(q(".ph-frame"), { z: -120, opacity: 0.45 }, 0)
+        .to(q(".ph-header"), { y: -24, z: 40 }, 0)
+        .to(q(".ph-thread"), { z: 70 }, 0)
+        .to(q(".ph-composer"), { y: 24, z: 100 }, 0)
+        .from(q(".ph-labels li"), { opacity: 0, x: -12, stagger: 0.05 }, 0.1)
+        .to(q(".ph-scene"), { rotateX: 0, rotateY: 0, rotateZ: 0, scale: 1 }, 0.6)
+        .to(q(".ph-frame"), { z: 0, opacity: 1 }, 0.6)
+        .to(q(".ph-header, .ph-thread, .ph-composer"), { y: 0, z: 0 }, 0.6)
+        .to(q(".ph-labels li"), { opacity: 0, x: -12, stagger: 0.03 }, 0.6)
+        .from(q(".ph-hint"), { opacity: 0, y: 8 }, 0.82);
     });
     mm.add("(max-width: 899px) and (prefers-reduced-motion: no-preference)", () => {
       gsap.from(q(".ph-header, .ph-thread, .ph-composer"), {

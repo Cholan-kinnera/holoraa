@@ -123,7 +123,7 @@ function ConversationRow({
   tick: ReturnType<typeof lastMessageTick>;
 }) {
   const named = Boolean(c.nickname || c.peer.displayName?.trim());
-  const name = named ? chatName(c) : `@${c.peer.username}`;
+  const name = named || !c.peer.username ? chatName(c) : `@${c.peer.username}`;
   const unread = c.unreadCount;
   const preview = previewText(c, currentUserId);
   const time = c.lastMessage?.createdAt ?? c.updatedAt;
@@ -182,7 +182,7 @@ function ConversationRow({
           <span className="conv-row__top">
             <span className="conv-row__name">
               {name}
-              {named && <span className="conv-row__username"> @{c.peer.username}</span>}
+              {named && c.peer.username && <span className="conv-row__username"> @{c.peer.username}</span>}
             </span>
             {c.pinned && <RowIcon label="Pinned" path="M6 2h4l-.5 4 2.5 3H4l2.5-3L6 2ZM8 9v5" />}
             {c.muted && <RowIcon label="Muted" path="M3 6v4h2.5L9 13V3L5.5 6H3Zm8 .5 3 3m0-3-3 3" />}
