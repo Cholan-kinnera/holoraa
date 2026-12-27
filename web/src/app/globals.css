@@ -2268,7 +2268,6 @@ select:focus-visible {
   gap: var(--space-3) var(--space-4);
   padding: var(--space-4) var(--space-5);
   border-top: 1px solid rgb(232 108 79 / 0.3);
-  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
   background: linear-gradient(0deg, rgb(232 108 79 / 0.08), rgb(232 108 79 / 0.02));
 }
 
@@ -2302,7 +2301,6 @@ select:focus-visible {
 
 .thread__composer {
   padding: var(--space-3) var(--space-5) var(--space-4);
-  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
   background: linear-gradient(0deg, rgb(var(--fg-rgb) / 0.02), transparent);
 }
 
@@ -2343,7 +2341,6 @@ html:has(.thread) body {
   padding: var(--space-3) var(--space-5);
   border-bottom: 1px solid var(--line);
   background: linear-gradient(180deg, rgb(var(--fg-rgb) / 0.025), transparent);
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }
 
 .thread__who {
@@ -7347,56 +7344,6 @@ button.msg-quote {
   color: #fff;
 }
 
-.call-incoming {
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: var(--space-8) var(--space-5);
-  border: 0;
-  background: var(--bg-oled-black);
-  color: var(--paper);
-  text-align: center;
-}
-
-.call-incoming[open] {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-3);
-}
-
-.call-incoming .call__actions {
-  margin: var(--space-8) 0 0;
-  gap: var(--space-5);
-}
-
-.call-incoming .btn {
-  min-width: 8rem;
-}
-
-.call-incoming__ring {
-  border-radius: 50%;
-  animation: call-ring 1.6s ease-out infinite;
-}
-
-@keyframes call-ring {
-  from {
-    box-shadow: 0 0 0 0 var(--accent);
-  }
-  to {
-    box-shadow: 0 0 0 1.75rem transparent;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .call-incoming__ring {
-    animation: none;
-  }
-}
-
 .ringtone {
   display: grid;
 }
@@ -7513,15 +7460,6 @@ button.msg-quote {
   }
 }
 
-.call-incoming:focus {
-  outline: none;
-}
-
-.call-incoming h2,
-.call-incoming p {
-  margin: 0;
-}
-
 /* Out of the way of the chat list and page titles. */
 @media (min-width: 48rem) {
   .call-bar {
@@ -7543,48 +7481,8 @@ button.msg-quote {
   }
 }
 
-.call-bar.call-bar--small {
-  width: auto;
-  max-width: calc(100% - 1rem);
-  padding: var(--space-2) var(--space-3);
-}
 .call__weak {
   color: #ffcf7a;
-}
-
-.call-bar.call-bar--video {
-  width: min(42rem, calc(100% - 1rem));
-}
-
-.call-video {
-  position: relative;
-  flex: 0 0 100%;
-  aspect-ratio: 4 / 3;
-  max-height: 60vh;
-  overflow: hidden;
-  border-radius: var(--radius-md);
-  background: #000;
-}
-
-.call-video__remote {
-  width: 100%;
-  height: 100%;
-  object-fit: contain; /* a shared screen must not be cropped */
-}
-
-.call-video__local {
-  position: absolute;
-  right: var(--space-2);
-  bottom: var(--space-2);
-  width: 30%;
-  max-width: 10rem;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: #000;
-}
-
-.call-video__local--mirror {
-  transform: scaleX(-1);
 }
 
 .call__sharing {
@@ -7593,16 +7491,271 @@ button.msg-quote {
   font-size: 0.875rem;
 }
 
-/* Three or four buttons wrap under the name on a phone. */
 .call-bar .call__actions {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
 
-@media (max-width: 30rem) {
-  .call-bar.call-bar--video .call-video {
-    aspect-ratio: 3 / 4;
+/* The whole-page call. Always dark, in both app themes: video sits behind the text. */
+.call-screen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  color: #fff;
+  background: radial-gradient(90% 60% at 50% 42%, #2b2f63 0%, #14172b 60%, #0b0d18 100%);
+}
+
+.call-screen:focus {
+  outline: none;
+}
+
+.call-screen[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.call-screen > :not(video) {
+  position: relative;
+  z-index: 1;
+}
+
+.call-screen__top {
+  display: grid;
+  grid-template-columns: 3rem 1fr 3rem;
+  align-items: center;
+  gap: var(--space-3);
+  padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-4) var(--space-6);
+  background: linear-gradient(180deg, rgb(0 0 0 / 0.55), transparent);
+}
+
+.call-screen__side {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+}
+
+.call-screen__lock,
+.call-screen__shrink {
+  border: 0;
+  border-radius: 50%;
+  background: rgb(20 24 38 / 0.7);
+  color: #fff;
+}
+
+.call-screen__shrink {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.call-screen__who {
+  min-width: 0;
+  text-align: center;
+}
+
+.call-screen__who h2,
+.call-screen__who p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-screen__who h2 {
+  font-size: 1.375rem;
+  color: inherit;
+}
+
+.call-screen__who p {
+  margin-top: 0.125rem;
+  color: rgb(255 255 255 / 0.8);
+}
+
+.call-screen__middle {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+
+.call-screen__ring {
+  border-radius: 50%;
+  animation: call-ring 1.6s ease-out infinite;
+}
+
+@keyframes call-ring {
+  from {
+    box-shadow: 0 0 0 0 rgb(139 150 255 / 0.7);
   }
+  to {
+    box-shadow: 0 0 0 2.25rem transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .call-screen__ring {
+    animation: none;
+  }
+}
+
+.call-screen__note {
+  align-self: center;
+  margin: 0 var(--space-4) var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: rgb(20 24 38 / 0.7);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.call-screen__hear {
+  align-self: center;
+  margin-bottom: var(--space-3);
+}
+
+.call-screen__controls {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-5);
+  padding: var(--space-6) var(--space-3) calc(var(--space-6) + env(safe-area-inset-bottom));
+  background: linear-gradient(0deg, rgb(0 0 0 / 0.6), transparent);
+}
+
+.call-ctl {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 3.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.call-ctl__icon {
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 50%;
+  background: rgb(58 64 92 / 0.85);
+  transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+
+.call-ctl:hover .call-ctl__icon {
+  background: rgb(82 90 126 / 0.95);
+}
+
+.call-ctl:active .call-ctl__icon {
+  transform: scale(0.94);
+}
+
+.call-ctl[aria-pressed="true"] .call-ctl__icon {
+  background: #fff;
+  color: #14172b;
+}
+
+.call-ctl--end .call-ctl__icon,
+.call-ctl--end:hover .call-ctl__icon {
+  background: #d23440;
+}
+
+.call-ctl--accept .call-ctl__icon,
+.call-ctl--accept:hover .call-ctl__icon {
+  background: #1d8f4e;
+}
+
+.call-ctl:focus-visible,
+.call-screen__shrink:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 4px;
+  border-radius: var(--radius-sm);
+}
+
+.call-video__remote,
+.call-video__local--fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.call-video__remote--screen {
+  object-fit: contain;
+}
+
+.call-video__local:not(.call-video__local--fill) {
+  position: absolute;
+  z-index: 2;
+  right: var(--space-4);
+  bottom: calc(9.5rem + env(safe-area-inset-bottom));
+  width: clamp(6rem, 18vw, 14rem);
+  border: 1px solid rgb(255 255 255 / 0.25);
+  border-radius: var(--radius-sm);
+  background: #000;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+}
+
+.call-video__local--mirror {
+  transform: scaleX(-1);
+}
+
+/* A phone held upright and a wide screen crop each other too much. */
+@media (min-width: 48rem) {
+  .call-video__remote {
+    object-fit: contain;
+  }
+}
+
+@media (max-width: 30rem) {
+  .call-screen__controls {
+    gap: var(--space-2);
+  }
+  .call-ctl {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .call-ctl__icon {
+    width: 3.25rem;
+    height: 3.25rem;
+  }
+}
+
+/* Far apart, so nobody answers by mistake. */
+.call-screen__controls--answer {
+  gap: min(9rem, 30vw);
+}
+.call-screen__controls--answer .call-ctl {
+  flex: none;
+}
+.call-screen__controls--answer .call-ctl__icon {
+  width: 4.25rem;
+  height: 4.25rem;
+}
+
+.call-screen .avatar-container,
+.call-screen .avatar-container > * {
+  width: 9rem;
+  height: 9rem;
+  font-size: 3rem;
 }
 
 /* Chat looks (M18). Theme colours stay dark enough for white text in both app themes. */

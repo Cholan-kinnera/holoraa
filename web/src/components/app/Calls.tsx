@@ -7,12 +7,12 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { createCallIceAction, getCallConfigAction } from "@/app/app/messages/actions";
 import { Avatar } from "@/components/ui/Avatar";
 import { CallController, type CallView } from "@/lib/calls/call";
-import { CallVideo } from "./CallVideo";
+import { CallScreen, CallStatus, IncomingCall } from "./CallScreen";
 import { openDescription, sealDescription } from "@/lib/calls/signature";
 import { device, trustsPeerKey } from "@/lib/e2e/client";
 import { generateUuid } from "@/lib/messaging/useRealtimeSocket";
 import { useMessaging } from "@/lib/messaging/useMessaging";
-import { startRinging, unlockSounds } from "@/lib/sounds";
+import { playPop, startRinging, unlockSounds } from "@/lib/sounds";
 
 interface Calls {
   enabled: boolean;
@@ -24,60 +24,6 @@ interface Calls {
 const CallsContext = createContext<Calls | null>(null);
 /** Null outside the app shell. */
 export const useCalls = () => useContext(CallsContext);
-
-const STATE_TEXT = { calling: "Calling…", ringing: "Ringing", incoming: "Ringing", connecting: "Connecting…" } as const;
-
-function Timer({ since }: { since: number }) {
-  const [now, setNow] = useState(since);
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 500);
-    return () => window.clearInterval(id);
-  }, []);
-  const s = Math.max(0, Math.floor((now - since) / 1000));
-  return (
-    <span className="call__timer">
-      {Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}
-    </span>
-  );
-}
-
-function Incoming({ name, avatar, avatarName, onAccept, onDecline }: { name: string; avatar?: string | null; avatarName: string; onAccept: () => void; onDecline: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    ref.current?.showModal();
-    // On the dialog itself: a stray Enter must neither answer nor hang up.
-    ref.current?.focus();
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      className="call-incoming"
-      tabIndex={-1}
-      aria-labelledby="call-incoming-name"
-      aria-describedby="call-incoming-note"
-      onCancel={(e) => {
-        e.preventDefault();
-        onDecline();
-      }}
-    >
-      <span className="call-incoming__ring">
-        <Avatar src={avatar} alt={avatarName} size="2xl" />
-      </span>
-      <h2 id="call-incoming-name">{name}</h2>
-      <p id="call-incoming-note" className="muted">
-        Incoming call. Your camera stays off until you turn it on.
-      </p>
-      <div className="call__actions">
-        <button type="button" className="btn call__end" onClick={onDecline}>
-          Decline
-        </button>
-        <button type="button" className="btn btn--primary" onClick={onAccept}>
-          Accept
-        </button>
-      </div>
-    </dialog>
-  );
-}
 
 /** Holds the one call of this tab above the pages, so it survives moving between chats. */
 export function CallProvider({ userId, children }: { userId: string; children: ReactNode }) {
@@ -95,9 +41,10 @@ export function CallProvider({ userId, children }: { userId: string; children: R
     const controller = new CallController({
       me: userId,
       send: sendCall,
-      media: () => navigator.mediaDevices.getUserMedia({ audio: true }),
+      media: () =>
+        navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }),
       camera: async (facingMode) => {
-        const video = { facingMode, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { max: 24 } };
+        const video = { facingMode, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
         return (await navigator.mediaDevices.getUserMedia({ video })).getVideoTracks()[0]!;
       },
       screen: async () =>
@@ -146,6 +93,15 @@ export function CallProvider({ userId, children }: { userId: string; children: R
     if (phase === "ringing") return startRinging("ringback");
   }, [phase]);
 
+  // A pop when it is picked up and when it ends. Unanswered rings here just stop.
+  const lastPhase = useRef<typeof phase>(undefined);
+  useEffect(() => {
+    const before = lastPhase.current;
+    lastPhase.current = phase;
+    if (phase === "connecting") playPop("picked");
+    else if ((!phase || phase === "ended") && before && before !== "incoming" && before !== "ended") playPop("ended");
+  }, [phase]);
+
   useEffect(() => {
     const el = audio.current;
     if (!el) return;
@@ -159,8 +115,9 @@ export function CallProvider({ userId, children }: { userId: string; children: R
   const callId = view?.callId;
   // Shrunk for this call only: the next one opens full.
   const [smallFor, setSmallFor] = useState<string | null>(null);
-  const small = view?.phase === "active" && smallFor === callId;
-  const hasVideo = !small && view?.phase === "active" && (view.sending !== "off" || view.receiving !== "off");
+  const small = !!callId && smallFor === callId;
+  const person = { name, avatar: peer?.avatarUrl, avatarName: peer ? ownName(peer) : name };
+  const hear = () => void audio.current?.play().then(() => setBlocked(false), () => {});
   // Phones can watch a screen but not share one; they can flip the camera.
   const touch = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
   const canShare = !touch && typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
@@ -179,41 +136,42 @@ export function CallProvider({ userId, children }: { userId: string; children: R
       {children}
       <audio ref={audio} autoPlay />
       {view?.phase === "incoming" && (
-        <Incoming
-          name={name}
-          avatarName={peer ? ownName(peer) : name}
-          avatar={peer?.avatarUrl}
+        <IncomingCall
+          key={view.callId}
+          {...person}
           onAccept={() => {
             unlockSounds();
             void calls?.accept();
           }}
-          onDecline={() => calls?.decline()}
+          onDecline={() => {
+            playPop("ended");
+            calls?.decline();
+          }}
         />
       )}
-      {view && view.phase !== "incoming" && (
-        <section className={`call-bar${hasVideo ? " call-bar--video" : ""}${small ? " call-bar--small" : ""}`} aria-label="Call">
-          {hasVideo && (
-            <CallVideo
-              name={name}
-              remote={view.receiving === "off" ? null : remoteVideo}
-              local={localVideo}
-              mirror={view.sending === "camera" && view.facing === "user"}
-            />
-          )}
-          {view.sending === "screen" && view.phase === "active" && (
-            <p className="call__sharing" role="status">
-              You are sharing your screen
-            </p>
-          )}
+      {view && view.phase !== "incoming" && !small && (
+        <CallScreen
+          key={view.callId}
+          {...person}
+          view={view}
+          callee={view.callee}
+          remote={remoteVideo}
+          local={localVideo}
+          touch={touch}
+          canShare={canShare}
+          onHear={blocked && remote ? hear : undefined}
+          onMute={() => calls?.toggleMute()}
+          onShow={(kind, facing) => void calls?.show(kind, facing)}
+          onShrink={() => setSmallFor(view.callId)}
+          onEnd={() => calls?.hangUp()}
+        />
+      )}
+      {view && small && (
+        <section className="call-bar" aria-label="Call">
           {/* Shrunk, your own picture is hidden: never let the camera run unseen. */}
-          {small && view.sending === "camera" && (
+          {view.phase !== "ended" && (view.sending !== "off" || view.preview) && (
             <p className="call__sharing" role="status">
-              Your camera is on
-            </p>
-          )}
-          {view.receiving === "screen" && view.phase === "active" && !small && (
-            <p className="call__sharing" role="status">
-              {name} is sharing their screen
+              {view.sending === "screen" ? "You are sharing your screen" : "Your camera is on"}
             </p>
           )}
           {view.weak && view.phase === "active" && (
@@ -221,75 +179,29 @@ export function CallProvider({ userId, children }: { userId: string; children: R
               Weak connection
             </p>
           )}
-          {view.notice && view.phase === "active" && (
-            <p className="call__sharing" role="status">
-              {view.notice}
-            </p>
-          )}
-          <Avatar src={peer?.avatarUrl} alt={peer ? ownName(peer) : name} size="lg" />
+          <Avatar src={person.avatar} alt={person.avatarName} size="lg" />
           <span className="call-bar__who">
             <Link href={`/app/c/${view.conversationId}`} className="person__name">
               {name}
             </Link>
             <span className="person__note">
-              {view.phase === "active" && view.since ? (
-                <Timer since={view.since} />
-              ) : (
-                <span role="status">{view.phase === "ended" ? view.message : STATE_TEXT[view.phase as keyof typeof STATE_TEXT]}</span>
-              )}
+              <CallStatus view={view} />
             </span>
           </span>
-          {view.phase === "active" && (
-            <button type="button" className="btn btn--ghost btn--sm" aria-expanded={!small} onClick={() => setSmallFor(small ? null : view.callId)}>
-              {small ? "More" : "Shrink"}
-            </button>
-          )}
           {view.phase !== "ended" && (
             <span className="call__actions">
               {blocked && remote && (
-                <button
-                  type="button"
-                  className="btn btn--primary btn--sm"
-                  onClick={() => void audio.current?.play().then(() => setBlocked(false), () => {})}
-                >
+                <button type="button" className="btn btn--primary btn--sm" onClick={hear}>
                   Tap to hear
                 </button>
               )}
+              <button type="button" className="btn btn--ghost btn--sm" aria-expanded={false} onClick={() => setSmallFor(null)}>
+                More
+              </button>
               <button type="button" className="btn btn--ghost btn--sm" aria-pressed={view.muted} onClick={() => calls?.toggleMute()}>
                 {view.muted ? "Unmute" : "Mute"}
               </button>
-              {view.phase === "active" && !small && (
-                <>
-                  <button
-                    type="button"
-                    className="btn btn--ghost btn--sm"
-                    aria-pressed={view.sending === "camera"}
-                    onClick={() => void calls?.show(view.sending === "camera" ? "off" : "camera")}
-                  >
-                    {view.sending === "camera" ? "Camera off" : "Camera"}
-                  </button>
-                  {touch && view.sending === "camera" && (
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      onClick={() => void calls?.show("camera", view.facing === "user" ? "environment" : "user")}
-                    >
-                      Flip
-                    </button>
-                  )}
-                  {canShare && (
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      aria-pressed={view.sending === "screen"}
-                      onClick={() => void calls?.show(view.sending === "screen" ? "off" : "screen")}
-                    >
-                      {view.sending === "screen" ? "Stop sharing" : "Share screen"}
-                    </button>
-                  )}
-                </>
-              )}
-              <button type="button" className="btn btn--sm call__end" autoFocus onClick={() => calls?.hangUp()}>
+              <button type="button" className="btn btn--sm call__end" onClick={() => calls?.hangUp()}>
                 End
               </button>
             </span>

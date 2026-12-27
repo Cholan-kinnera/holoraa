@@ -69,9 +69,9 @@ test.describe("M17a: voice calls", () => {
     }
 
     const call = a.getByRole("button", { name: `Call ${B.displayName}`, exact: true });
-    const barA = a.getByRole("region", { name: "Call", exact: true });
-    const barB = b.getByRole("region", { name: "Call", exact: true });
-    const incoming = b.getByRole("dialog", { name: A.displayName });
+    const barA = a.locator(".call-bar, .call-screen[aria-label^='Call with']");
+    const barB = b.locator(".call-bar, .call-screen[aria-label^='Call with']");
+    const incoming = b.getByRole("dialog", { name: A.displayName, exact: true });
 
     await call.click();
     await expect(barA).toContainText("Ringing");
@@ -119,7 +119,10 @@ test.describe("M17a: voice calls", () => {
 
     await barA.getByRole("button", { name: "Mute" }).click();
     await expect(barA.getByRole("button", { name: "Unmute" })).toHaveAttribute("aria-pressed", "true");
-    // The call stays while moving around the app.
+    // Shrunk, it keeps the essentials and stays while moving around the app.
+    await barA.getByRole("button", { name: "Shrink" }).click();
+    await expect(barA.getByRole("button", { name: "Camera", exact: true })).toHaveCount(0);
+    await expect(barA.getByRole("button", { name: "End" })).toBeVisible();
     await a.locator('a[href="/app/notifications"]:visible').first().click();
     await a.waitForURL(/\/app\/notifications$/);
     await expect(barA.locator(".call__timer")).toBeVisible();
@@ -127,10 +130,7 @@ test.describe("M17a: voice calls", () => {
       await a.screenshot({ path: `${shots}/m17a-active-desktop.png` });
       await b.screenshot({ path: `${shots}/m17a-active-phone.png` });
     }
-    // Shrunk, it keeps the essentials; its name leads back to the chat.
-    await barA.getByRole("button", { name: "Shrink" }).click();
-    await expect(barA.getByRole("button", { name: "Camera", exact: true })).toHaveCount(0);
-    await expect(barA.getByRole("button", { name: "End" })).toBeVisible();
+    // Its name leads back to the chat.
     if (shots) await a.screenshot({ path: `${shots}/m19c-small-desktop.png` });
     await barA.getByRole("link", { name: B.displayName }).click();
     await a.waitForURL(new RegExp(`/app/c/${conv}$`));
@@ -165,6 +165,12 @@ test.describe("M17a: voice calls", () => {
 
     // A video call: the caller's camera comes on, the other person's does not.
     await a.getByRole("button", { name: `Video call ${B.displayName}` }).click();
+    await expect(barA).toContainText("Ringing");
+    await expect(barA.getByLabel("What you are showing")).toBeVisible(); // my own camera while it rings
+    if (shots) {
+      await a.waitForTimeout(600); // let the first frame paint
+      await a.screenshot({ path: `${shots}/m19h-video-ringing-desktop.png` });
+    }
     await incoming.getByRole("button", { name: "Accept" }).click();
     await expect(barA.getByRole("button", { name: "Camera off" })).toBeVisible();
     await expect(barB.locator("video").first()).toBeVisible();

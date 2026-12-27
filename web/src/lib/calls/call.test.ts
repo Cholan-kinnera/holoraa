@@ -18,7 +18,7 @@ function fakes() {
     onopen: null as (() => void) | null,
     onmessage: null as ((e: { data: unknown }) => void) | null,
   };
-  const videoTrack = { stop: vi.fn(), onended: null as (() => void) | null };
+  const videoTrack = { readyState: "live", stop: vi.fn(), onended: null as (() => void) | null };
   const pc = {
     connectionState: "new",
     iceGatheringState: "complete",
@@ -65,7 +65,7 @@ function fakes() {
     pc.connectionState = s;
     pc.onconnectionstatechange?.();
   };
-  return { calls, deps, pc, track, sender, channel, videoTrack, sent, from, state, view: () => view };
+  return { calls, deps, pc, stream, track, sender, channel, videoTrack, sent, from, state, view: () => view };
 }
 
 const tick = () => vi.advanceTimersByTimeAsync(0);
@@ -191,19 +191,93 @@ describe("CallController", () => {
   it("a video call turns on the caller's camera once, when connected", async () => {
     const f = fakes();
     await f.calls.start("conv", "peer", true);
+    expect(f.view()).toMatchObject({ phase: "ringing", preview: true, sending: "off" }); // only I see it
     f.from("peer", "accept");
     await tick();
-    expect(f.deps.camera).not.toHaveBeenCalled();
+    expect(f.sender.replaceTrack).not.toHaveBeenCalled();
     f.state("connected");
     await tick();
     expect(f.view()?.sending).toBe("camera");
-    expect(f.sender.setParameters).toHaveBeenLastCalledWith({ encodings: [{ maxBitrate: 800_000 }] });
+    expect(f.sender.setParameters).toHaveBeenLastCalledWith({ encodings: [{ maxBitrate: 1_500_000 }] });
     await f.calls.show("off");
     f.state("disconnected");
     f.state("connected");
     await tick();
     expect(f.view()?.sending).toBe("off");
     expect(f.deps.camera).toHaveBeenCalledTimes(1);
+  });
+
+  it("a camera turned off while ringing stays off, and one still on stops with the call", async () => {
+    const f = fakes();
+    await f.calls.start("conv", "peer", true);
+    await f.calls.show("off");
+    expect(f.videoTrack.stop).toHaveBeenCalled();
+    f.from("peer", "accept");
+    await tick();
+    f.state("connected");
+    await tick();
+    expect(f.view()).toMatchObject({ sending: "off", preview: false });
+    expect(f.sender.replaceTrack).not.toHaveBeenCalled();
+
+    const g = fakes();
+    await g.calls.start("conv", "peer", true);
+    g.calls.hangUp();
+    expect(g.videoTrack.stop).toHaveBeenCalled();
+    expect(g.deps.onLocalVideo).toHaveBeenLastCalledWith(null);
+  });
+
+  it("holds on to one camera when it is tapped while the microphone is asked for", async () => {
+    const setup = () => {
+      const f = fakes();
+      const tracks: { readyState: string; stop: ReturnType<typeof vi.fn> }[] = [];
+      f.deps.camera.mockImplementation(async () => {
+        const t = { readyState: "live", stop: vi.fn(), onended: null };
+        tracks.push(t);
+        return t as unknown as MediaStreamTrack;
+      });
+      let allow = () => {};
+      f.deps.media.mockImplementationOnce(() => new Promise((resolve) => (allow = () => resolve(f.stream))));
+      const started = f.calls.start("conv", "peer", true);
+      return { f, tracks, mic: async () => (allow(), await started) };
+    };
+    const on = setup();
+    await on.f.calls.show("camera");
+    await on.mic();
+    on.f.calls.hangUp();
+    expect(on.tracks.length).toBeGreaterThan(0);
+    for (const t of on.tracks) expect(t.stop).toHaveBeenCalled();
+
+    const off = setup();
+    await off.f.calls.show("camera");
+    await off.f.calls.show("off");
+    await off.mic();
+    expect(off.f.view()).toMatchObject({ phase: "ringing", preview: false });
+    expect(off.tracks).toHaveLength(1);
+  });
+
+  it("asks for the camera again when it was lost while ringing", async () => {
+    const f = fakes();
+    await f.calls.start("conv", "peer", true);
+    f.from("peer", "accept");
+    await tick();
+    f.videoTrack.readyState = "ended";
+    f.state("connected");
+    await tick();
+    expect(f.deps.camera).toHaveBeenCalledTimes(2);
+  });
+
+  it("the callee gets its connection ready once, before the offer", async () => {
+    const f = fakes();
+    f.from("peer", "invite");
+    await f.calls.accept();
+    expect(f.deps.ice).not.toHaveBeenCalled(); // the server gives relays only after it took the answer
+    f.from("me", "accept");
+    await tick();
+    expect(f.deps.peer).toHaveBeenCalledTimes(1);
+    f.from("peer", "offer", { data: "x" });
+    await tick();
+    expect(f.deps.ice).toHaveBeenCalledTimes(1);
+    expect(kinds(f.sent)).toEqual(["accept", "answer"]);
   });
 
   it("turns the camera and screen share on only when connected, capped, and off again", async () => {
@@ -218,7 +292,7 @@ describe("CallController", () => {
 
     await f.calls.show("camera");
     expect(f.sender.replaceTrack).toHaveBeenLastCalledWith(f.videoTrack);
-    expect(f.sender.setParameters).toHaveBeenLastCalledWith({ encodings: [{ maxBitrate: 800_000 }] });
+    expect(f.sender.setParameters).toHaveBeenLastCalledWith({ encodings: [{ maxBitrate: 1_500_000 }] });
     expect(f.channel.send).toHaveBeenLastCalledWith("camera");
 
     await f.calls.show("screen");
@@ -348,9 +422,23 @@ describe("CallController", () => {
     await vi.advanceTimersByTimeAsync(RELAY_SETTLE_MS);
     expect(kinds(f.sent)).toEqual(["invite"]);
     f.pc.found({ candidate: { type: "relay" } });
-    await vi.advanceTimersByTimeAsync(RELAY_SETTLE_MS);
+    await vi.advanceTimersByTimeAsync(RELAY_SETTLE_MS - 1);
+    expect(kinds(f.sent)).toEqual(["invite"]); // over TCP: a moment for a faster one
+    await vi.advanceTimersByTimeAsync(1);
     expect(kinds(f.sent)).toEqual(["invite", "offer"]);
     await vi.advanceTimersByTimeAsync(GATHER_TIMEOUT_MS);
+    expect(kinds(f.sent)).toEqual(["invite", "offer"]);
+  });
+
+  it("goes at once with a relay route over UDP", async () => {
+    const f = fakes();
+    f.pc.iceGatheringState = "gathering";
+    await f.calls.start("conv", "peer");
+    f.from("peer", "accept");
+    await tick();
+    f.pc.found({ candidate: { type: "relay", relayProtocol: "tls" } });
+    f.pc.found({ candidate: { type: "relay", relayProtocol: "udp" } });
+    await vi.advanceTimersByTimeAsync(50);
     expect(kinds(f.sent)).toEqual(["invite", "offer"]);
   });
 

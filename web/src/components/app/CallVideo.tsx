@@ -11,27 +11,34 @@ function Video({ track, className, label }: { track: MediaStreamTrack; className
   return <video ref={ref} className={className} aria-label={label} autoPlay playsInline muted />;
 }
 
+/** Fills the call screen: them, with me in the corner, or me alone while it rings. */
 export function CallVideo({
   name,
   remote,
   local,
+  screen,
+  fill,
   mirror,
 }: {
   name: string;
   remote: MediaStreamTrack | null;
   local: MediaStreamTrack | null;
+  /** A shared screen must not be cropped. */
+  screen: boolean;
+  /** Nobody else to show yet: my picture takes the whole screen. */
+  fill: boolean;
   mirror: boolean;
 }) {
   return (
-    <div className="call-video">
-      {remote && <Video track={remote} className="call-video__remote" label={`Video from ${name}`} />}
+    <>
+      {remote && <Video track={remote} className={`call-video__remote${screen ? " call-video__remote--screen" : ""}`} label={`Video from ${name}`} />}
       {local && (
         <Video
           track={local}
-          className={`call-video__local${mirror ? " call-video__local--mirror" : ""}`}
+          className={`call-video__local${fill ? " call-video__local--fill" : ""}${mirror ? " call-video__local--mirror" : ""}`}
           label="What you are showing"
         />
       )}
-    </div>
+    </>
   );
 }
