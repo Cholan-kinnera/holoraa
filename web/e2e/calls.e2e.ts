@@ -31,6 +31,40 @@ const inboundBytes = (page: Page, kind: "audio" | "video") =>
     return bytes;
   }, kind);
 
+const voiceSettings = (page: Page) =>
+  page.evaluate(async () => {
+    let settings = "";
+    for (const pc of (window as unknown as { __peers: RTCPeerConnection[] }).__peers) {
+      const stats = await pc.getStats();
+      stats.forEach((s) => {
+        if (s.type === "outbound-rtp" && s.kind === "audio") settings = stats.get(s.codecId)?.sdpFmtpLine ?? "";
+      });
+    }
+    return settings;
+  });
+
+/** The average packet size in each of four half seconds of the test's beeping microphone. */
+const voiceSizes = (page: Page) =>
+  page.evaluate(async () => {
+    const pc = (window as unknown as { __peers: RTCPeerConnection[] }).__peers.at(-1)!;
+    const look = async () => {
+      let at = { bytes: 0, packets: 0 };
+      (await pc.getStats()).forEach((s) => {
+        if (s.type === "outbound-rtp" && s.kind === "audio") at = { bytes: s.bytesSent, packets: s.packetsSent };
+      });
+      return at;
+    };
+    const sizes = new Set<number>();
+    let before = await look();
+    for (let i = 0; i < 4; i += 1) {
+      await new Promise((r) => setTimeout(r, 500));
+      const now = await look();
+      sizes.add((now.bytes - before.bytes) / (now.packets - before.packets));
+      before = now;
+    }
+    return [...sizes];
+  });
+
 test.describe("M17a: voice calls", () => {
   let stack: LocalTestStack;
 
@@ -85,6 +119,23 @@ test.describe("M17a: voice calls", () => {
     for (const bar of [barA, barB]) await expect(bar.locator(".call__timer")).toHaveText(/0:0[1-9]/);
     for (const page of [a, b]) await expect.poll(() => inboundBytes(page, "audio")).toBeGreaterThan(0);
 
+    // The same six pictures on both screens, and voice packets of one size.
+    const codes = await Promise.all([barA, barB].map((bar) => bar.getByRole("list", { name: "Check code" }).getByRole("listitem").allInnerTexts()));
+    expect(codes[0]).toHaveLength(6);
+    expect(codes[1]).toEqual(codes[0]);
+    for (const page of [a, b]) expect(await voiceSettings(page)).toMatch(/cbr=1/);
+    for (const page of [a, b]) expect(await voiceSizes(page)).toHaveLength(1);
+    if (shots) {
+      await a.screenshot({ path: `${shots}/m20b-code-desktop.png` });
+      await b.screenshot({ path: `${shots}/m20b-code-phone.png` });
+    }
+    // Sideways, everything still fits.
+    await b.setViewportSize({ width: 640, height: 320 });
+    await expect(b.getByRole("list", { name: "Check code" })).toBeInViewport({ ratio: 1 });
+    await expect(barB.getByRole("button", { name: "End", exact: true })).toBeInViewport({ ratio: 1 });
+    if (shots) await b.screenshot({ path: `${shots}/m20b-code-sideways.png` });
+    await b.setViewportSize({ width: 360, height: 740 });
+
     // Camera: each side sees the other; then a shared screen in its place.
     const picture = (bar: typeof barA, from: string) => bar.getByLabel(`Video from ${from}`);
     const playing = (bar: typeof barA, from: string) =>
@@ -117,7 +168,7 @@ test.describe("M17a: voice calls", () => {
     const phone = b.viewportSize()!;
     await b.setViewportSize({ width: 320, height: 640 });
     const bar = (await barB.boundingBox())!;
-    for (const part of [barB.locator(".call-bar__sharing"), barB.getByRole("button", { name: "End" })]) {
+    for (const part of [barB.locator(".call-bar__sharing"), barB.getByRole("button", { name: "End", exact: true })]) {
       const box = (await part.boundingBox())!;
       expect(box.width).toBeGreaterThan(20);
       expect(box.x + box.width).toBeLessThanOrEqual(bar.x + bar.width);
@@ -134,7 +185,7 @@ test.describe("M17a: voice calls", () => {
     // Shrunk, it keeps the essentials and stays while moving around the app.
     await barA.getByRole("button", { name: "Shrink" }).click();
     await expect(barA.getByRole("button", { name: "Camera", exact: true })).toHaveCount(0);
-    await expect(barA.getByRole("button", { name: "End" })).toBeVisible();
+    await expect(barA.getByRole("button", { name: "End", exact: true })).toBeVisible();
     await a.locator('a[href="/app/notifications"]:visible').first().click();
     await a.waitForURL(/\/app\/notifications$/);
     await expect(barA.locator(".call__timer")).toBeVisible();
@@ -147,7 +198,7 @@ test.describe("M17a: voice calls", () => {
     await barA.getByRole("link", { name: B.displayName }).click();
     await a.waitForURL(new RegExp(`/app/c/${conv}$`));
     await expect(barA.locator(".call__timer")).toBeVisible();
-    await barA.getByRole("button", { name: "End" }).click();
+    await barA.getByRole("button", { name: "End", exact: true }).click();
     await expect(barA).toBeHidden();
     await expect(barB).toContainText("Call ended");
 
@@ -165,7 +216,7 @@ test.describe("M17a: voice calls", () => {
     // Cancelled before an answer: a missed call for Bob.
     await call.click();
     await expect(incoming).toBeVisible();
-    await barA.getByRole("button", { name: "End" }).click();
+    await barA.getByRole("button", { name: "End", exact: true }).click();
     await expect(incoming).toBeHidden();
     await expect(linesA).toHaveText([/Call, /, /Call declined/, /No answer.*Call again/]);
     await expect(linesB).toHaveText([/Call, /, /You declined a call/, /Missed call from Alice Calls.*Call back/]);
@@ -188,7 +239,7 @@ test.describe("M17a: voice calls", () => {
     await expect(barB.locator("video").first()).toBeVisible();
     await expect(barB.getByRole("button", { name: "Camera", exact: true })).toBeVisible();
     if (shots) await b.screenshot({ path: `${shots}/m19f-video-phone.png` });
-    await barA.getByRole("button", { name: "End" }).click();
+    await barA.getByRole("button", { name: "End", exact: true }).click();
     await expect(barB).toBeHidden();
     if (shots) {
       await a.screenshot({ path: `${shots}/m19f-desktop.png` });
@@ -197,7 +248,7 @@ test.describe("M17a: voice calls", () => {
     await b.reload(); // back to the last missed call's line
     await linesB.last().getByRole("button", { name: "Call back" }).click();
     await expect(barB).toContainText("Ringing");
-    await barB.getByRole("button", { name: "End" }).click();
+    await barB.getByRole("button", { name: "End", exact: true }).click();
     await b.goto("/app/notifications");
     await expect(b.getByText("called you (missed call)")).toBeVisible();
     if (shots) await b.screenshot({ path: `${shots}/m17a-missed-phone.png` });

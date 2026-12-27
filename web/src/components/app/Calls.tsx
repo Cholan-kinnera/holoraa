@@ -9,6 +9,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Maximize2, Mic, MicOff, Monitor, PhoneOff, Video } from "@/components/ui/Icons";
 import { CallController, type CallView } from "@/lib/calls/call";
 import { CallScreen, CallStatus, IncomingCall } from "./CallScreen";
+import { callCode } from "@/lib/calls/privacy";
 import { openDescription, sealDescription } from "@/lib/calls/signature";
 import { device, trustsPeerKey } from "@/lib/e2e/client";
 import { generateUuid } from "@/lib/messaging/useRealtimeSocket";
@@ -59,6 +60,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
       seal: async (context, role, sdp) => sealDescription(await device(), context, role, sdp),
       open: (context, role, data) =>
         openDescription(data, context, role, (key) => trustsPeerKey(userId, context.conversationId, context.from, key)),
+      code: callCode,
       uuid: generateUuid,
       onChange: setView,
       onRemote: setRemote,

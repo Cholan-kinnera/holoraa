@@ -7806,6 +7806,81 @@ body:has(.call-bar) .thread__header {
   text-align: center;
 }
 
+.call-code {
+  align-self: center;
+  width: min(26rem, calc(100% - 2 * var(--space-4)));
+  margin: 0 var(--space-4);
+  padding: var(--space-4);
+  border-radius: 1.25rem;
+  background: rgb(20 24 38 / 0.82);
+  text-align: center;
+  animation: fade-in var(--dur-base) var(--ease-out);
+}
+
+.call-code ul {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.call-code li {
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  color: rgb(255 255 255 / 0.8);
+  overflow-wrap: anywhere;
+}
+
+.call-code li span {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 1.75rem;
+}
+
+/* Sideways phones: one low row, so the buttons stay on the screen. */
+@media (max-height: 30rem) {
+  .call-screen__top {
+    padding-block: calc(var(--space-2) + env(safe-area-inset-top)) var(--space-2);
+  }
+
+  .call-code {
+    width: min(44rem, calc(100% - 2 * var(--space-4)));
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .call-code ul {
+    margin-bottom: var(--space-1);
+  }
+
+  .call-code li span {
+    display: inline;
+    margin-right: 0.25rem;
+    font-size: 1.125rem;
+  }
+
+  .call-code ~ .call-screen__middle {
+    visibility: hidden;
+  }
+}
+
+/* Said once at the start of a video call, then out of the picture. */
+.call-screen__note--hint {
+  animation: hint-out 0.4s 10s forwards;
+}
+
+@keyframes hint-out {
+  to { opacity: 0; }
+}
+
+.call-code p {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: rgb(255 255 255 / 0.8);
+}
+
 .call-screen__hear {
   align-self: center;
   margin-bottom: var(--space-3);
