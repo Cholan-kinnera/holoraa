@@ -7289,6 +7289,18 @@ button.msg-quote {
   cursor: pointer;
 }
 
+.thread__calls {
+  display: flex;
+  flex: none;
+}
+
+/* Two call buttons leave room for the name. */
+@media (max-width: 30rem) {
+  .thread__call {
+    width: 2.25rem;
+  }
+}
+
 .thread__call:disabled {
   opacity: 0.4;
   cursor: default;
@@ -7903,17 +7915,6 @@ button.msg-quote {
 /* Only the messages scroll; a hidden label must not nudge the whole chat. */
 .shell__main:has(.thread) {
   overflow: hidden;
-}
-
-/* On a wide screen the two sides of a chat stay close enough to follow. */
-.thread .thread__list {
-  width: 100%;
-  max-width: 60rem;
-  margin-inline: auto;
-}
-
-.thread .thread__composer {
-  padding-inline: max(var(--space-5), calc((100% - 60rem) / 2));
 }
 
 /* The people row: same rings, same baseline, and room kept for notes. */

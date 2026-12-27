@@ -16,7 +16,7 @@ import type { Media } from "@/lib/messaging/media";
 import { targetKey } from "@/lib/messaging/reply";
 import type { UiMessage } from "@/lib/messaging/state";
 import { Avatar } from "@/components/ui/Avatar";
-import { Phone } from "@/components/ui/Icons";
+import { Phone, Video } from "@/components/ui/Icons";
 import { draftKey } from "@/lib/drafts";
 import type { Conversation, Message } from "@/lib/messaging/flows";
 import type { RealtimeConnectionState } from "@/lib/messaging/realtime-types";
@@ -318,16 +318,28 @@ export function ConversationView({
             </span>
           )}
           {calls?.enabled && conversation.status === "accepted" && (
-            <button
-              type="button"
-              className="thread__call"
-              aria-label={`Call ${peerName}`}
-              title="Voice call"
-              disabled={calls.busy}
-              onClick={() => calls.start(conversationId, peer.id)}
-            >
-              <Phone size={18} />
-            </button>
+            <span className="thread__calls">
+              <button
+                type="button"
+                className="thread__call"
+                aria-label={`Call ${peerName}`}
+                title="Voice call"
+                disabled={calls.busy}
+                onClick={() => calls.start(conversationId, peer.id)}
+              >
+                <Phone size={18} />
+              </button>
+              <button
+                type="button"
+                className="thread__call"
+                aria-label={`Video call ${peerName}`}
+                title="Video call"
+                disabled={calls.busy}
+                onClick={() => calls.start(conversationId, peer.id, true)}
+              >
+                <Video size={18} />
+              </button>
+            </span>
           )}
           <Encryption
             conversationId={conversationId}

@@ -185,6 +185,24 @@ describe("CallController", () => {
     expect(g.track.stop).toHaveBeenCalled();
   });
 
+  it("a video call turns on the caller's camera once, when connected", async () => {
+    const f = fakes();
+    await f.calls.start("conv", "peer", true);
+    f.from("peer", "accept");
+    await tick();
+    expect(f.deps.camera).not.toHaveBeenCalled();
+    f.state("connected");
+    await tick();
+    expect(f.view()?.sending).toBe("camera");
+    expect(f.sender.setParameters).toHaveBeenLastCalledWith({ encodings: [{ maxBitrate: 800_000 }] });
+    await f.calls.show("off");
+    f.state("disconnected");
+    f.state("connected");
+    await tick();
+    expect(f.view()?.sending).toBe("off");
+    expect(f.deps.camera).toHaveBeenCalledTimes(1);
+  });
+
   it("turns the camera and screen share on only when connected, capped, and off again", async () => {
     const f = fakes();
     f.from("peer", "invite");

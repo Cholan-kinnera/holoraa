@@ -68,7 +68,7 @@ test.describe("M17a: voice calls", () => {
       await expect(page.locator('section.thread:visible[data-connection-state="CONNECTED"]')).toBeVisible();
     }
 
-    const call = a.getByRole("button", { name: `Call ${B.displayName}` });
+    const call = a.getByRole("button", { name: `Call ${B.displayName}`, exact: true });
     const barA = a.getByRole("region", { name: "Call", exact: true });
     const barB = b.getByRole("region", { name: "Call", exact: true });
     const incoming = b.getByRole("dialog", { name: A.displayName });
@@ -162,6 +162,21 @@ test.describe("M17a: voice calls", () => {
       await b.screenshot({ path: `${shots}/m19c-lines-phone.png` });
     }
     await expect(barA).toBeHidden();
+
+    // A video call: the caller's camera comes on, the other person's does not.
+    await a.getByRole("button", { name: `Video call ${B.displayName}` }).click();
+    await incoming.getByRole("button", { name: "Accept" }).click();
+    await expect(barA.getByRole("button", { name: "Camera off" })).toBeVisible();
+    await expect(barB.locator("video").first()).toBeVisible();
+    await expect(barB.getByRole("button", { name: "Camera", exact: true })).toBeVisible();
+    if (shots) await b.screenshot({ path: `${shots}/m19f-video-phone.png` });
+    await barA.getByRole("button", { name: "End" }).click();
+    await expect(barB).toBeHidden();
+    if (shots) {
+      await a.screenshot({ path: `${shots}/m19f-desktop.png` });
+      await b.screenshot({ path: `${shots}/m19f-phone.png` });
+    }
+    await b.reload(); // back to the last missed call's line
     await linesB.last().getByRole("button", { name: "Call back" }).click();
     await expect(barB).toContainText("Ringing");
     await barB.getByRole("button", { name: "End" }).click();
