@@ -193,6 +193,19 @@ type PushSubscription struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type Report struct {
+	ID               string             `json:"id"`
+	ReporterID       *string            `json:"reporter_id"`
+	ReportedID       *string            `json:"reported_id"`
+	ReportedUsername string             `json:"reported_username"`
+	Reason           string             `json:"reason"`
+	Note             string             `json:"note"`
+	Messages         []byte             `json:"messages"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	AnnouncedAt      pgtype.Timestamptz `json:"announced_at"`
+	ResolvedAt       pgtype.Timestamptz `json:"resolved_at"`
+}
+
 type Session struct {
 	ID                string             `json:"id"`
 	UserID            string             `json:"user_id"`

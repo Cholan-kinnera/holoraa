@@ -14,6 +14,9 @@ export async function AccountSection() {
         <AvatarPicker user={user} />
         <ProfileForm user={user} />
       </div>
+      <p className="muted account-id">
+        Account ID: <code>{user.id}</code>
+      </p>
       <DeleteAccount username={user.username} userId={user.id} />
     </>
   );

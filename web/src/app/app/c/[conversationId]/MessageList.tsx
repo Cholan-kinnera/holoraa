@@ -83,6 +83,7 @@ export function MessageList({
   onReply,
   onReact,
   onKeep,
+  onReport,
   reactions,
   plain = false,
   notices,
@@ -102,6 +103,7 @@ export function MessageList({
   onReact?: (message: UiMessage, emoji: string | null) => void;
   reactions?: ReactionsByMessage;
   onKeep?: (message: UiMessage) => void;
+  onReport?: (message: UiMessage) => void;
   /** Show `content` as is, without decryption (the landing page demo). */
   plain?: boolean;
   /** Lines about changes to the chat, oldest first. */
@@ -121,9 +123,9 @@ export function MessageList({
   const newestNotice = notices?.at(-1)?.id;
   // The message whose menu (or emoji bar) is open.
   const [menu, setMenu] = useState<OpenMenu | null>(null);
-  const latest = useRef({ onRetry, onDelete, onReply, onReact, onKeep });
+  const latest = useRef({ onRetry, onDelete, onReply, onReact, onKeep, onReport });
   useLayoutEffect(() => {
-    latest.current = { onRetry, onDelete, onReply, onReact, onKeep };
+    latest.current = { onRetry, onDelete, onReply, onReact, onKeep, onReport };
   });
   const act = useMemo<Actions>(
     () => ({
@@ -133,11 +135,15 @@ export function MessageList({
       reply: (m) => latest.current.onReply?.(m),
       react: (m, emoji) => latest.current.onReact?.(m, emoji),
       keep: (m) => latest.current.onKeep?.(m),
+      report: (m) => latest.current.onReport?.(m),
     }),
     [],
   );
-  const [retry, remove, reply, react, keep] = [!!onRetry, !!onDelete, !!onReply, !!onReact, !!onKeep];
-  const can = useMemo<Abilities>(() => ({ retry, remove, reply, react, keep }), [retry, remove, reply, react, keep]);
+  const [retry, remove, reply, react, keep, report] = [!!onRetry, !!onDelete, !!onReply, !!onReact, !!onKeep, !!onReport];
+  const can = useMemo<Abilities>(
+    () => ({ retry, remove, reply, react, keep, report }),
+    [retry, remove, reply, react, keep, report],
+  );
   const hold = useMemo(() => (m: UiMessage) => act.setMenu({ id: m.id, kind: "all" }), [act]);
   const heart = useMemo(() => (m: UiMessage) => act.react(m, "❤️"), [act]);
   const gestures = useMessageGestures({
@@ -235,6 +241,7 @@ interface Actions {
   reply: (message: UiMessage) => void;
   react: (message: UiMessage, emoji: string | null) => void;
   keep: (message: UiMessage) => void;
+  report: (message: UiMessage) => void;
 }
 
 interface Abilities {
@@ -243,6 +250,7 @@ interface Abilities {
   reply: boolean;
   react: boolean;
   keep: boolean;
+  report: boolean;
 }
 
 /** Same people, same messages, same reactions: nothing to draw again. */
@@ -273,7 +281,7 @@ const MessageGroup = memo(function MessageGroup({
         return (
           <li className={item.mine ? "msg-group msg-group--mine" : "msg-group"}>
             {item.messages.map((m) => {
-              const actionable = !plain && usable(m) && (can.reply || can.react || can.remove);
+              const actionable = !plain && usable(m) && (can.reply || can.react || can.remove || can.report);
               return (
               <Fragment key={m.clientMessageId}>
                 <div className="msg-row" data-message={m.id} {...(actionable ? gestures.row(m) : {})}>
@@ -348,6 +356,7 @@ const MessageGroup = memo(function MessageGroup({
                       onReply={can.reply ? () => act.reply(m) : undefined}
                       onReact={can.react ? (emoji) => act.react(m, emoji) : undefined}
                       onKeep={can.keep && keepable(m) ? () => act.keep(m) : undefined}
+                      onReport={!item.mine && can.report ? () => act.report(m) : undefined}
                       onDelete={item.mine && can.remove ? () => act.remove(m.id) : undefined}
                     />
                   )}

@@ -44,6 +44,9 @@ const (
 	EnvR2AccessKeyID       = "HOLORAA_R2_ACCESS_KEY_ID"
 	EnvR2SecretAccessKey   = "HOLORAA_R2_SECRET_ACCESS_KEY"
 	EnvCallMinutesPerMonth = "HOLORAA_CALL_MINUTES_PER_MONTH"
+
+	// EnvOwnerUserID is the account that may read reports. Unset: nobody can.
+	EnvOwnerUserID = "HOLORAA_OWNER_USER_ID"
 )
 
 // Defaults and limits.
@@ -123,6 +126,8 @@ type Config struct {
 	CallMinutesPerMonth int
 	// The R2 settings are all empty when photos and voice notes are off.
 	R2Endpoint, R2Bucket, R2AccessKeyID, R2SecretAccessKey string
+	// OwnerUserID may read reports; empty means nobody.
+	OwnerUserID string
 }
 
 // CallsEnabled reports whether voice calls work. Production needs the relay, so
@@ -133,6 +138,8 @@ func (c Config) CallsEnabled() bool {
 
 // The key ID goes into a URL path.
 var validTURNKeyID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+var validUserID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
 // Error reports one invalid setting. It deliberately has no value field.
 type Error struct {
@@ -235,6 +242,11 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, &Error{Setting: EnvCallMinutesPerMonth, Reason: fmt.Sprintf("must be a whole number from 1 to %d", maxCallMinutesPerMonth)}
 		}
 		cfg.CallMinutesPerMonth = n
+	}
+
+	cfg.OwnerUserID = strings.ToLower(strings.TrimSpace(getenv(EnvOwnerUserID)))
+	if cfg.OwnerUserID != "" && !validUserID.MatchString(cfg.OwnerUserID) {
+		return Config{}, &Error{Setting: EnvOwnerUserID, Reason: "must be the account ID shown in Settings, Edit profile"}
 	}
 
 	if err := loadR2(&cfg, getenv); err != nil {

@@ -1009,3 +1009,58 @@ export async function createFile(
     return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
   });
 }
+
+// ---------------------------------------------------------------------------
+// Reports (M20a)
+// ---------------------------------------------------------------------------
+interface WriteAuth {
+  origin: string;
+  cookieHeader: string | null;
+  csrfToken: string;
+}
+
+export async function reportUser(
+  client: ApiClient,
+  input: WriteAuth & { username: string; report: components["schemas"]["ReportRequest"] },
+): Promise<FlowResult> {
+  return attempt(async (): Promise<FlowResult> => {
+    const { error, response } = await client.POST("/v1/users/{username}/report", {
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+      params: { path: { username: input.username.trim() } },
+      body: input.report,
+    });
+    if (response.status === 204) return { ok: true };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    if (response.status === 404) return { ok: false, message: "This account no longer exists." };
+    if (response.status === 400 || response.status === 429) {
+      return { ok: false, message: extractErrorDetail(error, MESSAGES.generic) };
+    }
+    return { ok: false, message: response.status === 403 ? MESSAGES.refused : MESSAGES.generic };
+  });
+}
+
+/** `reports` is null for everyone but the owner. */
+export async function listReports(
+  client: ApiClient,
+  input: { cookieHeader: string | null },
+): Promise<FlowResult<{ reports: components["schemas"]["Report"][] | null }>> {
+  return attempt(async (): Promise<FlowResult<{ reports: components["schemas"]["Report"][] | null }>> => {
+    const { data, response } = await client.GET("/v1/reports", { headers: requestHeaders(input.cookieHeader) });
+    if (response.status === 200 && data) return { ok: true, reports: data.reports };
+    if (response.status === 404) return { ok: true, reports: null };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: MESSAGES.generic };
+  });
+}
+
+export async function resolveReport(client: ApiClient, input: WriteAuth & { id: string }): Promise<FlowResult> {
+  return attempt(async (): Promise<FlowResult> => {
+    const { response } = await client.POST("/v1/reports/{id}/resolve", {
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+      params: { path: { id: input.id } },
+    });
+    if (response.status === 204) return { ok: true };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: MESSAGES.generic };
+  });
+}

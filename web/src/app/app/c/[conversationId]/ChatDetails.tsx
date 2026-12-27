@@ -20,12 +20,14 @@ export function ChatDetails({
   tempBusy,
   onToggleTemp,
   onViewProfile,
+  onReport,
   onClose,
 }: {
   conversation: Conversation;
   tempBusy: boolean;
   onToggleTemp: () => void;
   onViewProfile: () => void;
+  onReport: () => void;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -94,6 +96,16 @@ export function ChatDetails({
             </>
           )}
           <ChatPreferenceItems conversation={c} onDone={close} />
+          <button
+            type="button"
+            className="chat-details__danger"
+            onClick={() => {
+              close();
+              onReport();
+            }}
+          >
+            Report
+          </button>
           <Block conversation={c} onDone={close} />
         </div>
       </div>

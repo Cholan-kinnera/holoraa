@@ -35,7 +35,7 @@ Not done from authentication: Google sign-in (M9 slice 3).
 | M21 Spaces | Servers, text and voice channels, invites, roles | Builds on groups and calls |
 | Later | Group calls and group screen share, personal rooms | Group calls need a media server (LiveKit) |
 
-Changed by the owner on 2026-12-27: 24-hour moments (Holos, for everyone who added you), view-once Holoshots, and a page suggesting new people (on by default, with a switch) are now planned, in this order: chat notices and themes (M19a), nicknames and one details panel, call history and call bar, fuller profile and Holories, photos and voice notes, reporting and safety, the suggestions page, Holoshots and Holos, Holo avatars. Reporting ships before suggestions. Still no public posts, feeds, likes or public counts.
+Changed by the owner on 2026-12-27. The order is now: reports (M20a), call check code and constant voice size (M20b), groups (M21), drop-in hangouts in groups (M22), avatars: people and Holo beings (M23), a page suggesting new people, on by default with a switch (M24), people nearby as a list (M25). Later, each with its own plan: view-once Holoshots and 24-hour Holos (for everyone who added you), a map of friends, spaces, the landing page. This replaces the order and numbers from M18 on in the table above. Still no public posts, feeds, likes or public counts.
 
 ## Rules for risky features
 

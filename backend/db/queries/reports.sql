@@ -1,0 +1,40 @@
+-- Queries for reports (M20a).
+
+-- name: ListReportableMessages :many
+-- Which of these messages the reported person really sent to the reporter.
+SELECT m.id, m.created_at
+FROM messages m
+JOIN conversations c ON c.id = m.conversation_id
+WHERE m.id = ANY(@ids::uuid[])
+  AND m.sender_id = @reported_id::uuid
+  AND m.deleted_at IS NULL
+  AND @reporter_id::uuid IN (c.user_a_id, c.user_b_id);
+
+-- name: CreateReport :exec
+INSERT INTO reports (reporter_id, reported_id, reported_username, reason, note, messages)
+VALUES (@reporter_id::uuid, @reported_id::uuid, @reported_username::text, @reason::text, @note::text, @messages::jsonb);
+
+-- name: ShouldAnnounceReports :one
+-- Something new to read, and no email about it in the last hour.
+SELECT (EXISTS (SELECT 1 FROM reports WHERE announced_at IS NULL AND resolved_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM reports WHERE announced_at > now() - interval '1 hour'))::boolean;
+
+-- name: MarkReportsAnnounced :exec
+UPDATE reports SET announced_at = now() WHERE announced_at IS NULL;
+
+-- name: ListReports :many
+SELECT r.id, COALESCE(u.username, '')::text AS reporter_username, COALESCE(t.username, r.reported_username)::text AS reported_username,
+       (r.reported_id IS NULL)::boolean AS account_deleted,
+       r.reason, r.note, r.messages, r.created_at, r.resolved_at
+FROM reports r
+LEFT JOIN users u ON u.id = r.reporter_id
+LEFT JOIN users t ON t.id = r.reported_id
+WHERE r.created_at > now() - interval '90 days'
+ORDER BY (r.resolved_at IS NOT NULL), r.created_at DESC, r.id
+LIMIT 100;
+
+-- name: ResolveReport :execrows
+UPDATE reports SET resolved_at = COALESCE(resolved_at, now()) WHERE id = @id::uuid;
+
+-- name: PurgeOldReports :exec
+DELETE FROM reports WHERE created_at < now() - interval '90 days';

@@ -9,6 +9,7 @@ import { useOptionalMessaging } from "@/lib/messaging/MessagingProvider";
 import { Avatar } from "../ui/Avatar";
 import { FollowButton } from "../ui/FollowButton";
 import { useNotes } from "../app/Notes";
+import { ReportDialog } from "../app/ReportDialog";
 import { useStartChat } from "../app/useStartChat";
 import { X } from "../ui/Icons";
 import { ProfileModalSkeleton } from "../ui/Skeleton";
@@ -54,6 +55,9 @@ function UserProfileModalContent({
   const [opening, setOpening] = useState(false);
   const [blockStep, setBlockStep] = useState<"idle" | "confirm" | "blocked">("idle");
 
+  // "closed" gives focus back to the button that opened it.
+  const [reporting, setReporting] = useState<"no" | "open" | "closed">("no");
+
   // Fetch full profile if opened with a username without full initial user
   const targetUsername = username ?? initialUser?.username;
   useEffect(() => {
@@ -88,6 +92,7 @@ function UserProfileModalContent({
 
   // Outside click and Escape key dismissal
   useEffect(() => {
+    if (reporting === "open") return; // the report has its own ways out
     function handlePointerDown(e: PointerEvent) {
       if (
         modalRef.current &&
@@ -109,7 +114,7 @@ function UserProfileModalContent({
       window.removeEventListener("pointerdown", handlePointerDown);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [onClose]);
+  }, [onClose, reporting]);
 
   async function handleFollowToggle() {
     if (!targetUsername || isPending) return;
@@ -181,6 +186,16 @@ function UserProfileModalContent({
   const note = profile && blockStep !== "blocked" ? notes[profile.id] : undefined;
   const online = Boolean(profile && blockStep !== "blocked" && messaging?.presence[profile.id]?.online);
   const chat = messaging?.conversations.find((c) => c.peer.id === profile?.id && c.status === "accepted");
+
+  if (reporting === "open" && profile) {
+    return (
+      <ReportDialog
+        user={{ id: profile.id, username: profile.username }}
+        onBlocked={() => setBlockStep("blocked")}
+        onClose={() => setReporting("closed")}
+      />
+    );
+  }
 
   return (
     <div
@@ -256,6 +271,11 @@ function UserProfileModalContent({
                 {blockStep === "idle" && (
                   <button type="button" className="btn btn--ghost profile-actions__block" onClick={() => setBlockStep("confirm")}>
                     Block
+                  </button>
+                )}
+                {blockStep === "idle" && profile && (
+                  <button type="button" className="btn btn--ghost profile-actions__block" autoFocus={reporting === "closed"} onClick={() => setReporting("open")}>
+                    Report
                   </button>
                 )}
               </div>

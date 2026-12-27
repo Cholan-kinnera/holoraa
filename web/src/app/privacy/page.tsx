@@ -113,6 +113,20 @@ export default function PrivacyPage() {
           <li>The other person can record a call with other tools.</li>
         </ul>
 
+        <h2>Reports</h2>
+        <ul>
+          <li>
+            If you report someone, we store who reported whom, the reason, your note and up to five of their messages,
+            only if you tick them. Those messages leave the encryption: Holoraa&apos;s owner can read them. Nothing else
+            in the chat becomes readable.
+          </li>
+          <li>Only the owner of Holoraa can read reports. The person you report is not told.</li>
+          <li>
+            Reports are deleted after 90 days. Until then they stay even if a message or account in them is deleted. A
+            deleted reporter is no longer named.
+          </li>
+        </ul>
+
         <h2>What we protect</h2>
         <ul>
           <li>Passwords are stored only as salted hashes.</li>

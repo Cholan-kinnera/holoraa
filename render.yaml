@@ -50,6 +50,8 @@ services:
         sync: false
       - key: HOLORAA_CALL_MINUTES_PER_MONTH # optional, default 10000
         sync: false
+      - key: HOLORAA_OWNER_USER_ID # account ID that may read reports, from Settings, Edit profile
+        sync: false
       - key: HOLORAA_R2_ENDPOINT # https://<account>.r2.cloudflarestorage.com; set all four R2 settings or none
         sync: false
       - key: HOLORAA_R2_BUCKET

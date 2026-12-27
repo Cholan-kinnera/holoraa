@@ -1374,6 +1374,100 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/users/{username}/report:
+    post:
+      operationId: reportUser
+      summary: Report a user
+      description: |
+        Stores a report for the owner to read, deleted after 90 days. The
+        reported person is never told. Each message must be one they sent to
+        the caller; its text is what the caller chose to show, because the
+        server cannot read the original. 10 reports a day.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: username
+          in: path
+          required: true
+          description: The target username, case-insensitive.
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 32
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportRequest" }
+      responses:
+        "204":
+          description: The report was stored.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "415":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/reports:
+    get:
+      operationId: listReports
+      summary: Reports, for the owner
+      description: The newest 100, open ones first. 404 for everyone but the configured owner account.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The reports.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [reports]
+                properties:
+                  reports:
+                    type: array
+                    items: { $ref: "#/components/schemas/Report" }
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/reports/{id}/resolve:
+    post:
+      operationId: resolveReport
+      summary: Mark a report as handled
+      description: 404 for everyone but the configured owner account. Idempotent.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The report.
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: The report is marked as handled.
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/conversations:
     get:
       operationId: listConversations
@@ -2560,6 +2654,51 @@ components:
           format: uri
           maxLength: 1024
           description: The https push service URL the browser issued.
+    ReportReason:
+      type: string
+      enum: [harassment, spam, sexual, violence, underage, impersonation, other]
+    ReportRequest:
+      type: object
+      additionalProperties: false
+      required: [reason, note, messages]
+      properties:
+        reason: { $ref: "#/components/schemas/ReportReason" }
+        note: { type: string, maxLength: 500 }
+        messages:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, text]
+            properties:
+              id: { type: string, format: uuid }
+              text: { type: string, minLength: 1, maxLength: 4000 }
+    Report:
+      type: object
+      additionalProperties: false
+      required: [id, reporterUsername, reportedUsername, accountDeleted, reason, note, messages, createdAt, resolvedAt]
+      properties:
+        id: { type: string, format: uuid }
+        reporterUsername:
+          type: [string, "null"]
+          description: Null once the reporter deleted their account.
+        reportedUsername: { type: string }
+        accountDeleted: { type: boolean }
+        reason: { $ref: "#/components/schemas/ReportReason" }
+        note: { type: string }
+        messages:
+          type: array
+          description: As the reporter gave them, oldest first. The times are the server's.
+          items:
+            type: object
+            additionalProperties: false
+            required: [sentAt, text]
+            properties:
+              sentAt: { type: string, format: date-time }
+              text: { type: string }
+        createdAt: { type: string, format: date-time }
+        resolvedAt: { type: [string, "null"], format: date-time }
     Note:
       type: object
       additionalProperties: false
