@@ -88,7 +88,7 @@ SELECT
     c.id,
     c.type,
     c.status,
-    c.initiated_by,
+    c.initiated_by::uuid AS initiated_by,
     c.last_message_sequence,
     c.created_at,
     c.updated_at,
@@ -142,7 +142,7 @@ SELECT
     c.id,
     c.type,
     c.status,
-    c.initiated_by,
+    c.initiated_by::uuid AS initiated_by,
     c.last_message_sequence,
     c.created_at,
     c.updated_at,
@@ -199,31 +199,31 @@ VALUES ($1, $2);
 -- name: GetConversationMember :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
        receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
-       delivered_sequence, delivered_at, joined_at, pinned, muted
+       delivered_sequence, delivered_at, joined_at, pinned, muted, role, state, joined_sequence
 FROM conversation_members
-WHERE conversation_id = $1 AND user_id = $2;
+WHERE conversation_id = $1 AND user_id = $2 AND state = 'active';
 
 -- name: GetConversationMemberForUpdate :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
        receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
-       delivered_sequence, delivered_at, joined_at, pinned, muted
+       delivered_sequence, delivered_at, joined_at, pinned, muted, role, state, joined_sequence
 FROM conversation_members
-WHERE conversation_id = $1 AND user_id = $2
+WHERE conversation_id = $1 AND user_id = $2 AND state = 'active'
 FOR UPDATE;
 
 -- name: GetConversationMembers :many
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
        receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
-       delivered_sequence, delivered_at, joined_at, pinned, muted
+       delivered_sequence, delivered_at, joined_at, pinned, muted, role, state, joined_sequence
 FROM conversation_members
-WHERE conversation_id = $1
+WHERE conversation_id = $1 AND state = 'active'
 ORDER BY joined_at ASC;
 
 -- name: SetConversationPreferences :execrows
 UPDATE conversation_members
 SET pinned = COALESCE(sqlc.narg('pinned')::boolean, pinned),
     muted = COALESCE(sqlc.narg('muted')::boolean, muted)
-WHERE conversation_id = @conversation_id::uuid AND user_id = @user_id::uuid;
+WHERE conversation_id = @conversation_id::uuid AND user_id = @user_id::uuid AND state = 'active';
 
 -- name: UpdatePrivateReadWatermark :one
 UPDATE conversation_members
@@ -521,7 +521,7 @@ WHERE id = @id::bigint
 -- name: ListActiveConversationIDsForUser :many
 SELECT c.id
 FROM conversations c
-JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = @user_id::uuid
+JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = @user_id::uuid AND cm.state = 'active'
 WHERE c.status IN ('accepted', 'pending')
 ORDER BY c.updated_at DESC;
 
@@ -619,10 +619,10 @@ WHERE m.conversation_id = @conversation_id::uuid AND m.temporary
 RETURNING m.id, m.sequence_num;
 
 -- name: ListPurgeableTemporaryConversations :many
-SELECT DISTINCT c.id, c.user_a_id
+SELECT DISTINCT c.id, c.user_a_id::uuid AS user_a_id
 FROM messages m
 JOIN conversations c ON c.id = m.conversation_id
-WHERE m.temporary
+WHERE m.temporary AND c.type = 'direct'
   AND (m.created_at < now() - interval '24 hours'
     OR (@include_seen::boolean AND EXISTS (
       SELECT 1 FROM conversation_members cm

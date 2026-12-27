@@ -117,6 +117,9 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 				if err := hub.PurgeOldCalls(relayCtx); err != nil {
 					log.ErrorContext(relayCtx, "delete old calls", "error", err.Error())
 				}
+				if err := msgSvc.PurgeEmptyGroups(relayCtx); err != nil {
+					log.ErrorContext(relayCtx, "delete empty groups", "error", err.Error())
+				}
 				if err := reports.Purge(relayCtx); err != nil {
 					log.ErrorContext(relayCtx, "delete old reports", "error", err.Error())
 				}

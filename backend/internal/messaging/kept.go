@@ -24,7 +24,7 @@ func (s *Service) Keep(ctx context.Context, callerID, convID, messageID string) 
 	if !IsValidUUID(messageID) {
 		return &ValidationError{Field: "messageId", Reason: "must be a valid UUID"}
 	}
-	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: conv.UserAID, UserB: conv.UserBID})
+	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: Str(conv.UserAID), UserB: Str(conv.UserBID)})
 	if err != nil {
 		return fmt.Errorf("check block: %w", err)
 	}
@@ -57,9 +57,9 @@ func (s *Service) Unkeep(ctx context.Context, callerID, convID, messageID string
 	if err != nil {
 		return err
 	}
-	peerID := conv.UserAID
+	peerID := Str(conv.UserAID)
 	if peerID == callerID {
-		peerID = conv.UserBID
+		peerID = Str(conv.UserBID)
 	}
 	block, err := s.queries.GetBlockRelationship(ctx, dbstore.GetBlockRelationshipParams{CallerID: callerID, PeerID: peerID})
 	if err != nil {
@@ -106,7 +106,7 @@ func (s *Service) memberConversation(ctx context.Context, callerID, convID strin
 	if err != nil {
 		return none, fmt.Errorf("lookup conv: %w", err)
 	}
-	if callerID != conv.UserAID && callerID != conv.UserBID {
+	if callerID != Str(conv.UserAID) && callerID != Str(conv.UserBID) {
 		return none, ErrNotFound
 	}
 	return conv, nil

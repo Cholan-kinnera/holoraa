@@ -37,11 +37,11 @@ func (s *Service) lockConversation(ctx context.Context, callerID, convID string)
 		if err != nil {
 			return none, fmt.Errorf("lookup conv: %w", err)
 		}
-		if callerID != conv.UserAID && callerID != conv.UserBID {
+		if callerID != Str(conv.UserAID) && callerID != Str(conv.UserBID) {
 			return none, ErrNotFound
 		}
 		if err := qtx.AcquirePairAdvisoryLock(ctx, dbstore.AcquirePairAdvisoryLockParams{
-			UserA: conv.UserAID, UserB: conv.UserBID,
+			UserA: Str(conv.UserAID), UserB: Str(conv.UserBID),
 		}); err != nil {
 			return none, fmt.Errorf("pair lock: %w", err)
 		}
@@ -64,7 +64,7 @@ func insertEvent(ctx context.Context, qtx *dbstore.Queries, conv dbstore.Convers
 	}
 	if _, err := qtx.InsertOutboxEvent(ctx, dbstore.InsertOutboxEventParams{
 		EventType: eventType, ConversationID: conv.ID, Payload: env,
-		TargetUserIds: []string{conv.UserAID, conv.UserBID},
+		TargetUserIds: []string{Str(conv.UserAID), Str(conv.UserBID)},
 	}); err != nil {
 		return fmt.Errorf("insert outbox event: %w", err)
 	}
@@ -79,7 +79,7 @@ func (s *Service) SetTemporary(ctx context.Context, callerID, convID string, ena
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: conv.UserAID, UserB: conv.UserBID})
+	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: Str(conv.UserAID), UserB: Str(conv.UserBID)})
 	if err != nil {
 		return fmt.Errorf("check block: %w", err)
 	}

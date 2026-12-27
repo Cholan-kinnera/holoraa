@@ -63,6 +63,7 @@ type Deps struct {
 	MessageLimiter   *SlidingLimiter
 	AvatarLimiter    *SlidingLimiter
 	ReportLimiter    *SlidingLimiter
+	GroupLimiter     *SlidingLimiter
 	// Uploads and links per day, for each person and for everyone. They keep R2
 	// inside its free million writes and ten million reads a month.
 	FileUploads, AllFileUploads *SlidingLimiter
@@ -94,6 +95,9 @@ func NewRouter(d Deps) http.Handler {
 	}
 	if d.AvatarLimiter == nil {
 		d.AvatarLimiter = NewSlidingLimiter(10, time.Minute)
+	}
+	if d.GroupLimiter == nil {
+		d.GroupLimiter = NewSlidingLimiter(60, time.Hour)
 	}
 	if d.ReportLimiter == nil {
 		d.ReportLimiter = NewSlidingLimiter(10, 24*time.Hour)
@@ -127,6 +131,7 @@ func NewRouter(d Deps) http.Handler {
 		}
 		if d.Messaging != nil {
 			d.registerMessagingRoutes(v1)
+			d.registerGroupRoutes(v1)
 		}
 		if d.Tickets != nil && d.Hub != nil {
 			d.registerRealtimeRoutes(v1)

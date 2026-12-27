@@ -699,7 +699,7 @@ paths:
               required: [clientReactionId, content]
               properties:
                 clientReactionId: { type: string, format: uuid }
-                content: { type: string, maxLength: 8192, description: Encrypted envelope. }
+                content: { type: string, maxLength: 32768, description: Encrypted envelope. }
       responses:
         "204":
           description: Saved.
@@ -1460,6 +1460,249 @@ paths:
       responses:
         "204":
           description: The report is marked as handled.
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/groups:
+    get:
+      operationId: listGroups
+      summary: My groups and invitations
+      description: Groups the caller is in or invited to, newest first. An invitation shows who is there, but no messages, name or picture.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The groups.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [groups]
+                properties:
+                  groups:
+                    type: array
+                    maxItems: 200
+                    items: { $ref: "#/components/schemas/Group" }
+        "401":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/groups/{id}:
+    get:
+      operationId: getGroup
+      summary: One of my groups
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The group.
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The group.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Group" }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/groups/{id}/rosters:
+    get:
+      operationId: listGroupRosters
+      summary: Signed member lists
+      description: The lists after number `after`, oldest first, at most 100. Phones check each against the one before (ADR 0016).
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The group.
+          schema: { type: string, format: uuid }
+        - name: after
+          in: query
+          required: false
+          description: The newest list the caller already has.
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: The lists.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [rosters]
+                properties:
+                  rosters:
+                    type: array
+                    maxItems: 100
+                    items: { $ref: "#/components/schemas/SignedRoster" }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: publishGroupRoster
+      summary: Create a group, or change its people
+      description: >-
+        List number 1 creates the group under the ID the caller chose. Each later one must follow the newest list and
+        come from an admin. Accepted contacts of the caller join at once; others, and anyone who was out, are invited.
+        Repeating the newest list changes nothing.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The group.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignedRoster" }
+      responses:
+        "204":
+          description: The list is in force.
+        "409":
+          description: The list does not follow the newest one, no admin would be left, or the caller is in too many groups.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/groups/{id}/card:
+    put:
+      operationId: setGroupCard
+      summary: Store the encrypted name and picture
+      description: Any member may seal the card again for devices that lack it. Phones only believe what an admin signed inside.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The group.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clientId, content]
+              properties:
+                clientId: { type: string, format: uuid }
+                replaces: { type: [string, "null"], format: uuid, description: The clientId of the card this one takes the place of. Null when there was none. }
+                content: { type: string, minLength: 6, maxLength: 65536, pattern: "^e2e1\\.[A-Za-z0-9_.-]+$" }
+      responses:
+        "204":
+          description: Stored.
+        "409":
+          description: There is a newer card than the one named in `replaces`.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/groups/{id}/join:
+    post:
+      operationId: joinGroup
+      summary: Accept an invitation
+      description: Messages from before are not shown.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The group.
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: The caller is a member.
+        "409":
+          description: The caller is in too many groups.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/groups/{id}/leave:
+    post:
+      operationId: leaveGroup
+      summary: Leave a group or refuse an invitation
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The group.
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: The caller is out.
+        "409":
+          description: The caller is the only admin and others remain.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "400":
+          $ref: "#/components/responses/Problem"
         "401":
           $ref: "#/components/responses/Problem"
         "403":
@@ -2502,7 +2745,7 @@ components:
         content:
           type: string
           minLength: 1
-          maxLength: 32768
+          maxLength: 65536
           description: |
             An end-to-end encrypted envelope ("e2e1." prefix, ADR 0011) that the
             server cannot read. Messages sent before encryption hold plain text.
@@ -2615,7 +2858,7 @@ components:
         content:
           type: string
           minLength: 6
-          maxLength: 32768
+          maxLength: 65536
           pattern: "^e2e1\\.[A-Za-z0-9_.-]+$"
           description: An end-to-end encrypted envelope (ADR 0011). Plain text is refused.
     MarkReadRequest:
@@ -2657,6 +2900,62 @@ components:
     ReportReason:
       type: string
       enum: [harassment, spam, sexual, violence, underage, impersonation, other]
+    SignedRoster:
+      type: object
+      additionalProperties: false
+      description: A member list exactly as an admin's device signed it.
+      required: [body, signature, identityKey]
+      properties:
+        body: { type: string, minLength: 1, maxLength: 4096, description: "JSON text {v, group, n, prev, by, members}." }
+        signature: { type: string, minLength: 86, maxLength: 86, description: Ed25519 over "holoraa/group/v1/roster/" and the body. Base64url. }
+        identityKey: { type: string, minLength: 43, maxLength: 43 }
+    GroupPerson:
+      type: object
+      additionalProperties: false
+      required: [id, username, displayName, avatarUrl, role, state, readSequence, readBaseline]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string }
+        displayName: { type: [string, "null"] }
+        avatarUrl: { type: [string, "null"] }
+        role: { type: string, enum: [admin, member] }
+        state: { type: string, enum: [active, invited] }
+        readSequence: { type: integer, minimum: 0, description: They read up to this message. }
+        readBaseline: { type: integer, minimum: 0, description: Nothing is known about messages up to this one. }
+    Group:
+      type: object
+      additionalProperties: false
+      required: [id, state, role, rosterN, card, people, lastMessageSequence, lastMessage, unreadCount, pinned, muted, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        state: { type: string, enum: [active, invited] }
+        role: { type: string, enum: [admin, member] }
+        rosterN: { type: integer, minimum: 1, description: The newest signed member list. }
+        card:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              description: The encrypted name and picture.
+              required: [senderId, clientId, content]
+              properties:
+                senderId: { type: string, format: uuid }
+                clientId: { type: string, format: uuid }
+                content: { type: string, maxLength: 65536 }
+            - type: "null"
+        people:
+          type: array
+          maxItems: 12
+          items: { $ref: "#/components/schemas/GroupPerson" }
+        lastMessageSequence: { type: integer, minimum: 0 }
+        lastMessage:
+          oneOf:
+            - $ref: "#/components/schemas/MessageSnippet"
+            - type: "null"
+        unreadCount: { type: integer, minimum: 0 }
+        pinned: { type: boolean }
+        muted: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     ReportRequest:
       type: object
       additionalProperties: false

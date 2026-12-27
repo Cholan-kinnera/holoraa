@@ -8,7 +8,11 @@ JOIN conversations c ON c.id = m.conversation_id
 WHERE m.id = ANY(@ids::uuid[])
   AND m.sender_id = @reported_id::uuid
   AND m.deleted_at IS NULL
-  AND @reporter_id::uuid IN (c.user_a_id, c.user_b_id);
+  AND (@reporter_id::uuid IN (c.user_a_id, c.user_b_id)
+    OR (c.type = 'group' AND EXISTS (
+        SELECT 1 FROM conversation_members cm
+        WHERE cm.conversation_id = c.id AND cm.user_id = @reporter_id::uuid AND cm.state <> 'invited'
+          AND cm.joined_sequence < m.sequence_num)));
 
 -- name: CreateReport :exec
 INSERT INTO reports (reporter_id, reported_id, reported_username, reason, note, messages)

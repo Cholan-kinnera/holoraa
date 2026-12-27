@@ -25,7 +25,7 @@ WHERE id IN (
 SELECT d.id, d.user_id, d.identity_key, d.enc_key, d.enc_key_id, d.enc_key_sig, d.created_at, d.last_seen_at
 FROM devices d
 JOIN conversation_members cm ON cm.user_id = d.user_id
-WHERE cm.conversation_id = @conversation_id::uuid
+WHERE cm.conversation_id = @conversation_id::uuid AND cm.state = 'active'
 ORDER BY d.user_id, d.created_at;
 
 -- name: DeleteOwnDevice :execrows

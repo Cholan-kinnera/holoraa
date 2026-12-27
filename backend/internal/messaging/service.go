@@ -493,10 +493,10 @@ func (s *Service) AcceptConversation(ctx context.Context, callerID, convID strin
 	if err != nil {
 		return Conversation{}, fmt.Errorf("get conv: %w", err)
 	}
-	if peek.UserAID != callerID && peek.UserBID != callerID {
+	if Str(peek.UserAID) != callerID && Str(peek.UserBID) != callerID {
 		return Conversation{}, ErrForbidden
 	}
-	if err := qtx.AcquirePairAdvisoryLock(ctx, dbstore.AcquirePairAdvisoryLockParams{UserA: peek.UserAID, UserB: peek.UserBID}); err != nil {
+	if err := qtx.AcquirePairAdvisoryLock(ctx, dbstore.AcquirePairAdvisoryLockParams{UserA: Str(peek.UserAID), UserB: Str(peek.UserBID)}); err != nil {
 		return Conversation{}, fmt.Errorf("pair lock: %w", err)
 	}
 
@@ -507,7 +507,7 @@ func (s *Service) AcceptConversation(ctx context.Context, callerID, convID strin
 	if err != nil {
 		return Conversation{}, fmt.Errorf("lock conv: %w", err)
 	}
-	if conv.UserAID != callerID && conv.UserBID != callerID {
+	if Str(conv.UserAID) != callerID && Str(conv.UserBID) != callerID {
 		return Conversation{}, ErrForbidden
 	}
 	if conv.Status == "accepted" {
@@ -520,10 +520,10 @@ func (s *Service) AcceptConversation(ctx context.Context, callerID, convID strin
 		}
 		return convFromRow(full), nil
 	}
-	if conv.Status != "pending" || callerID == conv.InitiatedBy {
+	if conv.Status != "pending" || callerID == Str(conv.InitiatedBy) {
 		return Conversation{}, ErrForbidden
 	}
-	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: conv.UserAID, UserB: conv.UserBID})
+	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: Str(conv.UserAID), UserB: Str(conv.UserBID)})
 	if err != nil {
 		return Conversation{}, fmt.Errorf("block check: %w", err)
 	}
@@ -541,7 +541,7 @@ func (s *Service) AcceptConversation(ctx context.Context, callerID, convID strin
 		return Conversation{}, fmt.Errorf("get conv: %w", err)
 	}
 
-	if err := s.insertConvUpdatedEvent(ctx, qtx, convID, "accepted", updated, full, conv.UserAID, conv.UserBID); err != nil {
+	if err := s.insertConvUpdatedEvent(ctx, qtx, convID, "accepted", updated, full, Str(conv.UserAID), Str(conv.UserBID)); err != nil {
 		return Conversation{}, err
 	}
 
@@ -571,7 +571,7 @@ func (s *Service) DeclineConversation(ctx context.Context, callerID, convID stri
 	if err != nil {
 		return Conversation{}, fmt.Errorf("lock conv: %w", err)
 	}
-	if conv.UserAID != callerID && conv.UserBID != callerID {
+	if Str(conv.UserAID) != callerID && Str(conv.UserBID) != callerID {
 		return Conversation{}, ErrForbidden
 	}
 	if conv.Status == "declined" {
@@ -584,7 +584,7 @@ func (s *Service) DeclineConversation(ctx context.Context, callerID, convID stri
 		}
 		return convFromRow(full), nil
 	}
-	if conv.Status != "pending" || callerID == conv.InitiatedBy {
+	if conv.Status != "pending" || callerID == Str(conv.InitiatedBy) {
 		return Conversation{}, ErrForbidden
 	}
 
@@ -598,7 +598,7 @@ func (s *Service) DeclineConversation(ctx context.Context, callerID, convID stri
 		return Conversation{}, fmt.Errorf("get conv: %w", err)
 	}
 
-	if err := s.insertConvUpdatedEvent(ctx, qtx, convID, "declined", updated, full, conv.UserAID, conv.UserBID); err != nil {
+	if err := s.insertConvUpdatedEvent(ctx, qtx, convID, "declined", updated, full, Str(conv.UserAID), Str(conv.UserBID)); err != nil {
 		return Conversation{}, err
 	}
 
@@ -633,7 +633,7 @@ func (s *Service) SendFileMessage(ctx context.Context, callerID, convID, clientM
 	content = strings.TrimSpace(content)
 	n := utf8.RuneCountInString(content)
 	if n < 1 || n > MaxEnvelopeChars {
-		return Message{}, &ValidationError{Field: "content", Reason: "must be between 1 and 32768 characters"}
+		return Message{}, &ValidationError{Field: "content", Reason: "must be between 1 and 65536 characters"}
 	}
 
 	if fileID != "" {
@@ -665,10 +665,13 @@ func (s *Service) SendFileMessage(ctx context.Context, callerID, convID, clientM
 	if err != nil {
 		return Message{}, fmt.Errorf("lookup conv: %w", err)
 	}
+	if convMeta.Type == groupType {
+		return s.sendToGroup(ctx, tx, qtx, callerID, convID, clientMessageID, content, fileID)
+	}
 
 	// Step 1: Pair advisory lock (matches LLD § 2.1 lock hierarchy).
 	if err := qtx.AcquirePairAdvisoryLock(ctx, dbstore.AcquirePairAdvisoryLockParams{
-		UserA: convMeta.UserAID, UserB: convMeta.UserBID,
+		UserA: Str(convMeta.UserAID), UserB: Str(convMeta.UserBID),
 	}); err != nil {
 		return Message{}, fmt.Errorf("pair lock: %w", err)
 	}
@@ -683,7 +686,7 @@ func (s *Service) SendFileMessage(ctx context.Context, callerID, convID, clientM
 	}
 
 	// Blocking check.
-	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: conv.UserAID, UserB: conv.UserBID})
+	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: Str(conv.UserAID), UserB: Str(conv.UserBID)})
 	if err != nil {
 		return Message{}, fmt.Errorf("block check: %w", err)
 	}
@@ -710,7 +713,7 @@ func (s *Service) SendFileMessage(ctx context.Context, callerID, convID, clientM
 		return Message{}, ErrDeclined
 	}
 	if conv.Status == "pending" {
-		if callerID != conv.InitiatedBy {
+		if callerID != Str(conv.InitiatedBy) {
 			return Message{}, ErrPendingRecipient
 		}
 		if conv.LastMessageSequence > 0 {
@@ -767,9 +770,9 @@ func (s *Service) SendFileMessage(ctx context.Context, callerID, convID, clientM
 	}
 
 	// Outbox event targeting peer.
-	peerID := conv.UserAID
+	peerID := Str(conv.UserAID)
 	if peerID == callerID {
-		peerID = conv.UserBID
+		peerID = Str(conv.UserBID)
 	}
 	env := eventEnvelope{
 		V: 1, ID: NewUUID(), Type: "message.created",
@@ -832,18 +835,36 @@ func (s *Service) DeleteMessage(ctx context.Context, callerID, convID, messageID
 	if err != nil {
 		return fmt.Errorf("lookup conv: %w", err)
 	}
-	if callerID != conv.UserAID && callerID != conv.UserBID {
-		return ErrNotFound
-	}
-	// Same lock order as SendMessage and AcceptConversation, so an accept
-	// cannot build a preview of this message after it is redacted below.
-	if err := qtx.AcquirePairAdvisoryLock(ctx, dbstore.AcquirePairAdvisoryLockParams{
-		UserA: conv.UserAID, UserB: conv.UserBID,
-	}); err != nil {
-		return fmt.Errorf("pair lock: %w", err)
-	}
-	if _, err := qtx.GetConversationForUpdate(ctx, convID); err != nil {
-		return fmt.Errorf("lock conv: %w", err)
+	targets := []string{Str(conv.UserAID), Str(conv.UserBID)}
+	if conv.Type == groupType {
+		if _, _, err := lockGroup(ctx, qtx, callerID, convID); err != nil {
+			return err
+		}
+		// Everyone, across a block too: the event holds no name and no text.
+		rows, err := qtx.ListGroupMemberRows(ctx, convID)
+		if err != nil {
+			return fmt.Errorf("list members: %w", err)
+		}
+		targets = targets[:0]
+		for _, r := range rows {
+			if r.State == stateActive {
+				targets = append(targets, r.UserID)
+			}
+		}
+	} else {
+		if callerID != Str(conv.UserAID) && callerID != Str(conv.UserBID) {
+			return ErrNotFound
+		}
+		// Same lock order as SendMessage and AcceptConversation, so an accept
+		// cannot build a preview of this message after it is redacted below.
+		if err := qtx.AcquirePairAdvisoryLock(ctx, dbstore.AcquirePairAdvisoryLockParams{
+			UserA: Str(conv.UserAID), UserB: Str(conv.UserBID),
+		}); err != nil {
+			return fmt.Errorf("pair lock: %w", err)
+		}
+		if _, err := qtx.GetConversationForUpdate(ctx, convID); err != nil {
+			return fmt.Errorf("lock conv: %w", err)
+		}
 	}
 	deleted, err := qtx.DeleteOwnMessage(ctx, dbstore.DeleteOwnMessageParams{
 		MessageID: messageID, ConversationID: convID, SenderID: callerID,
@@ -877,8 +898,7 @@ func (s *Service) DeleteMessage(ctx context.Context, callerID, convID, messageID
 		return fmt.Errorf("marshal message deleted event: %w", err)
 	}
 	if _, err := qtx.InsertOutboxEvent(ctx, dbstore.InsertOutboxEventParams{
-		EventType: "message.deleted", ConversationID: convID, Payload: envBytes,
-		TargetUserIds: []string{conv.UserAID, conv.UserBID},
+		EventType: "message.deleted", ConversationID: convID, Payload: envBytes, TargetUserIds: targets,
 	}); err != nil {
 		return fmt.Errorf("insert outbox event: %w", err)
 	}
@@ -920,6 +940,11 @@ func (s *Service) ListMessages(ctx context.Context, callerID, convID, beforeCurs
 	if err != nil {
 		return MessagesPage{}, fmt.Errorf("verify membership: %w", err)
 	}
+	conv, err := s.queries.GetConversationByID(ctx, convID)
+	if err != nil {
+		return MessagesPage{}, fmt.Errorf("lookup conv: %w", err)
+	}
+	group := conv.Type == groupType
 
 	fetch := int32(limit + 1) // fetch one extra to detect hasMore
 
@@ -933,6 +958,9 @@ func (s *Service) ListMessages(ctx context.Context, callerID, convID, beforeCurs
 		}
 		if err != nil {
 			return MessagesPage{}, fmt.Errorf("resolve before cursor: %w", err)
+		}
+		if group {
+			return s.listGroupMessages(ctx, callerID, convID, &cur.SequenceNum, nil, limit)
 		}
 		rows, err := s.queries.ListMessagesBefore(ctx, dbstore.ListMessagesBeforeParams{
 			ConversationID: convID, BeforeSequence: cur.SequenceNum, PageLimit: fetch,
@@ -954,6 +982,9 @@ func (s *Service) ListMessages(ctx context.Context, callerID, convID, beforeCurs
 		if err != nil {
 			return MessagesPage{}, fmt.Errorf("resolve after cursor: %w", err)
 		}
+		if group {
+			return s.listGroupMessages(ctx, callerID, convID, nil, &cur.SequenceNum, limit)
+		}
 		rows, err := s.queries.ListMessagesAfter(ctx, dbstore.ListMessagesAfterParams{
 			ConversationID: convID, AfterSequence: cur.SequenceNum, PageLimit: fetch,
 		})
@@ -964,6 +995,9 @@ func (s *Service) ListMessages(ctx context.Context, callerID, convID, beforeCurs
 	}
 
 	// Latest.
+	if group {
+		return s.listGroupMessages(ctx, callerID, convID, nil, nil, limit)
+	}
 	rows, err := s.queries.ListMessagesLatest(ctx, dbstore.ListMessagesLatestParams{ConversationID: convID, PageLimit: fetch})
 	if err != nil {
 		return MessagesPage{}, fmt.Errorf("list latest: %w", err)
@@ -1039,7 +1073,17 @@ func (s *Service) MarkRead(ctx context.Context, callerID, convID, messageID stri
 		baseline = member.ReceiptBaselineSequence
 	}
 
-	if settings.ReadReceiptsEnabled && target.SequenceNum > baseline {
+	conv, err := qtx.GetConversationByID(ctx, convID)
+	if err != nil {
+		return fmt.Errorf("lookup conv: %w", err)
+	}
+	if conv.Type == groupType {
+		if settings.ReadReceiptsEnabled && target.SequenceNum > baseline {
+			if err := readInGroup(ctx, qtx, callerID, convID, messageID, target.SequenceNum); err != nil {
+				return err
+			}
+		}
+	} else if settings.ReadReceiptsEnabled && target.SequenceNum > baseline {
 		readMsgs, err := qtx.MarkIncomingMessagesRead(ctx, dbstore.MarkIncomingMessagesReadParams{
 			ConversationID: convID, BaselineSequence: baseline, TargetSequence: target.SequenceNum, ReaderID: callerID,
 		})
@@ -1147,6 +1191,11 @@ func (s *Service) MarkDelivered(ctx context.Context, callerID, convID, messageID
 	if msg.SenderID == callerID {
 		return ErrForbidden
 	}
+	if conv, err := qtx.GetConversationByID(ctx, convID); err != nil {
+		return fmt.Errorf("lookup conv: %w", err)
+	} else if conv.Type == groupType {
+		return nil // groups show who read a message, not whose phone got it
+	}
 
 	var rows int64
 	if !msg.DeliveredAt.Valid {
@@ -1241,6 +1290,9 @@ func (s *Service) MarkDeliveredUpTo(ctx context.Context, callerID, convID string
 	}
 	if sequenceNum > conv.LastMessageSequence {
 		return &ValidationError{Field: "sequenceNum", Reason: "exceeds latest sequence in conversation"}
+	}
+	if conv.Type == groupType {
+		return nil // see MarkDelivered
 	}
 
 	delivMsgs, err := qtx.MarkIncomingMessagesDeliveredUpTo(ctx, dbstore.MarkIncomingMessagesDeliveredUpToParams{
@@ -1341,7 +1393,7 @@ func (s *Service) BlockUser(ctx context.Context, blockerID, targetUsername strin
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
 		return fmt.Errorf("get conv: %w", err)
-	case conv.Status == "pending" && conv.InitiatedBy == target.ID:
+	case conv.Status == "pending" && Str(conv.InitiatedBy) == target.ID:
 		updated, err := qtx.UpdateConversationStatus(ctx, dbstore.UpdateConversationStatusParams{ID: conv.ID, Status: "declined"})
 		if err != nil {
 			return fmt.Errorf("decline request: %w", err)
@@ -1350,7 +1402,7 @@ func (s *Service) BlockUser(ctx context.Context, blockerID, targetUsername strin
 		if err != nil {
 			return fmt.Errorf("get conv: %w", err)
 		}
-		if err := s.insertConvUpdatedEvent(ctx, qtx, conv.ID, "declined", updated, full, conv.UserAID, conv.UserBID); err != nil {
+		if err := s.insertConvUpdatedEvent(ctx, qtx, conv.ID, "declined", updated, full, Str(conv.UserAID), Str(conv.UserBID)); err != nil {
 			return err
 		}
 	}

@@ -21,8 +21,8 @@ import (
 const EnvelopePrefix = "e2e1."
 
 // MaxEnvelopeChars bounds an envelope: 4000 characters of text padded and
-// encrypted, plus one sealed key per device for up to 20 devices.
-const MaxEnvelopeChars = 32768
+// encrypted, plus one sealed key per device: 12 people with 10 devices each.
+const MaxEnvelopeChars = 65536
 
 // encKeySigContext is what a device's identity key signs, with the key ID and
 // the encryption key appended. The browser signs the same bytes.

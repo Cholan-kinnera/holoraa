@@ -27,7 +27,7 @@ const (
 	defaultTypingTTL            = 5 * time.Second
 	defaultSessionCheckInterval = 30 * time.Second
 	defaultRevokedRetention     = 2 * time.Minute
-	defaultMaxInboundBytes      = 48 << 10 // one encrypted envelope (32 KiB) plus framing
+	defaultMaxInboundBytes      = 80 << 10 // one encrypted envelope (64 KiB) plus framing
 	defaultWSSendLimit          = 30       // 30 msgs/min per PRD FR-11
 	defaultWSSendWindow         = time.Minute
 	defaultMaxConnsPerUser      = 20
@@ -1597,13 +1597,13 @@ func (h *Hub) authorizeTyping(ctx context.Context, userID, convID string) (peerI
 	if err != nil {
 		return "", false, err
 	}
-	if conv.Status != "accepted" {
-		return "", false, nil
+	if conv.Status != "accepted" || conv.Type == "group" {
+		return "", false, nil // typing and calls are for two people
 	}
 
 	blocked, err := h.queries.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{
-		UserA: conv.UserAID,
-		UserB: conv.UserBID,
+		UserA: messaging.Str(conv.UserAID),
+		UserB: messaging.Str(conv.UserBID),
 	})
 	if err != nil {
 		return "", false, err
@@ -1612,10 +1612,10 @@ func (h *Hub) authorizeTyping(ctx context.Context, userID, convID string) (peerI
 		return "", false, nil
 	}
 
-	if conv.UserAID == userID {
-		peerID = conv.UserBID
+	if messaging.Str(conv.UserAID) == userID {
+		peerID = messaging.Str(conv.UserBID)
 	} else {
-		peerID = conv.UserAID
+		peerID = messaging.Str(conv.UserAID)
 	}
 	return peerID, true, nil
 }

@@ -26,6 +26,8 @@ interface CachedText {
 interface Pin {
   key: string;
   identityKeys: string[];
+  /** Keys accepted earlier. Good for checking what they signed back then (ADR 0016), never for sending. */
+  past?: string[];
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -111,8 +113,30 @@ export async function getPin(userId: string, peerId: string): Promise<string[] |
   return row?.identityKeys ?? null;
 }
 
-export const setPin = (userId: string, peerId: string, identityKeys: string[]) =>
-  run("pins", "readwrite", (s) => s.put({ key: `${userId}:${peerId}`, identityKeys: [...identityKeys].sort() }));
+/** Replaces what is pinned and remembers the keys it replaces. One transaction. */
+export async function setPin(userId: string, peerId: string, identityKeys: string[]): Promise<void> {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const tx = d.transaction("pins", "readwrite");
+    const store = tx.objectStore("pins");
+    const key = `${userId}:${peerId}`;
+    const get = store.get(key);
+    get.onsuccess = () => {
+      const old = get.result as Pin | undefined;
+      const past = [...new Set([...(old?.identityKeys ?? []), ...(old?.past ?? [])])].filter((k) => !identityKeys.includes(k));
+      store.put({ key, identityKeys: [...identityKeys].sort(), past: past.slice(0, 50) } satisfies Pin);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+/** Whether a key that signed a member list or a card is, or was, one accepted for that person. */
+export async function signerTrust(userId: string, peerId: string, identityKey: string): Promise<"yes" | "no" | "unknown"> {
+  const row = await run<Pin | undefined>("pins", "readonly", (s) => s.get(`${userId}:${peerId}`));
+  if (!row) return "unknown";
+  return row.identityKeys.includes(identityKey) || row.past?.includes(identityKey) ? "yes" : "no";
+}
 
 /**
  * Pins a peer's keys unless some are pinned already, and returns what is pinned.

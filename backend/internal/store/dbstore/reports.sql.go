@@ -45,7 +45,11 @@ JOIN conversations c ON c.id = m.conversation_id
 WHERE m.id = ANY($1::uuid[])
   AND m.sender_id = $2::uuid
   AND m.deleted_at IS NULL
-  AND $3::uuid IN (c.user_a_id, c.user_b_id)
+  AND ($3::uuid IN (c.user_a_id, c.user_b_id)
+    OR (c.type = 'group' AND EXISTS (
+        SELECT 1 FROM conversation_members cm
+        WHERE cm.conversation_id = c.id AND cm.user_id = $3::uuid AND cm.state <> 'invited'
+          AND cm.joined_sequence < m.sequence_num)))
 `
 
 type ListReportableMessagesParams struct {

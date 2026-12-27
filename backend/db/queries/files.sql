@@ -30,7 +30,12 @@ SELECT EXISTS (
     SELECT 1 FROM files f
     JOIN messages m ON m.id = f.message_id
     JOIN conversations c ON c.id = m.conversation_id
-    WHERE f.id = @id::uuid AND @user_id::uuid IN (c.user_a_id, c.user_b_id)
+    WHERE f.id = @id::uuid
+      AND (@user_id::uuid IN (c.user_a_id, c.user_b_id)
+        OR (c.type = 'group' AND NOT blocked_between(m.sender_id, @user_id::uuid) AND EXISTS (
+            SELECT 1 FROM conversation_members cm
+            WHERE cm.conversation_id = c.id AND cm.user_id = @user_id::uuid AND cm.state = 'active'
+              AND cm.joined_sequence < m.sequence_num)))
 );
 
 -- name: ExpireFiles :exec

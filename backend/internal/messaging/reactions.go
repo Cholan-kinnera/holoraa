@@ -13,7 +13,7 @@ import (
 )
 
 // MaxReactionChars bounds a reaction envelope.
-const MaxReactionChars = 8192
+const MaxReactionChars = 32768
 
 // Reaction is one person's encrypted reaction to a message.
 type Reaction struct {
@@ -46,7 +46,7 @@ func (s *Service) SetReaction(ctx context.Context, callerID, convID, messageID, 
 			return &ValidationError{Field: "clientReactionId", Reason: "must be a valid UUID"}
 		}
 		if len(*content) < 1 || len(*content) > MaxReactionChars {
-			return &ValidationError{Field: "content", Reason: "must be between 1 and 8192 characters"}
+			return &ValidationError{Field: "content", Reason: "must be between 1 and 32768 characters"}
 		}
 	}
 
@@ -64,23 +64,37 @@ func (s *Service) SetReaction(ctx context.Context, callerID, convID, messageID, 
 	if err != nil {
 		return fmt.Errorf("lookup conv: %w", err)
 	}
-	if callerID != conv.UserAID && callerID != conv.UserBID {
-		return ErrNotFound
+	targets := []string{Str(conv.UserAID), Str(conv.UserBID)}
+	var msgID string
+	if conv.Type == groupType {
+		if _, _, err := lockGroup(ctx, qtx, callerID, convID); err != nil {
+			return err
+		}
+		if targets, _, err = audience(ctx, qtx, convID, callerID); err != nil {
+			return err
+		}
+		var m dbstore.LockGroupMessageRow
+		m, err = qtx.LockGroupMessage(ctx, dbstore.LockGroupMessageParams{ViewerID: callerID, MessageID: messageID, ConversationID: convID})
+		msgID = m.ID
+	} else {
+		if callerID != Str(conv.UserAID) && callerID != Str(conv.UserBID) {
+			return ErrNotFound
+		}
+		// Same lock as sending, so a block cannot land between the check and the write.
+		if err := qtx.AcquirePairAdvisoryLock(ctx, dbstore.AcquirePairAdvisoryLockParams{
+			UserA: Str(conv.UserAID), UserB: Str(conv.UserBID),
+		}); err != nil {
+			return fmt.Errorf("pair lock: %w", err)
+		}
+		blocked, err2 := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: Str(conv.UserAID), UserB: Str(conv.UserBID)})
+		if err2 != nil {
+			return fmt.Errorf("check block: %w", err2)
+		}
+		if blocked || conv.Status != "accepted" {
+			return ErrNotFound
+		}
+		msgID, err = qtx.LockMessageInConversation(ctx, dbstore.LockMessageInConversationParams{MessageID: messageID, ConversationID: convID})
 	}
-	// Same lock as sending, so a block cannot land between the check and the write.
-	if err := qtx.AcquirePairAdvisoryLock(ctx, dbstore.AcquirePairAdvisoryLockParams{
-		UserA: conv.UserAID, UserB: conv.UserBID,
-	}); err != nil {
-		return fmt.Errorf("pair lock: %w", err)
-	}
-	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: conv.UserAID, UserB: conv.UserBID})
-	if err != nil {
-		return fmt.Errorf("check block: %w", err)
-	}
-	if blocked || conv.Status != "accepted" {
-		return ErrNotFound
-	}
-	msgID, err := qtx.LockMessageInConversation(ctx, dbstore.LockMessageInConversationParams{MessageID: messageID, ConversationID: convID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -114,8 +128,7 @@ func (s *Service) SetReaction(ctx context.Context, callerID, convID, messageID, 
 		return fmt.Errorf("marshal reaction event: %w", err)
 	}
 	if _, err := qtx.InsertOutboxEvent(ctx, dbstore.InsertOutboxEventParams{
-		EventType: "reaction.updated", ConversationID: convID, Payload: env,
-		TargetUserIds: []string{conv.UserAID, conv.UserBID},
+		EventType: "reaction.updated", ConversationID: convID, Payload: env, TargetUserIds: targets,
 	}); err != nil {
 		return fmt.Errorf("insert outbox event: %w", err)
 	}
@@ -138,7 +151,10 @@ func (s *Service) Reactions(ctx context.Context, callerID, convID string) ([]Rea
 	if err != nil {
 		return nil, fmt.Errorf("lookup conv: %w", err)
 	}
-	if callerID != conv.UserAID && callerID != conv.UserBID {
+	if conv.Type == groupType {
+		return s.groupReactions(ctx, callerID, convID)
+	}
+	if callerID != Str(conv.UserAID) && callerID != Str(conv.UserBID) {
 		return nil, ErrNotFound
 	}
 	rows, err := s.queries.ListReactions(ctx, convID)

@@ -23,8 +23,8 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	return decodeJSONLimit(w, r, dst, maxJSONBodyBytes)
 }
 
-// maxSendBodyBytes fits one encrypted envelope (32 KiB) and its JSON framing.
-const maxSendBodyBytes = 40 << 10
+// maxSendBodyBytes fits one encrypted envelope (64 KiB) and its JSON framing.
+const maxSendBodyBytes = 72 << 10
 
 // decodeJSONLimit is decodeJSON with a route-specific body limit.
 func decodeJSONLimit(w http.ResponseWriter, r *http.Request, dst any, limit int64) error {

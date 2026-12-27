@@ -28,7 +28,7 @@ func (s *Service) lockOpenChat(ctx context.Context, callerID, convID string) (pg
 	if err != nil {
 		return nil, nil, conv, err
 	}
-	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: conv.UserAID, UserB: conv.UserBID})
+	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: Str(conv.UserAID), UserB: Str(conv.UserBID)})
 	if err != nil {
 		_ = tx.Rollback(ctx)
 		return nil, nil, conv, fmt.Errorf("check block: %w", err)
