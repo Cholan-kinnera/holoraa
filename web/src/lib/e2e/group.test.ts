@@ -44,6 +44,14 @@ describe("followRosters", () => {
     expect((await followRosters("other", null, [one!], trust)).trusted).toBeNull();
   });
 
+  it("names only members of lists that passed", async () => {
+    const [one] = await chain(["ana", [["ana", "admin"]]]);
+    const forged = await signRoster(people.eve!, G, "ana", [["ana", "admin"], ["eve", "member"]], one);
+    const seen: string[] = [];
+    await followRosters(G, one!, [forged], trust, (r) => r.members.forEach((m) => seen.push(m[0])));
+    expect(seen).toEqual([]);
+  });
+
   it("does not go back, and does not start from a key known to be wrong", async () => {
     const [one, two] = await chain(["ana", [["ana", "admin"], ["bo", "member"]]], ["ana", [["ana", "admin"]]]);
     expect(names((await followRosters(G, two!, [one!], trust)).trusted)).toBe("ana");

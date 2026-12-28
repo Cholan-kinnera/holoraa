@@ -217,11 +217,8 @@ export function ConversationView({
     () => (group ? new Map(group.people.map((p) => [p.id, personName(p)])) : undefined),
     [group],
   );
-  // Senders no signed list has ever named: the server's word alone put them here.
-  const unlisted = useMemo(
-    () => (view?.ever ? new Set((group?.people ?? []).map((p) => p.id).filter((id) => !view.ever!.includes(id))) : undefined),
-    [group, view],
-  );
+  // Everyone a verified list has named. Unset only until the first check is done.
+  const signed = useMemo(() => (view ? new Set(view.ever) : undefined), [view]);
   // Under my newest message: who in the group has seen it.
   const lastMine = group ? activeMessages.findLast((m) => m.senderId === currentUserId && m.sequenceNum > 0) : undefined;
   const readers = group && lastMine ? seenBy(group, currentUserId ?? "", lastMine.sequenceNum) : [];
@@ -528,7 +525,7 @@ export function ConversationView({
                 reactions={reactions[conversationId]}
                 notices={shownNotices}
                 senders={senders}
-                unlisted={unlisted}
+                signed={signed}
                 seen={seen}
                 peerName={peerName}
                 peerOwnName={ownName(peer)}

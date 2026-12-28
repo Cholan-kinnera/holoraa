@@ -92,7 +92,7 @@ export function MessageList({
   onChangeDetails,
   onCall,
   senders,
-  unlisted,
+  signed,
   seen,
 }: {
   messages: UiMessage[];
@@ -119,8 +119,8 @@ export function MessageList({
   onCall?: () => void;
   /** Names by user ID, in a group: shown above what others send. */
   senders?: ReadonlyMap<string, string>;
-  /** Senders who are on no signed member list of the group. */
-  unlisted?: ReadonlySet<string>;
+  /** In a group, everyone a verified member list has named. */
+  signed?: ReadonlySet<string>;
   /** A note under one message, such as who has seen it. */
   seen?: { id: string; text: string };
 }) {
@@ -218,8 +218,8 @@ export function MessageList({
             act={act}
             can={can}
             plain={plain}
-            sender={item.mine ? undefined : senders?.get(item.senderId)}
-            unlisted={!item.mine && !!unlisted?.has(item.senderId)}
+            sender={item.mine || !senders ? undefined : (senders.get(item.senderId) ?? "Unknown sender")}
+            unlisted={!item.mine && !!signed && !signed.has(item.senderId)}
             seen={seen && item.messages.some((m) => m.id === seen.id) ? seen.text : undefined}
           />
         );

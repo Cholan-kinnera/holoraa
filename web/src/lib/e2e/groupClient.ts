@@ -160,20 +160,19 @@ async function load(group: Group): Promise<Synced> {
   const trust = trustFor(rec, devices);
   const state = await getGroupState(me, id);
   const known = state.roster && parseRoster(state.roster.body, id);
-  const offered = await fetchRosters(id, known?.n ?? 0);
-  const followed = await followRosters(id, state.roster, offered, trust);
+  const ever = new Set(state.ever);
+  const followed = await followRosters(id, state.roster, await fetchRosters(id, known?.n ?? 0), trust, (r) =>
+    r.members.forEach((m) => ever.add(m[0])),
+  );
   const trusted = followed.trusted;
   const roster = trusted && parseRoster(trusted.body, id);
   if (!trusted || !roster) {
     show(id, { name: "", picture: "", check: followed.check, waiting: [] });
     throw new Error("This group's member list can't be verified yet.");
   }
+  // Stays until a later list is verified against it: a stored copy proves nothing.
+  state.firstSight = !state.roster || (trusted.body === state.roster.body && state.firstSight);
   state.roster = trusted;
-  const ever = new Set([...(state.ever ?? []), ...roster.members.map((m) => m[0])]);
-  for (const past of offered) {
-    const r = parseRoster(past.body, id);
-    if (r && r.n < roster.n) r.members.forEach((m) => ever.add(m[0]));
-  }
   state.ever = [...ever];
 
   const pins = await pinsFor(me, roster.members.map((m) => m[0]));
@@ -181,10 +180,10 @@ async function load(group: Group): Promise<Synced> {
   const recipients = listed.recipients.some((d) => d.id === rec.deviceId) ? listed.recipients : [...listed.recipients, myDevice(rec)];
 
   // My old key signed the newest list: sign the same people again, or newer members can't follow it.
-  // Only for a list reached from one already stored: a first sight is the server's word.
+  // Never for a list taken on first sight: that one is only the server's word.
   const admin = roleIn(roster, me) === "admin";
   const newest = !followed.check && group.rosterN === roster.n;
-  if (known && admin && newest && roster.by === me && (await trust(me, trusted.identityKey)) !== "yes") {
+  if (!state.firstSight && admin && newest && roster.by === me && (await trust(me, trusted.identityKey)) !== "yes") {
     await publishGroupRosterAction(id, await signRoster(rec, id, me, roster.members, trusted));
   }
 
@@ -342,7 +341,7 @@ export async function restartGroup(group: Group): Promise<void> {
     const newest = (await fetchRosters(group.id, known?.n ?? 0)).at(-1);
     const trust = trustFor(rec, await conversationDevices(group.id, true));
     if (newest && (await mayJump(group.id, state.roster, newest, trust))) {
-      await setGroupState(rec.userId, group.id, { ...state, roster: newest });
+      await setGroupState(rec.userId, group.id, { ...state, roster: newest, firstSight: false });
     }
   });
   staleGroup(group.id);
