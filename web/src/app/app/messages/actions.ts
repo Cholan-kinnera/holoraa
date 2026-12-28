@@ -7,6 +7,9 @@ import { readApiBaseUrl } from "@/lib/api/client";
 import { currentCookieHeader, getSession, readOnlyContext, requestContext } from "@/lib/auth/server";
 import type { UserSummary } from "@/lib/auth/flows";
 import { validateUsername } from "@/lib/auth/validation";
+import { groupConversation } from "@/lib/messaging/groups";
+
+import { getGroupAction, getGroupsAction } from "./groupActions";
 import {
   acceptMessageRequest,
   blockUser,
@@ -76,7 +79,12 @@ export async function getConversationsAction(): Promise<FlowResult<{ conversatio
     return { ok: false, message: context.message };
   }
   const cookieHeader = await currentCookieHeader();
-  return listConversations(context.client, { cookieHeader });
+  const [direct, groups] = await Promise.all([listConversations(context.client, { cookieHeader }), getGroupsAction()]);
+  if (!direct.ok) return direct;
+  if (!groups.ok) return groups;
+  const session = await getSession();
+  if (session.state !== "signed-in") return direct;
+  return { ok: true, conversations: [...direct.conversations, ...groups.groups.map((g) => groupConversation(g, session.user.id))] };
 }
 
 /** 2. Starts or retrieves a canonical direct conversation with target username. */
@@ -126,7 +134,13 @@ export async function getConversationAction(
     return { ok: false, message: context.message };
   }
   const cookieHeader = await currentCookieHeader();
-  return getConversation(context.client, { cookieHeader, conversationId });
+  const direct = await getConversation(context.client, { cookieHeader, conversationId });
+  if (direct.ok || direct.expired) return direct;
+  const group = await getGroupAction(conversationId);
+  const session = await getSession();
+  return group.ok && session.state === "signed-in"
+    ? { ok: true, conversation: groupConversation(group.group, session.user.id) }
+    : direct;
 }
 
 /** 4. Accepts an incoming message request. */

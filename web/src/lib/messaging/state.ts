@@ -915,6 +915,32 @@ function reduce(
     case "REALTIME_MESSAGE_READ": {
       // The reader is the peer: only messages they received (ours) become "read".
       const { conversationId, sequenceNum, userId: readerId } = action.payload;
+      // A group shows who has read, person by person, not ticks.
+      if (state.conversations.find((c) => c.id === conversationId)?.group) {
+        return {
+          ...state,
+          conversations: state.conversations.map((c) =>
+            c.id === conversationId && c.group
+              ? {
+                  ...c,
+                  group: {
+                    ...c.group,
+                    people: c.group.people.map((p) =>
+                      p.id === readerId
+                        ? {
+                            ...p,
+                            readSequence: Math.max(p.readSequence, sequenceNum),
+                            // With nothing known before, say nothing about earlier messages.
+                            readBaseline: p.readSequence ? p.readBaseline : (action.payload.fromSequenceNum ?? sequenceNum) - 1,
+                          }
+                        : p,
+                    ),
+                  },
+                }
+              : c,
+          ),
+        };
+      }
       const peerAcks =
         sequenceNum > 0 && readerId !== state.currentUserId
           ? recordPeerAck(state.peerAcks, conversationId, "read", sequenceNum)
