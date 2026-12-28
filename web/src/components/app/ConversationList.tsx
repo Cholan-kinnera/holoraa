@@ -9,8 +9,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { StatusTick } from "@/app/app/c/[conversationId]/MessageList";
 import { ChatPreferenceItems } from "@/components/app/ChatPreferenceItems";
 import { PreviewText } from "@/components/app/MessageText";
-import { NewGroupDialog } from "@/components/app/Groups";
-import { Avatar } from "@/components/ui/Avatar";
+import { ChatAvatar, NewGroupDialog } from "@/components/app/Groups";
 import { Popover } from "@/components/ui/Popover";
 import { SkeletonAvatar, SkeletonText } from "@/components/ui/Skeleton";
 import { draftKey, useDraft } from "@/lib/drafts";
@@ -183,7 +182,7 @@ function ConversationRow({
           setMenu(true);
         }}
       >
-        <Avatar src={c.peer.avatarUrl} alt={ownName(c.peer)} size="md" />
+        <ChatAvatar chat={c} me={currentUserId ?? undefined} alt={ownName(c.peer)} size="md" />
         <span className="conv-row__body">
           <span className="conv-row__top">
             <span className="conv-row__name">

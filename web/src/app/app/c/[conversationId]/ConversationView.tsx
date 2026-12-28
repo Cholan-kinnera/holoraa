@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { useCalls } from "@/components/app/Calls";
-import { GroupDetails, InviteBar } from "@/components/app/Groups";
+import { ChatAvatar, GroupDetails, InviteBar } from "@/components/app/Groups";
 import { MessageText } from "@/components/app/MessageText";
 import { keepMessageAction, getFileConfigAction, setTempChatAction } from "@/app/app/messages/actions";
 import { ChatDetails } from "./ChatDetails";
@@ -217,6 +217,10 @@ export function ConversationView({
     () => (group ? new Map(group.people.map((p) => [p.id, personName(p)])) : undefined),
     [group],
   );
+  const faces = useMemo(
+    () => (group ? new Map(group.people.map((p) => [p.id, p.avatarUrl])) : undefined),
+    [group],
+  );
   // Everyone a verified list has named. Unset until the first check is done, and
   // when a failed one left nothing to compare with: the banner says that instead.
   const signed = useMemo(() => (view && !(view.failed && !view.ever && !view.check) ? new Set(view.ever) : undefined), [view]);
@@ -337,7 +341,7 @@ export function ConversationView({
           onClick={() => (group ? !invited && setDetailsFor(conversationId) : openProfile(peer.username))}
           title={group ? "Group details" : "View profile"}
         >
-          <Avatar src={peer.avatarUrl} alt={ownName(peer)} size="lg" />
+          <ChatAvatar chat={shownChat} me={currentUserId ?? undefined} alt={ownName(peer)} size="lg" />
           <span className="thread__who">
             <h1 id="active-chat-title" className="thread__name">
               {peerName}
@@ -346,7 +350,7 @@ export function ConversationView({
               {typing[conversationId]
                 ? "typing…"
                 : group
-                  ? `${group.people.length} people`
+                  ? [...group.people.filter((p) => p.id !== currentUserId).map(personName), "you"].join(", ")
                   : (presenceLabel(presence[peer.id]) ?? `@${peer.username}`)}
             </span>
           </span>
@@ -496,9 +500,9 @@ export function ConversationView({
             <ThreadGhosts />
           ) : activeMessages.length === 0 ? (
             <div className="thread__empty thread__empty--hello">
-              <Avatar src={peer.avatarUrl} alt={ownName(peer)} size="2xl" />
+              <ChatAvatar chat={shownChat} me={currentUserId ?? undefined} alt={ownName(peer)} size="2xl" />
               <p className="thread__empty-title">Say hello to {peerName}</p>
-              <p>No messages yet. Your conversation starts here.</p>
+              <p>{group ? `${group.people.length} of you are in. Someone has to go first.` : "No messages yet. Your conversation starts here."}</p>
               {!group && <EncryptionNotice onOpen={() => setEncryptionOpen(true)} />}
             </div>
           ) : (
@@ -531,6 +535,7 @@ export function ConversationView({
                 reactions={reactions[conversationId]}
                 notices={shownNotices}
                 senders={senders}
+                faces={faces}
                 signed={signed}
                 seen={seen}
                 peerName={peerName}

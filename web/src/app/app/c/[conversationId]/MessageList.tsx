@@ -2,6 +2,7 @@
 
 import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { Avatar } from "@/components/ui/Avatar";
 import { LoadedMessages, MessageNote, MessageText, ReplyQuote } from "@/components/app/MessageText";
 import { peek } from "@/lib/e2e/client";
 import { isEnvelope } from "@/lib/e2e/envelope";
@@ -92,6 +93,7 @@ export function MessageList({
   onChangeDetails,
   onCall,
   senders,
+  faces,
   signed,
   seen,
 }: {
@@ -119,6 +121,8 @@ export function MessageList({
   onCall?: () => void;
   /** Names by user ID, in a group: shown above what others send. */
   senders?: ReadonlyMap<string, string>;
+  /** Their pictures, in a group. */
+  faces?: ReadonlyMap<string, string | null>;
   /** In a group, everyone a verified member list has named. */
   signed?: ReadonlySet<string>;
   /** A note under one message, such as who has seen it. */
@@ -219,6 +223,7 @@ export function MessageList({
             can={can}
             plain={plain}
             sender={item.mine || !senders ? undefined : (senders.get(item.senderId) ?? "Unknown sender")}
+            face={faces?.get(item.senderId)}
             unlisted={!item.mine && !!signed && !signed.has(item.senderId)}
             seen={seen && item.messages.some((m) => m.id === seen.id) ? seen.text : undefined}
           />
@@ -247,6 +252,7 @@ interface GroupProps {
   can: Abilities;
   plain: boolean;
   sender?: string;
+  face?: string | null;
   unlisted?: boolean;
   seen?: string;
 }
@@ -281,6 +287,9 @@ function sameGroup({ item: a, reactions: ra, ...restA }: GroupProps, { item: b, 
   );
 }
 
+/** The same colour for the same name, readable on light and dark. */
+const nameColor = (name: string) => `hsl(${[...name].reduce((h, c) => (h * 31 + c.codePointAt(0)!) % 360, 7)} 65% 58%)`;
+
 /** One sender's run of bubbles. Skips rendering while it stays the same, so a long chat doesn't slow down. */
 const MessageGroup = memo(function MessageGroup({
   item,
@@ -294,6 +303,7 @@ const MessageGroup = memo(function MessageGroup({
   can,
   plain,
   sender,
+  face,
   unlisted,
   seen,
 }: GroupProps) {
@@ -301,7 +311,14 @@ const MessageGroup = memo(function MessageGroup({
   const toggle = (id: string, kind: MenuKind) => act.setMenu(menu?.id === id && menu.kind === kind ? null : { id, kind });
         return (
           <li className={item.mine ? "msg-group msg-group--mine" : "msg-group"}>
-            {sender && <p className="msg-sender">{sender}</p>}
+            {sender && (
+              <p className="msg-sender" style={{ color: nameColor(sender) }}>
+                <span aria-hidden="true">
+                  <Avatar src={face} alt={sender} size="sm" />
+                </span>
+                {sender}
+              </p>
+            )}
             {unlisted && <span className="msg-note msg-note--warn">Not on this group’s signed member list</span>}
             {item.messages.map((m) => {
               const actionable = !plain && usable(m) && (can.reply || can.react || can.remove || can.report);
