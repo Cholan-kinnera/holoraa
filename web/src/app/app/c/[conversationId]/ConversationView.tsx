@@ -219,7 +219,7 @@ export function ConversationView({
   );
   // Everyone a verified list has named. Unset until the first check is done, and
   // when a failed one left nothing to compare with: the banner says that instead.
-  const signed = useMemo(() => (view && !(view.failed && !view.ever) ? new Set(view.ever) : undefined), [view]);
+  const signed = useMemo(() => (view && !(view.failed && !view.ever && !view.check) ? new Set(view.ever) : undefined), [view]);
   // Under my newest message: who in the group has seen it.
   const lastMine = group ? activeMessages.findLast((m) => m.senderId === currentUserId && m.sequenceNum > 0) : undefined;
   const readers = group && lastMine ? seenBy(group, currentUserId ?? "", lastMine.sequenceNum) : [];

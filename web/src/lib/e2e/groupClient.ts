@@ -169,7 +169,7 @@ async function load(group: Group): Promise<Synced> {
   const trusted = followed.trusted;
   const roster = trusted && parseRoster(trusted.body, id);
   if (!trusted || !roster) {
-    show(id, { name: "", picture: "", check: followed.check, waiting: [], failed: true });
+    show(id, { name: "", picture: "", check: followed.check, waiting: [], ever: state.ever, failed: true });
     throw new Error("This group's member list can't be verified yet.");
   }
   roster.members.forEach((m) => ever.add(m[0]));
