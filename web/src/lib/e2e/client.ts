@@ -162,7 +162,7 @@ export async function conversationDevices(conversationId: string, fresh = false)
   return devices;
 }
 
-const peerKeysOf = (devices: PublicDevice[], peerId: string) =>
+export const peerKeysOf = (devices: PublicDevice[], peerId: string) =>
   devices.filter((d) => d.userId === peerId).map((d) => d.identityKey);
 
 const allPinned = (keys: string[], pin: string[]) => keys.every((k) => pin.some((p) => sameKey(p, k)));
@@ -178,6 +178,8 @@ export async function encryptForConversation(
   clientMessageId: string,
   text: string,
 ): Promise<string> {
+  // A group has no one peer. Loaded on demand: groupClient imports from here.
+  if (!peerId) return (await import("./groupClient")).encryptForGroup(conversationId, clientMessageId, text);
   const rec = await device();
   if (!(await bindPeer(rec.userId, conversationId, peerId))) {
     keyChange.forEach((l) => l(conversationId));
@@ -370,6 +372,7 @@ export async function wipeDevice(userId: string, unregister: boolean): Promise<v
   if (unregister && rec?.deviceId) await deleteDeviceAction(rec.deviceId).catch(() => {});
   closeAllFiles();
   await wipeUser(userId).catch(() => {});
+  await import("./groupClient").then((g) => g.forgetGroups()).catch(() => {});
   if (session?.userId === userId) {
     session = null;
     started = new Promise<Start>((resolve) => (signalStart = resolve));

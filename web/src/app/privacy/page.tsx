@@ -76,6 +76,22 @@ export default function PrivacyPage() {
           <li>One session cookie that keeps you signed in. It cannot be read by scripts on the page.</li>
         </ul>
 
+        <h2>Groups</h2>
+        <ul>
+          <li>
+            Group messages, the group&apos;s name and its picture are end-to-end encrypted. People added later
+            don&apos;t see earlier messages.
+          </li>
+          <li>
+            We can see who is in which group, who is an admin, who has read up to which message, and when messages are
+            sent.
+          </li>
+          <li>
+            Someone removed from a group keeps what they already received. Two people with a block between them can be
+            in the same group; neither sees the other&apos;s messages there, and neither is told.
+          </li>
+        </ul>
+
         <h2>Photos and voice notes</h2>
         <ul>
           <li>
@@ -134,8 +150,8 @@ export default function PrivacyPage() {
           <li>IP addresses are used only for rate limits and are stored only as keyed hashes.</li>
           <li>Everything travels over encrypted connections (HTTPS).</li>
           <li>
-            Direct messages are end-to-end encrypted. They are encrypted in your browser and can be read only on your
-            devices and the other person&apos;s. We store them, but we can&apos;t read them.
+            Direct and group messages are end-to-end encrypted. They are encrypted in your browser and can be read only on your
+            devices and those of the people in the chat. We store them, but we can&apos;t read them.
           </li>
           <li>
             Each browser gets its own keys. They never leave it, and signing out deletes them. A new browser or device

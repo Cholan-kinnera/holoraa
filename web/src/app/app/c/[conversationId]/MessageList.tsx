@@ -91,6 +91,9 @@ export function MessageList({
   peerOwnName = peerName,
   onChangeDetails,
   onCall,
+  senders,
+  signed,
+  seen,
 }: {
   messages: UiMessage[];
   currentUserId: string | null;
@@ -114,12 +117,21 @@ export function MessageList({
   onChangeDetails?: () => void;
   /** Calls the other person, from the newest call line. */
   onCall?: () => void;
+  /** Names by user ID, in a group: shown above what others send. */
+  senders?: ReadonlyMap<string, string>;
+  /** In a group, everyone a verified member list has named. */
+  signed?: ReadonlySet<string>;
+  /** A note under one message, such as who has seen it. */
+  seen?: { id: string; text: string };
 }) {
   const items = useMemo(
     () => buildThread(messages, currentUserId, undefined, undefined, notices),
     [messages, currentUserId, notices],
   );
-  const loaded = useMemo(() => ({ messages, me: currentUserId, peerName }), [messages, currentUserId, peerName]);
+  const loaded = useMemo(
+    () => ({ messages, me: currentUserId, peerName, senders }),
+    [messages, currentUserId, peerName, senders],
+  );
   const newestNotice = notices?.at(-1)?.id;
   // The message whose menu (or emoji bar) is open.
   const [menu, setMenu] = useState<OpenMenu | null>(null);
@@ -206,6 +218,9 @@ export function MessageList({
             act={act}
             can={can}
             plain={plain}
+            sender={item.mine || !senders ? undefined : (senders.get(item.senderId) ?? "Unknown sender")}
+            unlisted={!item.mine && !!signed && !signed.has(item.senderId)}
+            seen={seen && item.messages.some((m) => m.id === seen.id) ? seen.text : undefined}
           />
         );
       })}
@@ -231,6 +246,9 @@ interface GroupProps {
   act: Actions;
   can: Abilities;
   plain: boolean;
+  sender?: string;
+  unlisted?: boolean;
+  seen?: string;
 }
 
 /** What a message can do; the functions never change, so they don't cause a render. */
@@ -275,11 +293,16 @@ const MessageGroup = memo(function MessageGroup({
   act,
   can,
   plain,
+  sender,
+  unlisted,
+  seen,
 }: GroupProps) {
   const stray = strayKeys.split(",");
   const toggle = (id: string, kind: MenuKind) => act.setMenu(menu?.id === id && menu.kind === kind ? null : { id, kind });
         return (
           <li className={item.mine ? "msg-group msg-group--mine" : "msg-group"}>
+            {sender && <p className="msg-sender">{sender}</p>}
+            {unlisted && <span className="msg-note msg-note--warn">Not on this group’s signed member list</span>}
             {item.messages.map((m) => {
               const actionable = !plain && usable(m) && (can.reply || can.react || can.remove || can.report);
               return (
@@ -388,6 +411,7 @@ const MessageGroup = memo(function MessageGroup({
               </Fragment>
               );
             })}
+            {seen && <p className="msg-seen">{seen}</p>}
           </li>
         );
 }, sameGroup);

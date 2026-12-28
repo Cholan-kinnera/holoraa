@@ -155,6 +155,7 @@ export interface RealtimeEventMap {
   "chat.notice": { conversationId: string; notice: ChatNotice };
   "look.updated": { conversationId: string; theme: ChatTheme; wallpaper: ChatWallpaper };
   "call.signal": CallSignalPayload;
+  "group.updated": { conversationId: string };
 }
 
 export type RealtimeEventType = keyof RealtimeEventMap;

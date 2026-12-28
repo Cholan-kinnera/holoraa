@@ -2,15 +2,18 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { useCalls } from "@/components/app/Calls";
+import { GroupDetails, InviteBar } from "@/components/app/Groups";
 import { MessageText } from "@/components/app/MessageText";
 import { keepMessageAction, getFileConfigAction, setTempChatAction } from "@/app/app/messages/actions";
 import { ChatDetails } from "./ChatDetails";
 import { useNotes } from "@/components/app/Notes";
 import { ReportDialog } from "@/components/app/ReportDialog";
 import { playSound } from "@/lib/sounds";
+import { groupViews, restartGroup, subscribeGroups } from "@/lib/e2e/groupClient";
+import { personName, seenBy, type GroupPerson } from "@/lib/messaging/groups";
 import { useOpenProfile } from "@/components/app/OpenProfile";
 import { presenceLabel } from "@/lib/messaging/presence";
 import type { Media } from "@/lib/messaging/media";
@@ -99,6 +102,7 @@ export function ConversationView({
     markAsRead,
     activeConversation,
     activeMessages,
+    conversations,
     connectionState,
     currentUserId,
     pagination,
@@ -142,9 +146,12 @@ export function ConversationView({
   useEffect(() => {
     if (newestTemp) void markAsRead(conversationId, newestTemp);
   }, [conversationId, newestTemp, markAsRead]);
+  // The live state: joining must load the history without leaving the chat.
+  const shownChat = activeConversation?.id === conversationId ? activeConversation : initialConversation;
+  const isInvitation = shownChat.group?.state === "invited";
   useEffect(() => {
-    void loadReactions(conversationId);
-  }, [conversationId, loadReactions]);
+    if (!isInvitation) void loadReactions(conversationId);
+  }, [conversationId, loadReactions, isInvitation]);
   const chatNotices = useChatNotices(conversationId);
   const openProfile = useOpenProfile();
   const calls = useCalls();
@@ -161,8 +168,9 @@ export function ConversationView({
     selectConversation(conversationId);
 
     // If messages for this conversation haven't been loaded in state, load or hydrate them
-    if (prevConvIdRef.current !== conversationId) {
-      prevConvIdRef.current = conversationId;
+    const loadKey = `${conversationId}:${isInvitation}`;
+    if (prevConvIdRef.current !== loadKey) {
+      prevConvIdRef.current = loadKey;
       if (initialMessages && initialMessages.length > 0) {
         hydrateConversationMessages(
           conversationId,
@@ -170,11 +178,11 @@ export function ConversationView({
           initialHasMore,
           initialMessages[initialMessages.length - 1]?.id,
         );
-      } else {
+      } else if (!isInvitation) {
         loadConversationMessages(conversationId);
       }
       // Advance read watermark
-      markAsRead(conversationId);
+      if (!isInvitation) markAsRead(conversationId);
     }
 
     return () => {
@@ -188,10 +196,37 @@ export function ConversationView({
     markAsRead,
     initialMessages,
     initialHasMore,
+    isInvitation,
   ]);
 
   const conversation = activeConversation ?? initialConversation;
   const peer = conversation.peer;
+  const group = conversation.group;
+  const invited = group?.state === "invited";
+  // Removed from a group, here or elsewhere: it leaves the list, so leave the chat.
+  const listed = conversations.some((c) => c.id === conversationId);
+  const listedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (listed) listedRef.current = conversationId;
+    else if (initialConversation.group && listedRef.current === conversationId) router.replace("/app");
+  }, [listed, conversationId, initialConversation.group, router]);
+  const views = useSyncExternalStore(subscribeGroups, groupViews, groupViews);
+  const view = group ? views.get(group.id) : undefined;
+  const [groupReport, setGroupReport] = useState<{ chat: string; person: GroupPerson } | null>(null);
+  const senders = useMemo(
+    () => (group ? new Map(group.people.map((p) => [p.id, personName(p)])) : undefined),
+    [group],
+  );
+  // Everyone a verified list has named. Unset until the first check is done, and
+  // when a failed one left nothing to compare with: the banner says that instead.
+  const signed = useMemo(() => (view && !(view.failed && !view.ever && !view.check) ? new Set(view.ever) : undefined), [view]);
+  // Under my newest message: who in the group has seen it.
+  const lastMine = group ? activeMessages.findLast((m) => m.senderId === currentUserId && m.sequenceNum > 0) : undefined;
+  const readers = group && lastMine ? seenBy(group, currentUserId ?? "", lastMine.sequenceNum) : [];
+  const seen =
+    lastMine && readers.length > 0
+      ? { id: lastMine.id, text: `Seen by ${readers.map(personName).join(", ")}` }
+      : undefined;
   const peerName = chatName(conversation);
   // Pagination exists once this conversation's first page is in state. Until
   // then (including the server render) show a placeholder, so timestamps are
@@ -279,7 +314,7 @@ export function ConversationView({
         if (!res.ok) setNotice({ chat: conversationId, text: res.message });
       });
   };
-  const pull = usePullUp(conversation.status === "accepted", toggleTemp);
+  const pull = usePullUp(conversation.status === "accepted" && !group, toggleTemp);
 
   return (
     <section
@@ -299,8 +334,8 @@ export function ConversationView({
         <button
           type="button"
           className="thread__peer"
-          onClick={() => openProfile(peer.username)}
-          title="View profile"
+          onClick={() => (group ? !invited && setDetailsFor(conversationId) : openProfile(peer.username))}
+          title={group ? "Group details" : "View profile"}
         >
           <Avatar src={peer.avatarUrl} alt={ownName(peer)} size="lg" />
           <span className="thread__who">
@@ -308,10 +343,14 @@ export function ConversationView({
               {peerName}
             </h1>
             <span className="thread__handle" aria-live="polite">
-              {typing[conversationId] ? "typing…" : presenceLabel(presence[peer.id]) ?? `@${peer.username}`}
+              {typing[conversationId]
+                ? "typing…"
+                : group
+                  ? `${group.people.length} people`
+                  : (presenceLabel(presence[peer.id]) ?? `@${peer.username}`)}
             </span>
           </span>
-          <span className="sr-only">, view profile</span>
+          <span className="sr-only">{group ? ", group details" : ", view profile"}</span>
         </button>
         <div className="thread__aside">
           {conversation.status !== "accepted" && (
@@ -319,7 +358,7 @@ export function ConversationView({
               {conversation.status === "pending" ? "Request" : "Declined"}
             </span>
           )}
-          {calls?.enabled && conversation.status === "accepted" && (
+          {calls?.enabled && !group && conversation.status === "accepted" && (
             <span className="thread__calls">
               <button
                 type="button"
@@ -343,20 +382,22 @@ export function ConversationView({
               </button>
             </span>
           )}
-          <Encryption
-            conversationId={conversationId}
-            peerId={peer.id}
-            peerName={ownName(peer)}
-            open={encryptionFor === conversationId}
-            onOpenChange={setEncryptionOpen}
-          />
+          {!group && (
+            <Encryption
+              conversationId={conversationId}
+              peerId={peer.id}
+              peerName={ownName(peer)}
+              open={encryptionFor === conversationId}
+              onOpenChange={setEncryptionOpen}
+            />
+          )}
           {live.tone !== "on" && (
             <span className={`live live--${live.tone}`} role="status">
               <span className="live__dot" aria-hidden="true" />
               {live.text}
             </span>
           )}
-          {conversation.status !== "declined" && (
+          {conversation.status !== "declined" && !invited && (
             <div className="thread__more">
               <button
                 type="button"
@@ -373,7 +414,18 @@ export function ConversationView({
         </div>
       </header>
 
-      {detailsFor === conversationId && (
+      {detailsFor === conversationId && group && (
+        <GroupDetails
+          conversation={{ ...conversation, group }}
+          onViewProfile={openProfile}
+          onReport={(person) => setGroupReport({ chat: conversationId, person })}
+          onClose={() => setDetailsFor(null)}
+        />
+      )}
+      {groupReport?.chat === conversationId && (
+        <ReportDialog user={groupReport.person} messages={activeMessages} onClose={() => setGroupReport(null)} />
+      )}
+      {detailsFor === conversationId && !group && (
         <ChatDetails
           conversation={conversation}
           tempBusy={tempBusy}
@@ -385,6 +437,28 @@ export function ConversationView({
       )}
       {reporting?.chat === conversationId && (
         <ReportDialog user={peer} messages={activeMessages} picked={reporting.picked} onClose={() => setReporting(null)} />
+      )}
+      {view?.check && (
+        <p className="temp-banner" role="alert">
+          {senders?.get(view.check) ?? "An admin"}’s devices changed. Check their security code in the group details to see
+          the newest member changes.
+          {group && !group.people.some((p) => p.id === view.check && p.id !== currentUserId) && (
+            <button type="button" className="link-button" onClick={() => void restartGroup(group).catch(() => {})}>
+              Start again from the newest list
+            </button>
+          )}
+        </p>
+      )}
+      {!view?.check && view?.failed && (
+        <p className="temp-banner" role="alert">
+          This group’s member list couldn’t be checked, so treat who sent what with care.
+        </p>
+      )}
+      {!view?.check && view && view.waiting.length > 0 && (
+        <p className="temp-banner" role="status">
+          {view.waiting.map((id) => senders?.get(id) ?? "Someone").join(", ")} has a new device. It won’t get your messages
+          until you check the security code in the group details.
+        </p>
       )}
 
       {conversation.tempOn && (
@@ -403,7 +477,11 @@ export function ConversationView({
             </p>
           )}
 
-          {!loaded && loadError ? (
+          {invited ? (
+            <div className="thread__empty">
+              <p>{group!.people.map(personName).join(", ")}</p>
+            </div>
+          ) : !loaded && loadError ? (
             <div className="thread__empty" role="alert">
               <p>{loadError}</p>
               <button
@@ -421,7 +499,7 @@ export function ConversationView({
               <Avatar src={peer.avatarUrl} alt={ownName(peer)} size="2xl" />
               <p className="thread__empty-title">Say hello to {peerName}</p>
               <p>No messages yet. Your conversation starts here.</p>
-              <EncryptionNotice onOpen={() => setEncryptionOpen(true)} />
+              {!group && <EncryptionNotice onOpen={() => setEncryptionOpen(true)} />}
             </div>
           ) : (
             <>
@@ -442,7 +520,7 @@ export function ConversationView({
                   <span className="thread__top-note">This is the start of your conversation with {peerName}.</span>
                 ) : null}
               </div>
-              {!pag.hasMoreOlder && (
+              {!pag.hasMoreOlder && !group && (
                 <EncryptionNotice onOpen={() => setEncryptionOpen(true)} />
               )}
               <MessageList
@@ -452,6 +530,9 @@ export function ConversationView({
                 onDelete={(messageId) => deleteMessage(conversationId, messageId)}
                 reactions={reactions[conversationId]}
                 notices={shownNotices}
+                senders={senders}
+                signed={signed}
+                seen={seen}
                 peerName={peerName}
                 peerOwnName={ownName(peer)}
                 onCall={
@@ -459,11 +540,15 @@ export function ConversationView({
                     ? () => calls.start(conversationId, peer.id)
                     : undefined
                 }
-                onReport={(message) => setReporting({ chat: conversationId, picked: message.id })}
-                onChangeDetails={conversation.status === "accepted" ? () => setDetailsFor(conversationId) : undefined}
+                onReport={(message) => {
+                  const person = group?.people.find((p) => p.id === message.senderId);
+                  if (person) setGroupReport({ chat: conversationId, person });
+                  else if (!group) setReporting({ chat: conversationId, picked: message.id });
+                }}
+                onChangeDetails={!group && conversation.status === "accepted" ? () => setDetailsFor(conversationId) : undefined}
                 {...(conversation.status === "accepted"
                   ? {
-                      onKeep: (message: UiMessage) => {
+                      onKeep: group ? undefined : (message: UiMessage) => {
                         setNotice(null);
                         setKept(null);
                         void keepMessageAction(conversationId, message.id)
@@ -519,7 +604,9 @@ export function ConversationView({
         </button>
       )}
       </div>
+      {invited && <InviteBar group={group!} />}
       {loaded &&
+        !invited &&
         (conversation.status === "pending" && iAmRecipient ? (
           <RequestBar peerName={peerName} onAccept={accept} onDecline={decline} />
         ) : (
@@ -534,7 +621,7 @@ export function ConversationView({
             replyingTo={
               replying
                 ? {
-                    name: replying.senderId === currentUserId ? "You" : peerName,
+                    name: replying.senderId === currentUserId ? "You" : (senders?.get(replying.senderId) ?? peerName),
                     mine: replying.senderId === currentUserId,
                     body: <MessageText conversationId={conversationId} message={replying} />,
                   }

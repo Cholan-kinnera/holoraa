@@ -8,6 +8,7 @@ import React, {
   useMemo,
   useReducer,
   useRef,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 
@@ -20,6 +21,7 @@ import {
   startE2E,
 } from "@/lib/e2e/client";
 import { lockFile } from "@/lib/e2e/file";
+import { groupViews, staleGroup, subscribeGroups, syncGroup } from "@/lib/e2e/groupClient";
 import { seedFile } from "@/lib/e2e/openFiles";
 import {
   acceptMessageRequestAction,
@@ -55,6 +57,7 @@ import {
   type UiMessage,
 } from "./state";
 import type { ChatTheme, ChatWallpaper } from "./look";
+import { withCard } from "./groups";
 
 export interface MessagingContextValue extends MessagingState {
   presence: ReturnType<typeof useChatFeel>["presence"];
@@ -255,12 +258,32 @@ export function MessagingProvider({
   const feel = useChatFeel(realtime.subscribe, realtime.sendAway, user.id);
   useEffect(() => clearOtherDrafts(user.id), [user.id]);
   useChatRoom(realtime.subscribe, realtime.sendChat, state.activeConversationId);
-  useMessageAlerts(realtime.subscribe, user.id, state.activeConversationId, state.conversations);
 
   // A draft is never kept while temp chat is on in that chat.
   useEffect(() => {
     for (const c of state.conversations) if (c.tempOn) writeDraft(draftKey(user.id, c.id), "");
   }, [state.conversations, user.id]);
+
+  // Follow each group's member list and open its name and picture.
+  const views = useSyncExternalStore(subscribeGroups, groupViews, groupViews);
+  const synced = useRef(new Map<string, string>());
+  // The list refetch, for event handlers set up before it is defined.
+  const refreshRef = useRef<() => Promise<void>>(async () => {});
+  useEffect(() => {
+    for (const { group } of state.conversations) {
+      if (group?.state !== "active") continue;
+      const key = JSON.stringify([group.rosterN, group.card?.clientId, group.people.map((p) => [p.id, p.state])]);
+      if (synced.current.get(group.id) === key) continue;
+      synced.current.set(group.id, key);
+      // A failure is tried again when the group changes or something is sent.
+      syncGroup(group).catch(() => {});
+    }
+  }, [state.conversations]);
+  const conversations = useMemo(
+    () => state.conversations.map((c) => withCard(c, views.get(c.id))),
+    [state.conversations, views],
+  );
+  useMessageAlerts(realtime.subscribe, user.id, state.activeConversationId, conversations);
 
   // Subscribe to typed realtime events. `subscribe` is stable, so this runs once
   // (depending on the whole `realtime` object re-subscribed on every render).
@@ -304,6 +327,11 @@ export function MessagingProvider({
       if (notice.kind !== "nickname") return;
       dispatch({ type: "NICKNAME_UPDATED", conversationId, nickname: notice.value, mine: notice.userId !== user.id });
     });
+    const unsubGroup = subscribe("group.updated", ({ conversationId }) => {
+      staleGroup(conversationId);
+      synced.current.delete(conversationId);
+      void refreshRef.current();
+    });
     const onShown = () => {
       const active = stateRef.current.activeConversationId;
       if (!document.hidden && active) void markAsRead(active);
@@ -325,6 +353,7 @@ export function MessagingProvider({
       unsubTemp();
       unsubLook();
       unsubNotice();
+      unsubGroup();
       document.removeEventListener("visibilitychange", onShown);
     };
   }, [subscribe, markAsRead, user.id]);
@@ -366,6 +395,10 @@ export function MessagingProvider({
       }
     }
   }, []);
+
+  useEffect(() => {
+    refreshRef.current = refreshConversations;
+  }, [refreshConversations]);
 
   // Fetch on mount only when the server did not hydrate the list. An empty
   // server list is a real answer, not a reason to refetch.
@@ -718,7 +751,8 @@ export function MessagingProvider({
         if (!peer) throw new Error("unknown conversation");
         return await encryptForConversation(conversationId, peer.id, clientMessageId, text);
       } catch (err) {
-        const peer = stateRef.current.conversations.find((c) => c.id === conversationId)?.peer;
+        const chat = stateRef.current.conversations.find((c) => c.id === conversationId);
+        const peer = chat?.group ? undefined : chat?.peer;
         const name = peer?.displayName?.trim() || (peer ? `@${peer.username}` : "This person");
         const error =
           err instanceof NoPeerDevicesError
@@ -966,8 +1000,8 @@ export function MessagingProvider({
   // Derived states
   const activeConversation = useMemo(() => {
     if (!state.activeConversationId) return null;
-    return state.conversations.find((c) => c.id === state.activeConversationId) ?? null;
-  }, [state.activeConversationId, state.conversations]);
+    return conversations.find((c) => c.id === state.activeConversationId) ?? null;
+  }, [state.activeConversationId, conversations]);
 
   const activeMessages = useMemo(() => {
     if (!state.activeConversationId) return [];
@@ -983,6 +1017,7 @@ export function MessagingProvider({
   const value: MessagingContextValue = useMemo(
     () => ({
       ...state,
+      conversations,
       activeConversation,
       activeMessages,
       pendingRequestsCount,
@@ -1008,6 +1043,7 @@ export function MessagingProvider({
     }),
     [
       state,
+      conversations,
       activeConversation,
       activeMessages,
       pendingRequestsCount,

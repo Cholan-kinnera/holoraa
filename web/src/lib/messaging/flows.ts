@@ -9,7 +9,8 @@ import { parseRetryAfterHeader } from "./retry-after";
  * Server-side session tokens and CSRF headers are forwarded securely.
  */
 
-export type Conversation = components["schemas"]["Conversation"];
+/** A direct chat, or a group: then `peer` only carries what to show, and `group` the rest. */
+export type Conversation = components["schemas"]["Conversation"] & { group?: components["schemas"]["Group"] };
 export type Message = components["schemas"]["Message"];
 export type ChatNotice = components["schemas"]["ChatNotice"];
 export type MessageSnippet = components["schemas"]["MessageSnippet"];
@@ -39,7 +40,7 @@ export const MESSAGES = {
 } as const;
 
 /** Runs one API call. Network and unexpected transport errors map to unavailable. */
-async function attempt<T extends object>(run: () => Promise<FlowResult<T>>): Promise<FlowResult<T>> {
+export async function attempt<T extends object>(run: () => Promise<FlowResult<T>>): Promise<FlowResult<T>> {
   try {
     return await run();
   } catch {
@@ -48,7 +49,7 @@ async function attempt<T extends object>(run: () => Promise<FlowResult<T>>): Pro
 }
 
 /** Formats request headers including cookie, origin, and CSRF token when present. */
-function requestHeaders(
+export function requestHeaders(
   cookieHeader: string | null,
   origin?: string,
   csrfToken?: string,

@@ -166,6 +166,15 @@ function parse(envelope: string): { header: Header; ct: Uint8Array<ArrayBuffer> 
   }
 }
 
+/** The device IDs an envelope was sealed to. Unverified: only for deciding whether to seal again. */
+export function sealedTo(envelope: string): string[] {
+  try {
+    return parse(envelope).header.k.map((k) => k[0]);
+  } catch {
+    return [];
+  }
+}
+
 export interface Decrypted {
   text: string;
   /** The sender device's identity key (base64url). Check it belongs to the sender. */

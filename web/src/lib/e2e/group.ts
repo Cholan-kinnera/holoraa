@@ -112,6 +112,8 @@ export async function followRosters(
   known: SignedRoster | null,
   offered: SignedRoster[],
   trust: Trust,
+  /** Told each list that passed every check. */
+  accepted: (roster: Roster) => void = () => {},
 ): Promise<Followed> {
   if (!known) {
     const newest = offered.at(-1);
@@ -120,7 +122,9 @@ export async function followRosters(
     // The first list names its own signer an admin; a later one may have been
     // signed by an admin who made themselves a member.
     if (roster.n === 1 && roleIn(roster, roster.by) !== "admin") return { trusted: null };
-    return (await trust(roster.by, newest.identityKey)) === "no" ? { trusted: null, check: roster.by } : { trusted: newest };
+    if ((await trust(roster.by, newest.identityKey)) === "no") return { trusted: null, check: roster.by };
+    accepted(roster);
+    return { trusted: newest };
   }
   let trusted = known;
   let last = parseRoster(known.body, group);
@@ -133,8 +137,22 @@ export async function followRosters(
     if ((await trust(roster.by, next.identityKey)) !== "yes") return { trusted, check: roster.by };
     trusted = next;
     last = roster;
+    accepted(roster);
   }
   return { trusted };
+}
+
+/**
+ * Whether a stuck phone may jump from `known` straight to `next`, after the user
+ * checked a safety number: it must be newer, and signed with a key already
+ * accepted by someone who was an admin in the last list this phone verified.
+ * Anything less would let the server choose the members.
+ */
+export async function mayJump(group: string, known: SignedRoster, next: SignedRoster, trust: Trust): Promise<boolean> {
+  const from = parseRoster(known.body, group);
+  const to = parseRoster(next.body, group);
+  if (!from || !to || to.n <= from.n || roleIn(from, to.by) !== "admin" || !(await signedBy(next, ROSTER))) return false;
+  return (await trust(to.by, next.identityKey)) === "yes";
 }
 
 /**
@@ -178,7 +196,8 @@ export async function openCard(text: string, group: string, roster: Roster, trus
     const s = JSON.parse(text) as SignedRoster;
     const c = JSON.parse(s.body) as Partial<Card> & { group?: unknown; by?: unknown };
     if (c.group !== group || typeof c.by !== "string" || roleIn(roster, c.by) !== "admin") return null;
-    if (!Number.isSafeInteger(c.n) || typeof c.name !== "string" || typeof c.picture !== "string") return null;
+    // Counters are time-based; one far ahead would shut out every later card.
+    if (!Number.isSafeInteger(c.n) || c.n! > Date.now() + 86_400_000 || typeof c.name !== "string" || typeof c.picture !== "string") return null;
     if (c.name.length > MAX_GROUP_NAME || c.picture.length > MAX_GROUP_PICTURE || !/^[A-Za-z0-9+/=]*$/.test(c.picture)) return null;
     if (!(await signedBy(s, CARD)) || (await trust(c.by, s.identityKey)) !== "yes") return null;
     return { n: c.n!, name: c.name, picture: c.picture };

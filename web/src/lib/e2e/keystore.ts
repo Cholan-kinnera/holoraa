@@ -180,3 +180,20 @@ export const claimMessageId = (
   /** False: only check an existing claim, add none (for unverified messages). */
   write = true,
 ) => claimOnce(`${userId}:msg:${senderId}:${clientMessageId}`, messageId, write);
+
+/** What this phone believes about a group: the newest list it followed and the last card it could open. */
+export interface GroupState {
+  roster: { body: string; signature: string; identityKey: string } | null;
+  card: { n: number; name: string; picture: string; signed: string } | null;
+  /** Everyone who has been on a list this phone followed. */
+  ever?: string[];
+}
+
+// Kept in "seen" under the user's prefix, so wiping the user removes it too.
+export async function getGroupState(userId: string, groupId: string): Promise<GroupState> {
+  const row = await run<{ key: string; value: GroupState } | undefined>("seen", "readonly", (s) => s.get(`${userId}:group:${groupId}`));
+  return row?.value ?? { roster: null, card: null };
+}
+
+export const setGroupState = (userId: string, groupId: string, value: GroupState) =>
+  run("seen", "readwrite", (s) => s.put({ key: `${userId}:group:${groupId}`, value }));
