@@ -143,7 +143,7 @@ export default function PrivacyPage() {
           </li>
           <li>
             Reports are deleted after 90 days. Until then they stay even if a message or account in them is deleted. A
-            deleted reporter is no longer named. A report about a suspended account stays while it is suspended.
+            deleted reporter is no longer named. The newest report about a suspended account stays while it is suspended.
           </li>
         </ul>
 

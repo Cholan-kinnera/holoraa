@@ -34,18 +34,24 @@ SELECT r.id, COALESCE(u.username, '')::text AS reporter_username, COALESCE(t.use
 FROM reports r
 LEFT JOIN users u ON u.id = r.reporter_id
 LEFT JOIN users t ON t.id = r.reported_id
-WHERE r.created_at > now() - interval '90 days' OR t.suspended_at IS NOT NULL
--- Suspended first, so that the way to undo it never falls off the list.
-ORDER BY (t.suspended_at IS NOT NULL) DESC, (r.resolved_at IS NOT NULL), r.created_at DESC, r.id
+WHERE r.created_at > now() - interval '90 days'
+   -- The newest report about a suspended account stays: it is where that is undone.
+   OR (t.suspended_at IS NOT NULL AND r.id = (
+    SELECT x.id FROM reports x WHERE x.reported_id = r.reported_id ORDER BY x.created_at DESC, x.id LIMIT 1))
+-- Open ones first, so nothing can push them off the list; then the way to undo a suspension.
+ORDER BY (r.resolved_at IS NOT NULL), (t.suspended_at IS NOT NULL AND r.id = (
+    SELECT x.id FROM reports x WHERE x.reported_id = r.reported_id ORDER BY x.created_at DESC, x.id LIMIT 1)) DESC, r.created_at DESC, r.id
 LIMIT 100;
 
 -- name: ResolveReport :execrows
 UPDATE reports SET resolved_at = COALESCE(resolved_at, now()) WHERE id = @id::uuid;
 
 -- name: PurgeOldReports :exec
--- A report about a suspended account stays: it is where the suspension is undone.
+-- The newest report about a suspended account stays, as in ListReports.
 DELETE FROM reports r WHERE r.created_at < now() - interval '90 days'
-  AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = r.reported_id AND u.suspended_at IS NOT NULL);
+  AND NOT EXISTS (
+      SELECT 1 FROM users u WHERE u.id = r.reported_id AND u.suspended_at IS NOT NULL
+        AND r.id = (SELECT x.id FROM reports x WHERE x.reported_id = u.id ORDER BY x.created_at DESC, x.id LIMIT 1));
 
 -- name: GetReportedID :one
 SELECT reported_id FROM reports WHERE id = @id::uuid;

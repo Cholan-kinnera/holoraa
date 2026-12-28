@@ -301,6 +301,16 @@ func (s *Service) VerifyCode(ctx context.Context, challengeID, code, clientIP, p
 
 // startSession revokes the presented session, if any, and inserts a new one.
 func (s *Service) startSession(ctx context.Context, tx pgx.Tx, userID, presentedToken string, viaCode bool) (VerifyResult, error) {
+	// Every sign-in ends here. Asked only after the person proved who they are,
+	// so nobody else learns of a suspension.
+	var suspended bool
+	if err := tx.QueryRow(ctx, `SELECT suspended_at IS NOT NULL FROM users WHERE id = $1 FOR SHARE`, userID).Scan(&suspended); err != nil {
+		return VerifyResult{}, fmt.Errorf("read account: %w", err)
+	}
+	if suspended {
+		return VerifyResult{}, ErrSuspended
+	}
+
 	var revokedSessionID string
 	if presentedToken != "" {
 		err := tx.QueryRow(ctx,
@@ -311,16 +321,6 @@ func (s *Service) startSession(ctx context.Context, tx pgx.Tx, userID, presented
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return VerifyResult{}, fmt.Errorf("rotate session: %w", err)
 		}
-	}
-
-	// Every sign-in ends here. Asked only after the person proved who they are,
-	// so nobody else learns of a suspension.
-	var suspended bool
-	if err := tx.QueryRow(ctx, `SELECT suspended_at IS NOT NULL FROM users WHERE id = $1 FOR SHARE`, userID).Scan(&suspended); err != nil {
-		return VerifyResult{}, fmt.Errorf("read account: %w", err)
-	}
-	if suspended {
-		return VerifyResult{}, ErrSuspended
 	}
 
 	token, err := newToken(s.rnd)

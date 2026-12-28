@@ -205,6 +205,17 @@ func TestReports(t *testing.T) {
 		return f.do(http.MethodPost, "/v1/auth/otp/verify", `{"challengeId":"`+sent.ChallengeID+`","code":"`+f.mail.lastCode(t)+`"}`,
 			map[string]string{"Origin": testOrigin, "Content-Type": jsonCT}, nil).Result()
 	}
+	if rec := f.do(http.MethodPut, "/v1/me/password", `{"password":"a long passphrase"}`, write(bob), bob); rec.Code != http.StatusNoContent {
+		t.Fatalf("set password: %d %s", rec.Code, rec.Body)
+	}
+	password := func(want int) {
+		t.Helper()
+		rec := f.do(http.MethodPost, "/v1/auth/password/sign-in", `{"identifier":"t_bob","password":"a long passphrase"}`,
+			map[string]string{"Origin": testOrigin, "Content-Type": jsonCT}, nil)
+		if rec.Code != want {
+			t.Fatalf("password sign-in: %d, want %d: %s", rec.Code, want, rec.Body)
+		}
+	}
 	suspend(alice, first.ID, "suspend", http.StatusNotFound)
 	suspend(owner, "nonsense", "suspend", http.StatusNotFound)
 	suspend(owner, first.ID, "suspend", http.StatusNoContent)
@@ -215,24 +226,15 @@ func TestReports(t *testing.T) {
 	if res := signInAsBob(); res.StatusCode != http.StatusLocked || len(res.Cookies()) != 0 {
 		t.Fatalf("suspended sign-in: %d, %d cookies", res.StatusCode, len(res.Cookies()))
 	}
-	// An old report about a suspended account is kept, so it can be undone.
-	if _, err := f.pool.Exec(t.Context(), `UPDATE reports SET created_at = now() - interval '91 days'`); err != nil {
-		t.Fatal(err)
-	}
-	if err := sweep.Purge(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if got := list(owner, http.StatusOK); len(got) != 3 || !got[0].Suspended {
-		t.Fatalf("after purge: %+v", got)
+	// More tries than the limit for wrong passwords: the right one never counts.
+	for range 8 {
+		password(http.StatusLocked)
 	}
 	suspend(owner, first.ID, "unsuspend", http.StatusNoContent)
+	password(http.StatusOK)
 	if res := signInAsBob(); res.StatusCode != http.StatusOK {
 		t.Fatalf("sign-in after unsuspending: %d", res.StatusCode)
 	}
-	if _, err := f.pool.Exec(t.Context(), `UPDATE reports SET created_at = now()`); err != nil {
-		t.Fatal(err)
-	}
-
 	// A report about the owner cannot suspend the owner.
 	var aboutMe string
 	if err := f.pool.QueryRow(t.Context(), `INSERT INTO reports (reporter_id, reported_id, reported_username, reason)
@@ -263,5 +265,29 @@ func TestReports(t *testing.T) {
 	var left int
 	if err := f.pool.QueryRow(t.Context(), `SELECT count(*) FROM reports`).Scan(&left); err != nil || left != 2 {
 		t.Fatalf("after 90 days: %d left, %v", left, err)
+	}
+
+	// Of a suspended account's old reports, the newest one stays, so it can be undone.
+	var carol, newest string
+	if err := f.pool.QueryRow(t.Context(), `INSERT INTO users (username, suspended_at) VALUES ('t_carol', now()) RETURNING id::text`).Scan(&carol); err != nil {
+		t.Fatal(err)
+	}
+	for _, days := range []int{93, 92, 91} {
+		if err := f.pool.QueryRow(t.Context(), `INSERT INTO reports (reported_id, reported_username, reason, created_at)
+			VALUES ($1, 't_carol', 'spam', now() - make_interval(days => $2)) RETURNING id::text`, carol, days).Scan(&newest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := report.New(f.pool, f.mail, "", "", log).Purge(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var kept []report.Report
+	for _, r := range list(owner, http.StatusOK) {
+		if r.ReportedUsername == "t_carol" {
+			kept = append(kept, r)
+		}
+	}
+	if len(kept) != 1 || kept[0].ID != newest || !kept[0].Suspended {
+		t.Fatalf("a suspended account's old reports: %+v", kept)
 	}
 }
