@@ -15,8 +15,8 @@ export interface IceConfig {
 export type VideoKind = "off" | "camera" | "screen";
 export type Facing = "user" | "environment";
 
-/** Caps what the relay carries, in bits per second. */
-const MAX_BITRATE = { camera: 1_500_000, screen: 1_500_000 };
+/** Caps what the relay carries, in bits per second (ADR 0014 has the sums). */
+const MAX_BITRATE = { camera: 2_500_000, screen: 2_500_000 };
 
 export interface CallDeps {
   me: string;
@@ -381,6 +381,8 @@ export class CallController {
         const params = sender.getParameters();
         if (!params.encodings.length) throw new Error("no way to cap this video");
         for (const encoding of params.encodings) encoding.maxBitrate = MAX_BITRATE[kind];
+        // On a slow link a shared screen stays readable; a face stays smooth.
+        params.degradationPreference = kind === "screen" ? "maintain-resolution" : "balanced";
         await sender.setParameters(params);
         if (!current()) return;
       }

@@ -226,7 +226,7 @@ describe("CallController", () => {
     f.state("connected");
     await tick();
     expect(f.view()?.sending).toBe("camera");
-    expect(f.sender.setParameters).toHaveBeenLastCalledWith({ encodings: [{ maxBitrate: 1_500_000 }] });
+    expect(f.sender.setParameters).toHaveBeenLastCalledWith({ encodings: [{ maxBitrate: 2_500_000 }], degradationPreference: "balanced" });
     await f.calls.show("off");
     f.state("disconnected");
     f.state("connected");
@@ -320,7 +320,7 @@ describe("CallController", () => {
 
     await f.calls.show("camera");
     expect(f.sender.replaceTrack).toHaveBeenLastCalledWith(f.videoTrack);
-    expect(f.sender.setParameters).toHaveBeenLastCalledWith({ encodings: [{ maxBitrate: 1_500_000 }] });
+    expect(f.sender.setParameters).toHaveBeenLastCalledWith({ encodings: [{ maxBitrate: 2_500_000 }], degradationPreference: "balanced" });
     expect(f.channel.send).toHaveBeenLastCalledWith("camera");
 
     await f.calls.show("screen");
