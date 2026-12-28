@@ -64,6 +64,8 @@ test.describe("M21b: groups", () => {
     await send(b, "me");
     await expect(thread(a).getByText("me", { exact: true })).toBeVisible();
     await expect(thread(a).locator(".msg-sender", { hasText: "Bala" })).toBeVisible();
+    // Nobody real is flagged, on the creator's phone or another.
+    for (const p of [a, b]) await expect(p.getByText(/signed member list|couldn’t be checked/)).toHaveCount(0);
     await expect(thread(b).locator(".msg-seen")).toContainText("Ana");
     if (shots) {
       await a.screenshot({ path: `${shots}/m21b-thread-phone.png` });

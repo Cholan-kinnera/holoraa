@@ -187,8 +187,8 @@ export interface GroupState {
   card: { n: number; name: string; picture: string; signed: string } | null;
   /** Everyone who has been on a list this phone followed. */
   ever?: string[];
-  /** The stored list was taken on the server's word, and none has followed it yet. */
-  firstSight?: boolean;
+  /** The stored list was made here or checked against an earlier one, not just taken on the server's word. */
+  verified?: boolean;
 }
 
 // Kept in "seen" under the user's prefix, so wiping the user removes it too.

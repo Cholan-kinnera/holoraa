@@ -41,6 +41,8 @@ export interface GroupView {
   /** On the newest signed list this phone follows, and on any list it has followed. */
   listed?: string[];
   ever?: string[];
+  /** The member list couldn't be checked. */
+  failed?: boolean;
 }
 
 interface Synced {
@@ -167,11 +169,12 @@ async function load(group: Group): Promise<Synced> {
   const trusted = followed.trusted;
   const roster = trusted && parseRoster(trusted.body, id);
   if (!trusted || !roster) {
-    show(id, { name: "", picture: "", check: followed.check, waiting: [] });
+    show(id, { name: "", picture: "", check: followed.check, waiting: [], failed: true });
     throw new Error("This group's member list can't be verified yet.");
   }
-  // Stays until a later list is verified against it: a stored copy proves nothing.
-  state.firstSight = !state.roster || (trusted.body === state.roster.body && state.firstSight);
+  // A list is proven by following one already stored; storing it proves nothing.
+  state.verified = !!state.roster && (trusted.body !== state.roster.body || state.verified === true);
+  roster.members.forEach((m) => ever.add(m[0]));
   state.roster = trusted;
   state.ever = [...ever];
 
@@ -183,7 +186,7 @@ async function load(group: Group): Promise<Synced> {
   // Never for a list taken on first sight: that one is only the server's word.
   const admin = roleIn(roster, me) === "admin";
   const newest = !followed.check && group.rosterN === roster.n;
-  if (!state.firstSight && admin && newest && roster.by === me && (await trust(me, trusted.identityKey)) !== "yes") {
+  if (state.verified && admin && newest && roster.by === me && (await trust(me, trusted.identityKey)) !== "yes") {
     await publishGroupRosterAction(id, await signRoster(rec, id, me, roster.members, trusted));
   }
 
@@ -232,12 +235,25 @@ async function load(group: Group): Promise<Synced> {
 }
 
 /** Brings this browser up to date with a group the caller is in. */
-export const syncGroup = (group: Group) => inTurn(group.id, () => load(group));
+export const syncGroup = (group: Group) => inTurn(group.id, () => checked(group));
+
+async function checked(group: Group): Promise<Synced> {
+  try {
+    return await load(group);
+  } catch (err) {
+    // Say so, with what was verified before, rather than showing nothing wrong.
+    if (!views.has(group.id)) {
+      const state = await getGroupState((await device()).userId, group.id).catch(() => null);
+      show(group.id, { name: state?.card?.name ?? "", picture: state?.card?.picture ?? "", waiting: [], ever: state?.ever, failed: true });
+    }
+    throw err;
+  }
+}
 
 const current = (id: string) =>
   inTurn(id, async () => {
     const hit = cache.get(id);
-    return hit && Date.now() - hit.at < FRESH_MS ? hit : load(await fetchGroup(id));
+    return hit && Date.now() - hit.at < FRESH_MS ? hit : checked(await fetchGroup(id));
   });
 
 export async function encryptForGroup(id: string, clientMessageId: string, text: string): Promise<string> {
@@ -295,7 +311,7 @@ export async function createGroup(userIds: string[], name: string, picture: stri
   const members: Roster["members"] = [[rec.userId, "admin"], ...userIds.map((u): [string, "member"] => [u, "member"])];
   const signed = await signRoster(rec, id, rec.userId, members);
   // Stored before publishing: the server's event can start a sync at once.
-  await setGroupState(rec.userId, id, { roster: signed, card: null });
+  await setGroupState(rec.userId, id, { roster: signed, card: null, verified: true });
   const res = await publishGroupRosterAction(id, signed);
   if (!res.ok) return res;
   // The group exists from here; a name that didn't save can be set again inside it.
@@ -341,7 +357,7 @@ export async function restartGroup(group: Group): Promise<void> {
     const newest = (await fetchRosters(group.id, known?.n ?? 0)).at(-1);
     const trust = trustFor(rec, await conversationDevices(group.id, true));
     if (newest && (await mayJump(group.id, state.roster, newest, trust))) {
-      await setGroupState(rec.userId, group.id, { ...state, roster: newest, firstSight: false });
+      await setGroupState(rec.userId, group.id, { ...state, roster: newest, verified: true });
     }
   });
   staleGroup(group.id);

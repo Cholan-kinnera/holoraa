@@ -217,8 +217,9 @@ export function ConversationView({
     () => (group ? new Map(group.people.map((p) => [p.id, personName(p)])) : undefined),
     [group],
   );
-  // Everyone a verified list has named. Unset only until the first check is done.
-  const signed = useMemo(() => (view ? new Set(view.ever) : undefined), [view]);
+  // Everyone a verified list has named. Unset until the first check is done, and
+  // when a failed one left nothing to compare with: the banner says that instead.
+  const signed = useMemo(() => (view && !(view.failed && !view.ever) ? new Set(view.ever) : undefined), [view]);
   // Under my newest message: who in the group has seen it.
   const lastMine = group ? activeMessages.findLast((m) => m.senderId === currentUserId && m.sequenceNum > 0) : undefined;
   const readers = group && lastMine ? seenBy(group, currentUserId ?? "", lastMine.sequenceNum) : [];
@@ -446,6 +447,11 @@ export function ConversationView({
               Start again from the newest list
             </button>
           )}
+        </p>
+      )}
+      {!view?.check && view?.failed && (
+        <p className="temp-banner" role="alert">
+          This group’s member list couldn’t be checked, so treat who sent what with care.
         </p>
       )}
       {!view?.check && view && view.waiting.length > 0 && (
