@@ -24,7 +24,7 @@ export function PeopleRow() {
   const online = (id: string) => Number(presence[id]?.online ?? false);
   // Online people first; otherwise the chat list's order.
   const people = conversations
-    .filter((c) => c.status === "accepted")
+    .filter((c) => c.status === "accepted" && !c.group)
     .sort((a, b) => online(b.peer.id) - online(a.peer.id));
   return (
     <>

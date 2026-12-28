@@ -336,6 +336,14 @@ Approved by the owner on 2026-12-27. ADR 0016 has the design and its limits.
 - **Scope:** groups of up to 12 people on the server, the contract, and the phone's rules for signed member lists, recipients and the encrypted name and picture. Nothing in the app uses them yet: the screens are M21b.
 - **Gates:** `make check-all` and `make test-db` pass; the browser suite still passes for direct chats; tests show that a non-admin, an outsider or the server cannot add anyone, that someone invited or removed reads nothing, and that a full group's longest message fits.
 
+## M21b: Groups, screens
+
+Approved by the owner on 2026-12-28.
+
+- **Scope:** create a group, name and picture, invitations, members and admins, leave and mute, sender names, "seen by", reporting a member, and the privacy page. ADR 0016 has the design.
+- **Gates:** `make web-check` passes; the browser suite passes; three browsers create, use and leave a group, re-add someone, and carry on after the creator's keys change; an invited person reads the name only after joining.
+- **Known limits:** only people the creator already chats with can be picked. If the person who signed the newest member list has left and their key changed, a phone stuck on an older list stays there.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

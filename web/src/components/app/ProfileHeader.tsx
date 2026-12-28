@@ -35,7 +35,7 @@ export function ProfileHeader({
   const [copied, setCopied] = useState(false);
   const name = user.displayName || user.username || "";
   const note = notes[user.id] ?? "";
-  const chats = conversations.filter((c) => c.status === "accepted").slice(0, KEPT_SHOWN);
+  const chats = conversations.filter((c) => c.status === "accepted" && !c.group).slice(0, KEPT_SHOWN);
 
   async function share() {
     try {

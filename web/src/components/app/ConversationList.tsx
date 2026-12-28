@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { StatusTick } from "@/app/app/c/[conversationId]/MessageList";
 import { ChatPreferenceItems } from "@/components/app/ChatPreferenceItems";
 import { PreviewText } from "@/components/app/MessageText";
+import { NewGroupDialog } from "@/components/app/Groups";
 import { Avatar } from "@/components/ui/Avatar";
 import { Popover } from "@/components/ui/Popover";
 import { SkeletonAvatar, SkeletonText } from "@/components/ui/Skeleton";
@@ -38,6 +39,7 @@ export function ConversationList({ onStartSearch }: { onStartSearch: () => void 
     peerAcks,
   } = useMessaging();
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [newGroup, setNewGroup] = useState(false);
   const pathname = usePathname();
   const now = useNow(TICK_MS);
 
@@ -99,7 +101,11 @@ export function ConversationList({ onStartSearch }: { onStartSearch: () => void 
               {only ? "Unread" : "All"}
             </button>
           ))}
+          <button type="button" className="conv-list__new" aria-haspopup="dialog" onClick={() => setNewGroup(true)}>
+            New group
+          </button>
         </div>
+        {newGroup && <NewGroupDialog onClose={() => setNewGroup(false)} />}
         <ul className="conv-list__items">{chatList(chats, currentUserId, unreadOnly).map(renderRow)}</ul>
         {unreadOnly && !chats.some((c) => c.unreadCount > 0) && <p className="empty">No unread chats.</p>}
       </section>
@@ -122,7 +128,7 @@ function ConversationRow({
   typing: boolean;
   tick: ReturnType<typeof lastMessageTick>;
 }) {
-  const named = Boolean(c.nickname || c.peer.displayName?.trim());
+  const named = Boolean(c.nickname || c.peer.displayName?.trim() || c.group);
   const name = named || !c.peer.username ? chatName(c) : `@${c.peer.username}`;
   const unread = c.unreadCount;
   const preview = previewText(c, currentUserId);
@@ -249,6 +255,7 @@ function RowIcon({ label, path }: { label: string; path: string }) {
 
 /** Preview when there is no last message to decrypt. */
 function previewText(c: Conversation, currentUserId: string | null): string {
+  if (c.group?.state === "invited") return "Invitation to join";
   if (c.status === "pending") {
     return c.initiatedBy === currentUserId ? "Request sent" : "Wants to message you";
   }

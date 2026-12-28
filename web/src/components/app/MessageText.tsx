@@ -75,7 +75,13 @@ function showMessage(from: Element, id: string) {
 }
 
 /** The messages loaded in the open chat, where a reply finds what it quotes. */
-export const LoadedMessages = createContext<{ messages: MessageRef[]; me: string | null; peerName: string }>({
+export const LoadedMessages = createContext<{
+  messages: MessageRef[];
+  me: string | null;
+  peerName: string;
+  /** Names by user ID, in a group. */
+  senders?: ReadonlyMap<string, string>;
+}>({
   messages: [],
   me: null,
   peerName: "",
@@ -89,7 +95,7 @@ export function ReplyQuote({ conversationId, message }: { conversationId: string
 }
 
 function Quote({ conversationId, replyTo }: { conversationId: string; replyTo: string }) {
-  const { messages, me, peerName } = useContext(LoadedMessages);
+  const { messages, me, peerName, senders } = useContext(LoadedMessages);
   const quoted = messages.find((m) => targetKey(m) === replyTo);
   if (!quoted) {
     return (
@@ -106,7 +112,7 @@ function Quote({ conversationId, replyTo }: { conversationId: string; replyTo: s
       title="Show the original"
       onClick={(e) => showMessage(e.currentTarget, quoted.id)}
     >
-      <span className="quote__name">{mine ? "You" : peerName}</span>
+      <span className="quote__name">{mine ? "You" : (senders?.get(quoted.senderId) ?? peerName)}</span>
       <span className="quote__text">
         <MessageText conversationId={conversationId} message={quoted} />
       </span>

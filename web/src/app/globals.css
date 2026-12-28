@@ -8899,3 +8899,82 @@ body:has(.call-bar) .thread__header {
     display: none;
   }
 }
+
+/* Groups */
+.group-form {
+  display: grid;
+  gap: var(--space-3);
+}
+.group-form__field {
+  display: grid;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+.group-form__field input {
+  height: 3rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--ink-750);
+  color: inherit;
+  font: inherit;
+}
+.group-picture {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+.group-picture:focus-within {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+.group-people {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.group-people label,
+.group-people__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 3rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.group-people__row:disabled {
+  cursor: default;
+}
+.group-people__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.group-code {
+  display: grid;
+  gap: var(--space-2);
+}
+.conv-list__new {
+  margin-left: auto;
+}
+.msg-sender {
+  margin: 0 0 2px var(--space-2);
+  color: var(--text-muted, inherit);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.msg-seen {
+  align-self: flex-end;
+  margin: 2px var(--space-2) 0 0;
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
