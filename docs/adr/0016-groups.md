@@ -21,9 +21,11 @@ key of an admin's device. `n` goes up by one each time, and `prev` is the SHA-25
   key the phone has pinned for that admin. A key that was
   replaced no longer counts, because it may have been a false one. The first list a phone sees is trusted once, like a
   first message.
-- An admin who changes phone would leave a list signed by a key newer members can't check. So an admin's phone signs
-  the same people again when the newest list is not signed by one of that admin's current devices. A phone that
-  still can't follow asks its owner to check the safety number, and then starts again from the newest list.
+- A phone signs a list only when its admin makes a change. It never signs one again on its own, because a
+  tampered server could use that to get its own members signed with a real key. So after an admin changes phone,
+  someone who had not yet opened the group may wait for the next change to get in. A phone that can't follow asks
+  its owner to check the safety number, and then moves to the newest list only if an admin it already knows
+  signed it with an accepted key.
 - The server checks the same rules before it stores a list, and keeps every version so phones can follow the chain.
 - A phone encrypts only to people who are **both** on the signed list and active according to the server. So the
   server can leave someone out, which shows, but it can never add a listener. Leaving, refusing an invitation and

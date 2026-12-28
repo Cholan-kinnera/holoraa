@@ -172,8 +172,6 @@ async function load(group: Group): Promise<Synced> {
     show(id, { name: "", picture: "", check: followed.check, waiting: [], failed: true });
     throw new Error("This group's member list can't be verified yet.");
   }
-  // A list is proven by following one already stored; storing it proves nothing.
-  state.verified = !!state.roster && (trusted.body !== state.roster.body || state.verified === true);
   roster.members.forEach((m) => ever.add(m[0]));
   state.roster = trusted;
   state.ever = [...ever];
@@ -181,14 +179,6 @@ async function load(group: Group): Promise<Synced> {
   const pins = await pinsFor(me, roster.members.map((m) => m[0]));
   const listed = groupRecipients(roster, devices.filter((d) => active.has(d.userId)), me, pins);
   const recipients = listed.recipients.some((d) => d.id === rec.deviceId) ? listed.recipients : [...listed.recipients, myDevice(rec)];
-
-  // My old key signed the newest list: sign the same people again, or newer members can't follow it.
-  // Never for a list taken on first sight: that one is only the server's word.
-  const admin = roleIn(roster, me) === "admin";
-  const newest = !followed.check && group.rosterN === roster.n;
-  if (state.verified && admin && newest && roster.by === me && (await trust(me, trusted.identityKey)) !== "yes") {
-    await publishGroupRosterAction(id, await signRoster(rec, id, me, roster.members, trusted));
-  }
 
   let opened = false;
   if (group.card) {
@@ -311,7 +301,7 @@ export async function createGroup(userIds: string[], name: string, picture: stri
   const members: Roster["members"] = [[rec.userId, "admin"], ...userIds.map((u): [string, "member"] => [u, "member"])];
   const signed = await signRoster(rec, id, rec.userId, members);
   // Stored before publishing: the server's event can start a sync at once.
-  await setGroupState(rec.userId, id, { roster: signed, card: null, verified: true });
+  await setGroupState(rec.userId, id, { roster: signed, card: null });
   const res = await publishGroupRosterAction(id, signed);
   if (!res.ok) return res;
   // The group exists from here; a name that didn't save can be set again inside it.
@@ -357,7 +347,7 @@ export async function restartGroup(group: Group): Promise<void> {
     const newest = (await fetchRosters(group.id, known?.n ?? 0)).at(-1);
     const trust = trustFor(rec, await conversationDevices(group.id, true));
     if (newest && (await mayJump(group.id, state.roster, newest, trust))) {
-      await setGroupState(rec.userId, group.id, { ...state, roster: newest, verified: true });
+      await setGroupState(rec.userId, group.id, { ...state, roster: newest });
     }
   });
   staleGroup(group.id);
