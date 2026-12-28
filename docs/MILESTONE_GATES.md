@@ -329,6 +329,13 @@ Approved by the owner on 2026-12-27.
 - **Scope:** six pictures on the call screen that both people can compare; voice packets of one size, without the unencrypted loudness header. No server or contract change. ADR 0014 has the details and limits.
 - **Gates:** `make web-check` and the browser suite pass; in a real two-browser call both screens show the same code and every voice packet has the same size.
 
+## M21a: Groups, server and encryption
+
+Approved by the owner on 2026-12-27. ADR 0016 has the design and its limits.
+
+- **Scope:** groups of up to 12 people on the server, the contract, and the phone's rules for signed member lists, recipients and the encrypted name and picture. Nothing in the app uses them yet: the screens are M21b.
+- **Gates:** `make check-all` and `make test-db` pass; the browser suite still passes for direct chats; tests show that a non-admin, an outsider or the server cannot add anyone, that someone invited or removed reads nothing, and that a full group's longest message fits.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

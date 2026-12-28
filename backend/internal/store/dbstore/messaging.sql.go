@@ -627,7 +627,7 @@ SELECT
     c.id,
     c.type,
     c.status,
-    c.initiated_by,
+    c.initiated_by::uuid AS initiated_by,
     c.last_message_sequence,
     c.created_at,
     c.updated_at,
@@ -758,9 +758,9 @@ func (q *Queries) GetConversationForUser(ctx context.Context, arg GetConversatio
 const getConversationMember = `-- name: GetConversationMember :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
        receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
-       delivered_sequence, delivered_at, joined_at, pinned, muted
+       delivered_sequence, delivered_at, joined_at, pinned, muted, role, state, joined_sequence
 FROM conversation_members
-WHERE conversation_id = $1 AND user_id = $2
+WHERE conversation_id = $1 AND user_id = $2 AND state = 'active'
 `
 
 type GetConversationMemberParams struct {
@@ -783,6 +783,9 @@ type GetConversationMemberRow struct {
 	JoinedAt                pgtype.Timestamptz `json:"joined_at"`
 	Pinned                  bool               `json:"pinned"`
 	Muted                   bool               `json:"muted"`
+	Role                    string             `json:"role"`
+	State                   string             `json:"state"`
+	JoinedSequence          int64              `json:"joined_sequence"`
 }
 
 func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversationMemberParams) (GetConversationMemberRow, error) {
@@ -803,6 +806,9 @@ func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversation
 		&i.JoinedAt,
 		&i.Pinned,
 		&i.Muted,
+		&i.Role,
+		&i.State,
+		&i.JoinedSequence,
 	)
 	return i, err
 }
@@ -810,9 +816,9 @@ func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversation
 const getConversationMemberForUpdate = `-- name: GetConversationMemberForUpdate :one
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
        receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
-       delivered_sequence, delivered_at, joined_at, pinned, muted
+       delivered_sequence, delivered_at, joined_at, pinned, muted, role, state, joined_sequence
 FROM conversation_members
-WHERE conversation_id = $1 AND user_id = $2
+WHERE conversation_id = $1 AND user_id = $2 AND state = 'active'
 FOR UPDATE
 `
 
@@ -836,6 +842,9 @@ type GetConversationMemberForUpdateRow struct {
 	JoinedAt                pgtype.Timestamptz `json:"joined_at"`
 	Pinned                  bool               `json:"pinned"`
 	Muted                   bool               `json:"muted"`
+	Role                    string             `json:"role"`
+	State                   string             `json:"state"`
+	JoinedSequence          int64              `json:"joined_sequence"`
 }
 
 func (q *Queries) GetConversationMemberForUpdate(ctx context.Context, arg GetConversationMemberForUpdateParams) (GetConversationMemberForUpdateRow, error) {
@@ -856,6 +865,9 @@ func (q *Queries) GetConversationMemberForUpdate(ctx context.Context, arg GetCon
 		&i.JoinedAt,
 		&i.Pinned,
 		&i.Muted,
+		&i.Role,
+		&i.State,
+		&i.JoinedSequence,
 	)
 	return i, err
 }
@@ -863,9 +875,9 @@ func (q *Queries) GetConversationMemberForUpdate(ctx context.Context, arg GetCon
 const getConversationMembers = `-- name: GetConversationMembers :many
 SELECT conversation_id, user_id, last_read_message_id, last_read_sequence, last_read_at,
        receipt_message_id, receipt_sequence, receipt_at, receipt_baseline_sequence,
-       delivered_sequence, delivered_at, joined_at, pinned, muted
+       delivered_sequence, delivered_at, joined_at, pinned, muted, role, state, joined_sequence
 FROM conversation_members
-WHERE conversation_id = $1
+WHERE conversation_id = $1 AND state = 'active'
 ORDER BY joined_at ASC
 `
 
@@ -884,6 +896,9 @@ type GetConversationMembersRow struct {
 	JoinedAt                pgtype.Timestamptz `json:"joined_at"`
 	Pinned                  bool               `json:"pinned"`
 	Muted                   bool               `json:"muted"`
+	Role                    string             `json:"role"`
+	State                   string             `json:"state"`
+	JoinedSequence          int64              `json:"joined_sequence"`
 }
 
 func (q *Queries) GetConversationMembers(ctx context.Context, conversationID string) ([]GetConversationMembersRow, error) {
@@ -910,6 +925,9 @@ func (q *Queries) GetConversationMembers(ctx context.Context, conversationID str
 			&i.JoinedAt,
 			&i.Pinned,
 			&i.Muted,
+			&i.Role,
+			&i.State,
+			&i.JoinedSequence,
 		); err != nil {
 			return nil, err
 		}
@@ -1298,7 +1316,7 @@ func (q *Queries) KeepMessage(ctx context.Context, arg KeepMessageParams) error 
 const listActiveConversationIDsForUser = `-- name: ListActiveConversationIDsForUser :many
 SELECT c.id
 FROM conversations c
-JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1::uuid
+JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1::uuid AND cm.state = 'active'
 WHERE c.status IN ('accepted', 'pending')
 ORDER BY c.updated_at DESC
 `
@@ -1400,7 +1418,7 @@ SELECT
     c.id,
     c.type,
     c.status,
-    c.initiated_by,
+    c.initiated_by::uuid AS initiated_by,
     c.last_message_sequence,
     c.created_at,
     c.updated_at,
@@ -1800,10 +1818,10 @@ func (q *Queries) ListPresencePeersForUser(ctx context.Context, userID string) (
 }
 
 const listPurgeableTemporaryConversations = `-- name: ListPurgeableTemporaryConversations :many
-SELECT DISTINCT c.id, c.user_a_id
+SELECT DISTINCT c.id, c.user_a_id::uuid AS user_a_id
 FROM messages m
 JOIN conversations c ON c.id = m.conversation_id
-WHERE m.temporary
+WHERE m.temporary AND c.type = 'direct'
   AND (m.created_at < now() - interval '24 hours'
     OR ($1::boolean AND EXISTS (
       SELECT 1 FROM conversation_members cm
@@ -2277,7 +2295,7 @@ const setConversationPreferences = `-- name: SetConversationPreferences :execrow
 UPDATE conversation_members
 SET pinned = COALESCE($1::boolean, pinned),
     muted = COALESCE($2::boolean, muted)
-WHERE conversation_id = $3::uuid AND user_id = $4::uuid
+WHERE conversation_id = $3::uuid AND user_id = $4::uuid AND state = 'active'
 `
 
 type SetConversationPreferencesParams struct {

@@ -29,7 +29,7 @@ func (s *Service) SetNickname(ctx context.Context, callerID, convID, raw string)
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	next := dbstore.SetConversationNicknamesParams{ConversationID: conv.ID, NicknameA: conv.NicknameA, NicknameB: conv.NicknameB}
-	if callerID == conv.UserAID {
+	if callerID == Str(conv.UserAID) {
 		next.NicknameB = nickname
 	} else {
 		next.NicknameA = nickname

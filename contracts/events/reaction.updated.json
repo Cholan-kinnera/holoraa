@@ -20,7 +20,7 @@
         "messageId": { "type": "string", "format": "uuid" },
         "userId": { "type": "string", "format": "uuid" },
         "clientReactionId": { "type": ["string", "null"], "format": "uuid" },
-        "content": { "type": ["string", "null"], "maxLength": 8192 }
+        "content": { "type": ["string", "null"], "maxLength": 32768 }
       }
     }
   }

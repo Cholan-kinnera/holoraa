@@ -45,16 +45,22 @@ func (s *Service) CreateFile(ctx context.Context, callerID, convID, fileID strin
 	if size < 1 || size > MaxFileBytes {
 		return "", &ValidationError{Field: "size", Reason: "must be from 1 byte to 5 MB"}
 	}
-	conv, err := s.memberConversation(ctx, callerID, convID)
+	isGroup, err := s.inGroup(ctx, callerID, convID)
 	if err != nil {
 		return "", err
 	}
-	blocked, err := s.queries.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: conv.UserAID, UserB: conv.UserBID})
-	if err != nil {
-		return "", fmt.Errorf("check block: %w", err)
-	}
-	if blocked || conv.Status != "accepted" {
-		return "", ErrForbidden
+	if !isGroup {
+		conv, err := s.memberConversation(ctx, callerID, convID)
+		if err != nil {
+			return "", err
+		}
+		blocked, err := s.queries.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: Str(conv.UserAID), UserB: Str(conv.UserBID)})
+		if err != nil {
+			return "", fmt.Errorf("check block: %w", err)
+		}
+		if blocked || conv.Status != "accepted" {
+			return "", ErrForbidden
+		}
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -73,7 +79,7 @@ func (s *Service) CreateFile(ctx context.Context, callerID, convID, fileID strin
 		return "", ErrFileSpace
 	}
 	n, err := qtx.InsertFile(ctx, dbstore.InsertFileParams{
-		ID: fileID, ConversationID: conv.ID, UserID: callerID, Size: int32(size), // at most MaxFileBytes
+		ID: fileID, ConversationID: convID, UserID: callerID, Size: int32(size), // at most MaxFileBytes
 	})
 	if err != nil {
 		return "", fmt.Errorf("insert file: %w", err)

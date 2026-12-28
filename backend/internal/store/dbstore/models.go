@@ -52,9 +52,9 @@ type Conversation struct {
 	ID                  string             `json:"id"`
 	Type                string             `json:"type"`
 	Status              string             `json:"status"`
-	UserAID             string             `json:"user_a_id"`
-	UserBID             string             `json:"user_b_id"`
-	InitiatedBy         string             `json:"initiated_by"`
+	UserAID             *string            `json:"user_a_id"`
+	UserBID             *string            `json:"user_b_id"`
+	InitiatedBy         *string            `json:"initiated_by"`
 	LastMessageSequence int64              `json:"last_message_sequence"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
@@ -83,6 +83,9 @@ type ConversationMember struct {
 	DeliveredAt             pgtype.Timestamptz `json:"delivered_at"`
 	Pinned                  bool               `json:"pinned"`
 	Muted                   bool               `json:"muted"`
+	Role                    string             `json:"role"`
+	State                   string             `json:"state"`
+	JoinedSequence          int64              `json:"joined_sequence"`
 }
 
 type Device struct {
@@ -128,6 +131,23 @@ type Follow struct {
 	FollowerID  string             `json:"follower_id"`
 	FollowingID string             `json:"following_id"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type GroupCard struct {
+	ConversationID string             `json:"conversation_id"`
+	SenderID       string             `json:"sender_id"`
+	ClientID       string             `json:"client_id"`
+	Content        string             `json:"content"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type GroupRoster struct {
+	ConversationID string             `json:"conversation_id"`
+	N              int32              `json:"n"`
+	Body           string             `json:"body"`
+	Signature      []byte             `json:"signature"`
+	IdentityKey    []byte             `json:"identity_key"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
 type KeptMessage struct {

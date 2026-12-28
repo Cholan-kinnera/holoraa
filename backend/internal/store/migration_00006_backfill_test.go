@@ -185,6 +185,12 @@ func TestMigration00006BackfillIsGapSafe(t *testing.T) {
 	}
 	check("first up")
 
+	// A group must not stop the way down.
+	if _, err := pool.Exec(ctx, `WITH g AS (INSERT INTO conversations (type, status) VALUES ('group', 'accepted') RETURNING id)
+		INSERT INTO conversation_members (conversation_id, user_id, role) SELECT id, $1, 'admin' FROM g`, alice); err != nil {
+		t.Fatalf("seed group: %v", err)
+	}
+
 	// Down and up again with the populated data: the same watermarks must come back.
 	downThrough00006(t, db)
 	if _, err := store.RunMigrations(ctx, db, store.OpUp); err != nil {
@@ -198,7 +204,7 @@ func TestMigration00006BackfillIsGapSafe(t *testing.T) {
 func downThrough00006(t *testing.T, db *sql.DB) {
 	t.Helper()
 	ctx := context.Background()
-	for range 20 {
+	for range 100 {
 		statuses, err := store.RunMigrations(ctx, db, store.OpStatus)
 		if err != nil {
 			t.Fatalf("status: %v", err)
@@ -216,5 +222,5 @@ func downThrough00006(t *testing.T, db *sql.DB) {
 			t.Fatalf("down: %v", err)
 		}
 	}
-	t.Fatal("00006 still applied after 20 down steps")
+	t.Fatal("00006 still applied after 100 down steps")
 }

@@ -255,17 +255,21 @@ func (r *OutboxRelay) ProcessClaimedEvent(ctx context.Context, ev dbstore.ClaimO
 		return fmt.Errorf("lookup conversation: %w", err)
 	}
 
+	if conv.Type == "group" {
+		return r.publishGroupEvent(ctx, tx, qtx, ev)
+	}
+
 	// Coordinate deterministically with BlockUser / UnblockUser via pair advisory lock.
 	if err := qtx.AcquirePairAdvisoryLock(ctx, dbstore.AcquirePairAdvisoryLockParams{
-		UserA: conv.UserAID,
-		UserB: conv.UserBID,
+		UserA: messaging.Str(conv.UserAID),
+		UserB: messaging.Str(conv.UserBID),
 	}); err != nil {
 		return fmt.Errorf("acquire pair advisory lock: %w", err)
 	}
 
 	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{
-		UserA: conv.UserAID,
-		UserB: conv.UserBID,
+		UserA: messaging.Str(conv.UserAID),
+		UserB: messaging.Str(conv.UserBID),
 	})
 	if err != nil {
 		return fmt.Errorf("check block status: %w", err)
@@ -309,7 +313,7 @@ func (r *OutboxRelay) ProcessClaimedEvent(ctx context.Context, ev dbstore.ClaimO
 	// and calls staged.Commit(). Any error or rollback runs staged.Abort() via defer.
 	var staged *StagedEvent
 	if r.hub != nil {
-		staged, err = r.hub.StageConversationEvent(ev.TargetUserIds, ev.Payload, conv.UserAID, conv.UserBID)
+		staged, err = r.hub.StageConversationEvent(ev.TargetUserIds, ev.Payload, messaging.Str(conv.UserAID), messaging.Str(conv.UserBID))
 		if err != nil {
 			return err
 		}
@@ -346,6 +350,57 @@ func (r *OutboxRelay) ProcessClaimedEvent(ctx context.Context, ev dbstore.ClaimO
 	}
 	staged.Commit()
 	r.obs.Event(ctx, slog.LevelDebug, "outbox.publish", "published", "", "worker_id", r.cfg.WorkerID, "event_id", ev.ID, "event_type", ev.EventType, "attempts", ev.Attempts)
+	return nil
+}
+
+// publishGroupEvent hands an event to the people it was queued for, except those
+// who have meanwhile left or have a block with whoever caused it. A block that
+// lands in the instant between this check and the socket write hides the next one.
+func (r *OutboxRelay) publishGroupEvent(ctx context.Context, tx pgx.Tx, qtx *dbstore.Queries, ev dbstore.ClaimOutboxBatchWithLeaseRow) error {
+	targets := ev.TargetUserIds
+	if ev.EventType != "group.updated" { // the person who was removed hears that too
+		var env struct {
+			Payload struct {
+				SenderID  string  `json:"senderId"`
+				UserID    string  `json:"userId"`
+				MessageID *string `json:"messageId"`
+			} `json:"payload"`
+		}
+		if err := json.Unmarshal(ev.Payload, &env); err != nil {
+			return fmt.Errorf("read event actor: %w", err)
+		}
+		if ev.EventType == "message.deleted" {
+			env.Payload.MessageID = nil // whoever still shows it must drop it
+		}
+		allowed, err := qtx.FilterGroupTargets(ctx, dbstore.FilterGroupTargetsParams{
+			ConversationID: ev.ConversationID, UserIds: targets, ActorID: env.Payload.SenderID + env.Payload.UserID, // never both
+			MessageID: env.Payload.MessageID,
+		})
+		if err != nil {
+			return fmt.Errorf("filter group targets: %w", err)
+		}
+		targets = allowed
+	}
+	var staged *StagedEvent
+	if r.hub != nil {
+		var err error
+		if staged, err = r.hub.StageConversationEvent(targets, ev.Payload, "", ""); err != nil {
+			return err
+		}
+		defer staged.Abort()
+	}
+	// Fenced by the claim token and the lease, so a stale worker sends nothing.
+	rows, err := qtx.MarkOutboxPublished(ctx, dbstore.MarkOutboxPublishedParams{ID: ev.ID, WorkerID: r.cfg.WorkerID, ClaimToken: *ev.ClaimToken})
+	if err != nil {
+		return fmt.Errorf("mark outbox published: %w", err)
+	}
+	if rows == 0 {
+		return ErrLeaseLost
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit published event: %w", err)
+	}
+	staged.Commit()
 	return nil
 }
 

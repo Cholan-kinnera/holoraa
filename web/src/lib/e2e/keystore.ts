@@ -115,6 +115,16 @@ export const setPin = (userId: string, peerId: string, identityKeys: string[]) =
   run("pins", "readwrite", (s) => s.put({ key: `${userId}:${peerId}`, identityKeys: [...identityKeys].sort() }));
 
 /**
+ * Whether a key that signed a member list or a card is one accepted for that
+ * person. Replaced keys don't count: one may have been the server's own.
+ */
+export async function signerTrust(userId: string, peerId: string, identityKey: string): Promise<"yes" | "no" | "unknown"> {
+  const row = await run<Pin | undefined>("pins", "readonly", (s) => s.get(`${userId}:${peerId}`));
+  if (!row) return "unknown";
+  return row.identityKeys.includes(identityKey) ? "yes" : "no";
+}
+
+/**
  * Pins a peer's keys unless some are pinned already, and returns what is pinned.
  * One transaction, so two first contacts at once can't each pin their own.
  */

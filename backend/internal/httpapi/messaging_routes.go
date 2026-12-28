@@ -751,6 +751,14 @@ func (d Deps) messagingProblem(w http.ResponseWriter, r *http.Request, err error
 		d.writeProblem(w, r, http.StatusBadRequest, "You cannot start a conversation with yourself.")
 	case errors.Is(err, messaging.ErrSelfBlock):
 		d.writeProblem(w, r, http.StatusBadRequest, "You cannot block yourself.")
+	case errors.Is(err, messaging.ErrStaleRoster):
+		d.writeProblem(w, r, http.StatusConflict, "The group changed meanwhile. Load it again.")
+	case errors.Is(err, messaging.ErrLastAdmin):
+		d.writeProblem(w, r, http.StatusConflict, "Make someone else an admin first.")
+	case errors.Is(err, messaging.ErrTooManyGroups):
+		d.writeProblem(w, r, http.StatusConflict, "You are in as many groups as possible.")
+	case errors.Is(err, messaging.ErrCannotAdd):
+		d.writeProblem(w, r, http.StatusUnprocessableEntity, "Someone on the list can't be added.")
 	// Every refusal shares one status and detail, so a client cannot tell a
 	// block apart from a declined or pending request.
 	case errors.Is(err, messaging.ErrBlocked),

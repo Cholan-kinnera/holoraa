@@ -663,7 +663,7 @@ export async function putReactionAction(
   content: string,
 ): Promise<FlowResult> {
   const invalid = validateUuid(clientReactionId, "reaction ID");
-  if (invalid || typeof content !== "string" || content.length > 8192) {
+  if (invalid || typeof content !== "string" || content.length > 32768) {
     return { ok: false, message: invalid ?? "Reaction is too large." };
   }
   return writeReaction(conversationId, messageId, { clientReactionId, content });
