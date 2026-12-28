@@ -13,6 +13,19 @@ import { personName, type Group, type GroupPerson } from "@/lib/messaging/groups
 import { chatName } from "@/lib/messaging/look";
 import { useMessaging } from "@/lib/messaging/useMessaging";
 
+/** A group's picture, or two of its people until it has one. */
+export function ChatAvatar({ chat, me, alt, size }: { chat: Conversation; me?: string; alt: string; size: "md" | "lg" | "2xl" }) {
+  const others = chat.group?.people.filter((p) => p.id !== me) ?? [];
+  if (chat.peer.avatarUrl || others.length < 2) return <Avatar src={chat.peer.avatarUrl} alt={alt} size={size} />;
+  return (
+    <span className={`faces faces--${size}`} role="img" aria-label={alt}>
+      {others.slice(0, 2).map((p) => (
+        <Avatar key={p.id} src={p.avatarUrl} alt={personName(p)} />
+      ))}
+    </span>
+  );
+}
+
 type Result = { ok: true } | { ok: false; message: string };
 
 /** Runs one change at a time and keeps what went wrong to show. */

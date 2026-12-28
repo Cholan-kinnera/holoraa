@@ -8967,10 +8967,39 @@ body:has(.call-bar) .thread__header {
   margin-left: auto;
 }
 .msg-sender {
-  margin: 0 0 2px var(--space-2);
-  color: var(--text-muted, inherit);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px var(--space-1);
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 700;
+}
+.faces {
+  position: relative;
+  flex: none;
+  width: var(--faces);
+  height: var(--faces);
+}
+.faces--md { --faces: 2rem; }
+.faces--lg { --faces: 2.5rem; }
+.faces--2xl { --faces: 5rem; }
+.faces .avatar-container {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 70%;
+  height: 70%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  font-size: calc(var(--faces) * 0.25);
+  box-shadow: 0 0 0 2px rgb(var(--surface-rgb));
+}
+.faces .avatar-container:last-child {
+  top: auto;
+  left: auto;
+  right: 0;
+  bottom: 0;
 }
 .msg-seen {
   align-self: flex-end;
