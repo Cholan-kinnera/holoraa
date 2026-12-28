@@ -248,6 +248,7 @@ type User struct {
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 	NotificationsSeenAt pgtype.Timestamptz `json:"notifications_seen_at"`
 	LastSeenAt          pgtype.Timestamptz `json:"last_seen_at"`
+	SuspendedAt         pgtype.Timestamptz `json:"suspended_at"`
 }
 
 type UserSetting struct {

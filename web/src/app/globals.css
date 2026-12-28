@@ -8966,6 +8966,12 @@ body:has(.call-bar) .thread__header {
 .conv-list__new {
   margin-left: auto;
 }
+.report__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
 .msg-sender {
   display: flex;
   align-items: center;

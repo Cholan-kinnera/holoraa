@@ -1065,3 +1065,17 @@ export async function resolveReport(client: ApiClient, input: WriteAuth & { id: 
     return { ok: false, message: MESSAGES.generic };
   });
 }
+
+export async function setReportedSuspended(client: ApiClient, input: WriteAuth & { id: string; suspend: boolean }): Promise<FlowResult> {
+  return attempt(async (): Promise<FlowResult> => {
+    const path = input.suspend ? "/v1/reports/{id}/suspend" : "/v1/reports/{id}/unsuspend";
+    const { response } = await client.POST(path, {
+      headers: requestHeaders(input.cookieHeader, input.origin, input.csrfToken),
+      params: { path: { id: input.id } },
+    });
+    if (response.status === 204) return { ok: true };
+    if (response.status === 400) return { ok: false, message: "You can’t suspend your own account." };
+    if (response.status === 401) return { ok: false, message: MESSAGES.sessionExpired, expired: true };
+    return { ok: false, message: MESSAGES.generic };
+  });
+}

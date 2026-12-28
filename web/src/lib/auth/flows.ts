@@ -46,12 +46,14 @@ export const MESSAGES = {
     400: "Enter the six-digit code from the email.",
     401: "That code is invalid or has expired. Request a new one.",
     403: REFUSED,
+    423: "This account is suspended.",
     429: "Too many wrong attempts from this connection. Wait a few minutes.",
   },
   password: {
     400: "Enter your username or email and your password.",
     401: "Wrong username, email or password.",
     403: REFUSED,
+    423: "This account is suspended.",
     429: "Too many wrong passwords. Wait 15 minutes, or use Forgot password.",
   },
   setPassword: {

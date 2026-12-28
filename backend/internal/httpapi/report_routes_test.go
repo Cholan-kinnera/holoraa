@@ -182,6 +182,68 @@ func TestReports(t *testing.T) {
 	resolve(owner, "nonsense", http.StatusNotFound)
 	resolve(owner, first.ID, http.StatusNoContent)
 
+	// Suspending: the owner only, not themselves, and it can be undone.
+	suspend := func(who *http.Cookie, id, what string, want int) {
+		t.Helper()
+		if rec := f.do(http.MethodPost, "/v1/reports/"+id+"/"+what, "", write(who), who); rec.Code != want {
+			t.Fatalf("%s: %d, want %d: %s", what, rec.Code, want, rec.Body)
+		}
+	}
+	signInAsBob := func() *http.Response {
+		// Forget earlier codes, so the send limits don't get in the way.
+		if _, err := f.pool.Exec(t.Context(), `DELETE FROM auth_events`); err != nil {
+			t.Fatal(err)
+		}
+		rec := f.do(http.MethodPost, "/v1/auth/otp", `{"email":"rep-b@example.test"}`,
+			map[string]string{"Origin": testOrigin, "Content-Type": jsonCT}, nil)
+		var sent struct {
+			ChallengeID string `json:"challengeId"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &sent); err != nil || rec.Code != http.StatusAccepted {
+			t.Fatalf("send: %d %s", rec.Code, rec.Body)
+		}
+		return f.do(http.MethodPost, "/v1/auth/otp/verify", `{"challengeId":"`+sent.ChallengeID+`","code":"`+f.mail.lastCode(t)+`"}`,
+			map[string]string{"Origin": testOrigin, "Content-Type": jsonCT}, nil).Result()
+	}
+	suspend(alice, first.ID, "suspend", http.StatusNotFound)
+	suspend(owner, "nonsense", "suspend", http.StatusNotFound)
+	suspend(owner, first.ID, "suspend", http.StatusNoContent)
+	suspend(owner, first.ID, "suspend", http.StatusNoContent)
+	if rec := f.do(http.MethodGet, "/v1/auth/session", "", nil, bob); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("suspended session: %d", rec.Code)
+	}
+	if res := signInAsBob(); res.StatusCode != http.StatusLocked || len(res.Cookies()) != 0 {
+		t.Fatalf("suspended sign-in: %d, %d cookies", res.StatusCode, len(res.Cookies()))
+	}
+	// An old report about a suspended account is kept, so it can be undone.
+	if _, err := f.pool.Exec(t.Context(), `UPDATE reports SET created_at = now() - interval '91 days'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := sweep.Purge(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(owner, http.StatusOK); len(got) != 3 || !got[0].Suspended {
+		t.Fatalf("after purge: %+v", got)
+	}
+	suspend(owner, first.ID, "unsuspend", http.StatusNoContent)
+	if res := signInAsBob(); res.StatusCode != http.StatusOK {
+		t.Fatalf("sign-in after unsuspending: %d", res.StatusCode)
+	}
+	if _, err := f.pool.Exec(t.Context(), `UPDATE reports SET created_at = now()`); err != nil {
+		t.Fatal(err)
+	}
+
+	// A report about the owner cannot suspend the owner.
+	var aboutMe string
+	if err := f.pool.QueryRow(t.Context(), `INSERT INTO reports (reporter_id, reported_id, reported_username, reason)
+		VALUES ($1, $2, 't_owner', 'spam') RETURNING id::text`, ids[alice], ids[owner]).Scan(&aboutMe); err != nil {
+		t.Fatal(err)
+	}
+	suspend(owner, aboutMe, "suspend", http.StatusBadRequest)
+	if _, err := f.pool.Exec(t.Context(), `DELETE FROM reports WHERE id = $1`, aboutMe); err != nil {
+		t.Fatal(err)
+	}
+
 	// Deleting both accounts leaves the report, and the reported name on it.
 	if _, err := f.pool.Exec(t.Context(), `DELETE FROM users WHERE username IN ('t_alice', 't_bob')`); err != nil {
 		t.Fatal(err)

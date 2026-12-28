@@ -76,10 +76,13 @@ type Report struct {
 	Messages         []Message  `json:"messages"`
 	CreatedAt        time.Time  `json:"createdAt"`
 	ResolvedAt       *time.Time `json:"resolvedAt"`
+	// Suspended is whether the reported account is suspended now.
+	Suspended bool `json:"suspended"`
 }
 
 // Service stores reports and shows them to one person.
 type Service struct {
+	pool    *pgxpool.Pool
 	queries *dbstore.Queries
 	mail    mail.Sender
 	ownerID string // empty: nobody can read reports
@@ -91,7 +94,7 @@ type Service struct {
 
 // New returns the service. ownerID is the account that may read reports.
 func New(pool *pgxpool.Pool, sender mail.Sender, ownerID, siteURL string, log *slog.Logger) *Service {
-	return &Service{queries: dbstore.New(pool), mail: sender, ownerID: strings.ToLower(ownerID), siteURL: siteURL, log: log}
+	return &Service{pool: pool, queries: dbstore.New(pool), mail: sender, ownerID: strings.ToLower(ownerID), siteURL: siteURL, log: log}
 }
 
 func tooLong(s string, limit int) bool {
@@ -238,7 +241,7 @@ func (s *Service) List(ctx context.Context, callerID string) ([]Report, error) {
 	for _, r := range rows {
 		rep := Report{
 			ID: r.ID, ReportedUsername: r.ReportedUsername, AccountDeleted: r.AccountDeleted,
-			Reason: r.Reason, Note: r.Note, CreatedAt: r.CreatedAt.Time,
+			Reason: r.Reason, Note: r.Note, CreatedAt: r.CreatedAt.Time, Suspended: r.Suspended,
 		}
 		if r.ReporterUsername != "" {
 			rep.ReporterUsername = &r.ReporterUsername
@@ -270,6 +273,45 @@ func (s *Service) Resolve(ctx context.Context, callerID, id string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// Suspend suspends the account a report is about, or lifts the suspension. It
+// returns the sessions it ended, so the caller can close their live sockets.
+func (s *Service) Suspend(ctx context.Context, callerID, reportID string, suspend bool) ([]string, error) {
+	if !s.may(callerID) || !messaging.IsValidUUID(reportID) {
+		return nil, ErrNotFound
+	}
+	who, err := s.queries.GetReportedID(ctx, reportID)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && who == nil) {
+		return nil, ErrNotFound // no such report, or the account is gone
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read report: %w", err)
+	}
+	id := *who
+	if id == callerID {
+		return nil, ErrSelf
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := s.queries.WithTx(tx)
+	// The row lock this takes holds off a sign-in until the sessions are gone.
+	if err := q.SetSuspended(ctx, dbstore.SetSuspendedParams{ID: id, Suspended: suspend}); err != nil {
+		return nil, fmt.Errorf("set suspended: %w", err)
+	}
+	var ended []string
+	if suspend {
+		if ended, err = q.RevokeUserSessions(ctx, id); err != nil {
+			return nil, fmt.Errorf("end sessions: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit: %w", err)
+	}
+	return ended, nil
 }
 
 // Purge deletes reports older than 90 days.

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { currentCookieHeader, getSession, requestContext } from "@/lib/auth/server";
 import { validateUsername } from "@/lib/auth/validation";
-import { reportUser, resolveReport, type FlowResult } from "@/lib/messaging/flows";
+import { reportUser, resolveReport, setReportedSuspended, type FlowResult } from "@/lib/messaging/flows";
 import { validateReport, validateUuid } from "@/lib/messaging/validation";
 import type { ReportInput } from "@/lib/messaging/reports";
 
@@ -43,6 +43,17 @@ export async function resolveReportAction(id: string): Promise<FlowResult> {
   const to = await writer();
   if (!to.ok) return to;
   const res = await resolveReport(to.client, { ...to.auth, id });
+  if (res.ok) revalidatePath("/app/reports");
+  return res;
+}
+
+/** Suspends the reported account, or lets it sign in again. */
+export async function suspendReportedAction(id: string, suspend: boolean): Promise<FlowResult> {
+  const problem = validateUuid(id, "report");
+  if (problem || typeof suspend !== "boolean") return { ok: false, message: problem ?? "That isn’t valid." };
+  const to = await writer();
+  if (!to.ok) return to;
+  const res = await setReportedSuspended(to.client, { ...to.auth, id, suspend });
   if (res.ok) revalidatePath("/app/reports");
   return res;
 }

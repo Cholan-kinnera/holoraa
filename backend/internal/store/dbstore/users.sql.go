@@ -11,7 +11,7 @@ import (
 
 const createUser = `-- name: CreateUser :one
 INSERT INTO users DEFAULT VALUES
-RETURNING id, username, display_name, bio, avatar_url, created_at, updated_at, notifications_seen_at, last_seen_at
+RETURNING id, username, display_name, bio, avatar_url, created_at, updated_at, notifications_seen_at, last_seen_at, suspended_at
 `
 
 func (q *Queries) CreateUser(ctx context.Context) (User, error) {
@@ -27,6 +27,7 @@ func (q *Queries) CreateUser(ctx context.Context) (User, error) {
 		&i.UpdatedAt,
 		&i.NotificationsSeenAt,
 		&i.LastSeenAt,
+		&i.SuspendedAt,
 	)
 	return i, err
 }
@@ -143,7 +144,7 @@ func (q *Queries) GetPublicProfileWithRelationship(ctx context.Context, arg GetP
 
 const getUserByID = `-- name: GetUserByID :one
 
-SELECT id, username, display_name, bio, avatar_url, created_at, updated_at, notifications_seen_at, last_seen_at
+SELECT id, username, display_name, bio, avatar_url, created_at, updated_at, notifications_seen_at, last_seen_at, suspended_at
 FROM users
 WHERE id = $1::uuid
 `
@@ -162,12 +163,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.UpdatedAt,
 		&i.NotificationsSeenAt,
 		&i.LastSeenAt,
+		&i.SuspendedAt,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, display_name, bio, avatar_url, created_at, updated_at, notifications_seen_at, last_seen_at
+SELECT id, username, display_name, bio, avatar_url, created_at, updated_at, notifications_seen_at, last_seen_at, suspended_at
 FROM users
 WHERE username = $1::text
 `
@@ -185,6 +187,7 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.UpdatedAt,
 		&i.NotificationsSeenAt,
 		&i.LastSeenAt,
+		&i.SuspendedAt,
 	)
 	return i, err
 }

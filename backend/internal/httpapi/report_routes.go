@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Cholan-kinnera/holoraa/backend/internal/realtime"
 	"github.com/Cholan-kinnera/holoraa/backend/internal/report"
 )
 
@@ -17,6 +18,8 @@ func (d Deps) registerReportRoutes(v1 chi.Router) {
 	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Post("/users/{username}/report", d.createReport)
 	v1.With(d.requireSession).Get("/reports", d.listReports)
 	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Post("/reports/{id}/resolve", d.resolveReport)
+	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Post("/reports/{id}/suspend", d.suspendReported(true))
+	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Post("/reports/{id}/unsuspend", d.suspendReported(false))
 }
 
 func (d Deps) createReport(w http.ResponseWriter, r *http.Request) {
@@ -71,6 +74,31 @@ func (d Deps) resolveReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (d Deps) suspendReported(suspend bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sess, ok := sessionFrom(r.Context())
+		if !ok {
+			d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
+			return
+		}
+		ended, err := d.Reports.Suspend(r.Context(), sess.UserID, chi.URLParam(r, "id"), suspend)
+		if errors.Is(err, report.ErrSelf) {
+			d.writeProblem(w, r, http.StatusBadRequest, "You cannot suspend yourself.")
+			return
+		}
+		if err != nil {
+			d.reportProblem(w, r, err)
+			return
+		}
+		if d.Hub != nil {
+			for _, id := range ended {
+				d.Hub.CloseSession(id, realtime.StatusSessionEnded, "session ended")
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (d Deps) reportProblem(w http.ResponseWriter, r *http.Request, err error) {

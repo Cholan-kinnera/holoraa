@@ -344,6 +344,14 @@ Approved by the owner on 2026-12-28.
 - **Gates:** `make web-check` passes; the browser suite passes; three browsers create, use and leave a group, re-add someone, and carry on after the creator's keys change; an invited person reads the name only after joining.
 - **Known limits:** only people the creator already chats with can be picked. A phone moves past member lists it cannot check only to one signed by an accepted key of an admin it already knew; otherwise it stays on the older list. No list is signed except when an admin makes a change, so after an admin's keys change, someone who had not yet opened the group may wait for the next change to get in.
 
+## M20c: Suspend account
+
+Approved by the owner on 2026-12-28.
+
+- **Scope:** the owner suspends or unsuspends the account a report is about. Suspending ends its sessions, live sockets and notifications and refuses sign-in, told only to someone who proved they own the account. Profile and messages stay.
+- **Gates:** `make check`, `make test-db`, `make contract-check` and `make web-check` pass. Only the owner can do it, not to themselves; both sign-in ways are refused and work again after.
+- **Known limit:** a suspended person can't sign in to delete their account, so they have to ask the owner.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

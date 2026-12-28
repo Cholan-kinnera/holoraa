@@ -132,6 +132,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "423":
+          $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
   /v1/auth/password/sign-in:
@@ -170,6 +172,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "423":
+          $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
   /v1/me/password:
@@ -1460,6 +1464,58 @@ paths:
       responses:
         "204":
           description: The report is marked as handled.
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/reports/{id}/suspend:
+    post:
+      operationId: suspendReported
+      summary: Suspend the reported account
+      description: Ends all its sessions and refuses new sign-ins. Nothing is deleted. 404 for everyone but the configured owner account, and once the account is deleted. 400 for the owner's own account. Idempotent.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The report.
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: The account is suspended.
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /v1/reports/{id}/unsuspend:
+    post:
+      operationId: unsuspendReported
+      summary: Lift a suspension
+      description: The reported account may sign in again. 404 for everyone but the configured owner account. Idempotent.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The report.
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: The account may sign in.
         "401":
           $ref: "#/components/responses/Problem"
         "403":
@@ -2976,7 +3032,7 @@ components:
     Report:
       type: object
       additionalProperties: false
-      required: [id, reporterUsername, reportedUsername, accountDeleted, reason, note, messages, createdAt, resolvedAt]
+      required: [id, reporterUsername, reportedUsername, accountDeleted, reason, note, messages, createdAt, resolvedAt, suspended]
       properties:
         id: { type: string, format: uuid }
         reporterUsername:
@@ -2998,6 +3054,7 @@ components:
               text: { type: string }
         createdAt: { type: string, format: date-time }
         resolvedAt: { type: [string, "null"], format: date-time }
+        suspended: { type: boolean, description: Whether the reported account is suspended now. }
     Note:
       type: object
       additionalProperties: false

@@ -822,6 +822,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reports/{id}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend the reported account
+         * @description Ends all its sessions and refuses new sign-ins. Nothing is deleted. 404 for everyone but the configured owner account, and once the account is deleted. 400 for the owner's own account. Idempotent.
+         */
+        post: operations["suspendReported"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/{id}/unsuspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lift a suspension
+         * @description The reported account may sign in again. 404 for everyone but the configured owner account. Idempotent.
+         */
+        post: operations["unsuspendReported"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/groups": {
         parameters: {
             query?: never;
@@ -1647,6 +1687,8 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             resolvedAt: string | null;
+            /** @description Whether the reported account is suspended now. */
+            suspended: boolean;
         };
         Note: {
             /** Format: uuid */
@@ -1825,6 +1867,7 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             415: components["responses"]["Problem"];
+            423: components["responses"]["Problem"];
             /** @description Too many failed attempts from this client. Retry-After gives the wait in seconds. */
             429: {
                 headers: {
@@ -1863,6 +1906,7 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             415: components["responses"]["Problem"];
+            423: components["responses"]["Problem"];
             /** @description Too many wrong passwords. Retry-After gives the wait in seconds. */
             429: {
                 headers: {
@@ -3073,6 +3117,57 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The report is marked as handled. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    suspendReported: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The report. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account is suspended. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    unsuspendReported: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The report. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account may sign in. */
             204: {
                 headers: {
                     [name: string]: unknown;

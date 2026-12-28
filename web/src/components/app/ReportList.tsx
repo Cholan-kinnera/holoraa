@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { resolveReportAction } from "@/app/app/reports/actions";
+import { resolveReportAction, suspendReportedAction } from "@/app/app/reports/actions";
 import { REPORT_REASONS, type Report } from "@/lib/messaging/reports";
 import { formatFullTimestamp } from "@/lib/time";
 
@@ -30,11 +30,13 @@ function ReportCard({ report: r }: { report: Report }) {
   const openProfile = useOpenProfile();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
 
-  const resolve = async () => {
+  const run = async (change: () => Promise<{ ok: true } | { ok: false; message: string }>) => {
     setBusy(true);
-    const res = await resolveReportAction(r.id).catch(() => ({ ok: false as const, message: "Couldn’t save that. Try again." }));
+    const res = await change().catch(() => ({ ok: false as const, message: "Couldn’t save that. Try again." }));
     setBusy(false);
+    setAsking(false);
     setError(res.ok ? null : res.message);
   };
 
@@ -75,13 +77,37 @@ function ReportCard({ report: r }: { report: Report }) {
           {error}
         </p>
       )}
-      {r.resolvedAt ? (
-        <p className="muted">Handled</p>
-      ) : (
-        <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => void resolve()}>
-          {busy ? "Saving…" : "Mark as handled"}
-        </button>
+      {r.suspended && <p className="msg-note msg-note--warn">This account is suspended</p>}
+      {asking && (
+        <p>Sign @{r.reportedUsername} out everywhere and stop them signing in? You can undo this.</p>
       )}
+      <div className="report__actions">
+        {r.resolvedAt ? (
+          <span className="muted">Handled</span>
+        ) : (
+          <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => void run(() => resolveReportAction(r.id))}>
+            Mark as handled
+          </button>
+        )}
+        {r.accountDeleted ? null : r.suspended ? (
+          <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => void run(() => suspendReportedAction(r.id, false))}>
+            Unsuspend
+          </button>
+        ) : asking ? (
+          <>
+            <button type="button" className="btn btn--danger btn--sm" disabled={busy} onClick={() => void run(() => suspendReportedAction(r.id, true))}>
+              Yes, suspend
+            </button>
+            <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => setAsking(false)}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => setAsking(true)}>
+            Suspend account
+          </button>
+        )}
+      </div>
     </li>
   );
 }

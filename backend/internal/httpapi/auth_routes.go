@@ -459,6 +459,8 @@ func (d Deps) authProblem(w http.ResponseWriter, r *http.Request, err error, op 
 		d.writeProblem(w, r, http.StatusBadRequest, "The request is not valid.")
 	case errors.Is(err, auth.ErrInvalidCode):
 		d.writeProblem(w, r, http.StatusUnauthorized, "The code is invalid or has expired.")
+	case errors.Is(err, auth.ErrSuspended):
+		d.writeProblem(w, r, http.StatusLocked, "This account is suspended.")
 	case errors.Is(err, auth.ErrBadCredentials):
 		d.writeProblem(w, r, http.StatusUnauthorized, "The username, email or password is wrong.")
 	case errors.Is(err, auth.ErrPasswordRejected):
