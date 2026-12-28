@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { toB64u } from "./bytes";
 import { encryptMessage, generateDevice, type LocalDevice, type PublicDevice } from "./envelope";
-import { followRosters, groupRecipients, openCard, parseRoster, signCard, signRoster, type Roster, type SignedRoster, type Trust } from "./group";
+import { followRosters, groupRecipients, mayJump, openCard, parseRoster, signCard, signRoster, type Roster, type SignedRoster, type Trust } from "./group";
 
 const G = "11111111-1111-4111-8111-111111111111";
 const people: Record<string, LocalDevice> = {};
@@ -52,6 +52,23 @@ describe("followRosters", () => {
   });
 });
 
+describe("mayJump", () => {
+  it("skips lists only to one signed by an accepted key of an admin already known", async () => {
+    const [one, two, three] = await chain(
+      ["ana", [["ana", "admin"], ["bo", "member"]]],
+      ["ana", [["ana", "admin"], ["bo", "member"]]],
+      ["ana", [["ana", "admin"]]],
+    );
+    expect(await mayJump(G, one!, three!, trust)).toBe(true);
+    expect(await mayJump(G, three!, two!, trust)).toBe(false); // backwards
+    const withEve: Roster["members"] = [["ana", "admin"], ["eve", "admin"]];
+    // By a stranger, by a member, and by Ana's name with a key that isn't hers.
+    for (const [signer, by] of [["eve", "eve"], ["bo", "bo"], ["eve", "ana"]] as const) {
+      expect(await mayJump(G, one!, await signRoster(people[signer]!, G, by, withEve, two), trust)).toBe(false);
+    }
+  });
+});
+
 const device = (userId: string, name: string): PublicDevice => ({
   id: `${userId}-${name}`, userId, identityKey: keyOf(name), encKey: toB64u(people[name]!.encKeys[0]!.pub), encKeyId: 1, encKeySig: "",
 });
@@ -87,5 +104,7 @@ describe("cards", () => {
     expect(await openCard(await signCard(people.bo!, G, "bo", card), G, roster, trust)).toBeNull();
     expect(await openCard(await signCard(people.eve!, G, "ana", card), G, roster, trust)).toBeNull();
     expect(await openCard("not json", G, roster, trust)).toBeNull();
+    const farAhead = await signCard(people.ana!, G, "ana", { ...card, n: Date.now() + 2 * 86_400_000 });
+    expect(await openCard(farAhead, G, roster, trust)).toBeNull();
   });
 });

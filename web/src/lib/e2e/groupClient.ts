@@ -16,6 +16,7 @@ import { decryptMessage, encryptMessage, sameKey, sealedTo, type PublicDevice } 
 import {
   followRosters,
   groupRecipients,
+  mayJump,
   openCard,
   parseRoster,
   roleIn,
@@ -37,6 +38,9 @@ export interface GroupView {
   check?: string;
   /** Members with a device this phone hasn't accepted. They miss what is sent. */
   waiting: string[];
+  /** On the newest signed list this phone follows, and on any list it has followed. */
+  listed?: string[];
+  ever?: string[];
 }
 
 interface Synced {
@@ -156,7 +160,8 @@ async function load(group: Group): Promise<Synced> {
   const trust = trustFor(rec, devices);
   const state = await getGroupState(me, id);
   const known = state.roster && parseRoster(state.roster.body, id);
-  const followed = await followRosters(id, state.roster, await fetchRosters(id, known?.n ?? 0), trust);
+  const offered = await fetchRosters(id, known?.n ?? 0);
+  const followed = await followRosters(id, state.roster, offered, trust);
   const trusted = followed.trusted;
   const roster = trusted && parseRoster(trusted.body, id);
   if (!trusted || !roster) {
@@ -164,15 +169,22 @@ async function load(group: Group): Promise<Synced> {
     throw new Error("This group's member list can't be verified yet.");
   }
   state.roster = trusted;
+  const ever = new Set([...(state.ever ?? []), ...roster.members.map((m) => m[0])]);
+  for (const past of offered) {
+    const r = parseRoster(past.body, id);
+    if (r && r.n < roster.n) r.members.forEach((m) => ever.add(m[0]));
+  }
+  state.ever = [...ever];
 
   const pins = await pinsFor(me, roster.members.map((m) => m[0]));
   const listed = groupRecipients(roster, devices.filter((d) => active.has(d.userId)), me, pins);
   const recipients = listed.recipients.some((d) => d.id === rec.deviceId) ? listed.recipients : [...listed.recipients, myDevice(rec)];
 
   // My old key signed the newest list: sign the same people again, or newer members can't follow it.
+  // Only for a list reached from one already stored: a first sight is the server's word.
   const admin = roleIn(roster, me) === "admin";
   const newest = !followed.check && group.rosterN === roster.n;
-  if (admin && newest && roster.by === me && (await trust(me, trusted.identityKey)) !== "yes") {
+  if (known && admin && newest && roster.by === me && (await trust(me, trusted.identityKey)) !== "yes") {
     await publishGroupRosterAction(id, await signRoster(rec, id, me, roster.members, trusted));
   }
 
@@ -206,7 +218,14 @@ async function load(group: Group): Promise<Synced> {
     }
   }
 
-  const view = { name: state.card?.name ?? "", picture: state.card?.picture ?? "", check: followed.check, waiting: listed.waiting };
+  const view = {
+    name: state.card?.name ?? "",
+    picture: state.card?.picture ?? "",
+    check: followed.check,
+    waiting: listed.waiting,
+    listed: roster.members.map((m) => m[0]),
+    ever: state.ever,
+  };
   show(id, view);
   const synced = { view, roster, trusted, devices, recipients, group, at: Date.now() };
   cache.set(id, synced);
@@ -310,11 +329,22 @@ export async function acceptMemberKeys(group: Group, userId: string, theirKeys: 
   await syncGroup(group);
 }
 
-/** Starts again from the newest member list. A signer key known to be wrong still stops it. */
+/**
+ * Moves a stuck phone to the newest member list, if that list can be tied to the
+ * last one it verified (see mayJump). Otherwise it stays where it is.
+ */
 export async function restartGroup(group: Group): Promise<void> {
-  const rec = await device();
-  const state = await getGroupState(rec.userId, group.id);
-  await setGroupState(rec.userId, group.id, { ...state, roster: null });
+  await inTurn(group.id, async () => {
+    const rec = await device();
+    const state = await getGroupState(rec.userId, group.id);
+    if (!state.roster) return;
+    const known = parseRoster(state.roster.body, group.id);
+    const newest = (await fetchRosters(group.id, known?.n ?? 0)).at(-1);
+    const trust = trustFor(rec, await conversationDevices(group.id, true));
+    if (newest && (await mayJump(group.id, state.roster, newest, trust))) {
+      await setGroupState(rec.userId, group.id, { ...state, roster: newest });
+    }
+  });
   staleGroup(group.id);
   await syncGroup(group);
 }

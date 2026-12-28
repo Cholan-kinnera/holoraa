@@ -236,6 +236,7 @@ export function GroupDetails({
   const admin = group.role === "admin";
   // Empty until the real name is open: the stand-in must not be saved over it.
   const [name, setName] = useState(() => groupViews().get(group.id)?.name ?? "");
+  const listed = useSyncExternalStore(subscribeGroups, groupViews, groupViews).get(group.id)?.listed;
   const savedPicture = c.peer.avatarUrl?.startsWith("data:") ? c.peer.avatarUrl.split(",")[1]! : "";
   const [picture, setPicture] = useState(savedPicture);
   const [open, setOpen] = useState<string | null>(null);
@@ -306,7 +307,9 @@ export function GroupDetails({
                   <button type="button" className="group-people__row" aria-expanded={open === p.id} disabled={me} onClick={() => setOpen(open === p.id ? null : p.id)}>
                     <Avatar src={p.avatarUrl} alt={personName(p)} size="md" />
                     <span className="group-people__name">{me ? "You" : personName(p)}</span>
-                    <span className="muted">{p.state === "invited" ? "Invited" : p.role === "admin" ? "Admin" : ""}</span>
+                    <span className="muted">
+                      {listed && !listed.includes(p.id) ? "Not on the signed list" : p.state === "invited" ? "Invited" : p.role === "admin" ? "Admin" : ""}
+                    </span>
                   </button>
                   {open === p.id && (
                     <div className="chat-details__actions">

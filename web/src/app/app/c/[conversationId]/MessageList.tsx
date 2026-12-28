@@ -92,6 +92,7 @@ export function MessageList({
   onChangeDetails,
   onCall,
   senders,
+  unlisted,
   seen,
 }: {
   messages: UiMessage[];
@@ -118,6 +119,8 @@ export function MessageList({
   onCall?: () => void;
   /** Names by user ID, in a group: shown above what others send. */
   senders?: ReadonlyMap<string, string>;
+  /** Senders who are on no signed member list of the group. */
+  unlisted?: ReadonlySet<string>;
   /** A note under one message, such as who has seen it. */
   seen?: { id: string; text: string };
 }) {
@@ -216,6 +219,7 @@ export function MessageList({
             can={can}
             plain={plain}
             sender={item.mine ? undefined : senders?.get(item.senderId)}
+            unlisted={!item.mine && !!unlisted?.has(item.senderId)}
             seen={seen && item.messages.some((m) => m.id === seen.id) ? seen.text : undefined}
           />
         );
@@ -243,6 +247,7 @@ interface GroupProps {
   can: Abilities;
   plain: boolean;
   sender?: string;
+  unlisted?: boolean;
   seen?: string;
 }
 
@@ -289,6 +294,7 @@ const MessageGroup = memo(function MessageGroup({
   can,
   plain,
   sender,
+  unlisted,
   seen,
 }: GroupProps) {
   const stray = strayKeys.split(",");
@@ -296,6 +302,7 @@ const MessageGroup = memo(function MessageGroup({
         return (
           <li className={item.mine ? "msg-group msg-group--mine" : "msg-group"}>
             {sender && <p className="msg-sender">{sender}</p>}
+            {unlisted && <span className="msg-note msg-note--warn">Not on this group’s signed member list</span>}
             {item.messages.map((m) => {
               const actionable = !plain && usable(m) && (can.reply || can.react || can.remove || can.report);
               return (

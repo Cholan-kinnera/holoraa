@@ -342,7 +342,7 @@ Approved by the owner on 2026-12-28.
 
 - **Scope:** create a group, name and picture, invitations, members and admins, leave and mute, sender names, "seen by", reporting a member, and the privacy page. ADR 0016 has the design.
 - **Gates:** `make web-check` passes; the browser suite passes; three browsers create, use and leave a group, re-add someone, and carry on after the creator's keys change; an invited person reads the name only after joining.
-- **Known limits:** only people the creator already chats with can be picked. If the person who signed the newest member list has left and their key changed, a phone stuck on an older list stays there.
+- **Known limits:** only people the creator already chats with can be picked. A phone moves past member lists it cannot check only to one signed by an accepted key of an admin it already knew; otherwise it stays on the older list. A list taken on first sight is never signed again automatically.
 
 ## Out of scope for every gate
 

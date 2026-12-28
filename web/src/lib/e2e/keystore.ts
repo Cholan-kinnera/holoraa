@@ -185,6 +185,8 @@ export const claimMessageId = (
 export interface GroupState {
   roster: { body: string; signature: string; identityKey: string } | null;
   card: { n: number; name: string; picture: string; signed: string } | null;
+  /** Everyone who has been on a list this phone followed. */
+  ever?: string[];
 }
 
 // Kept in "seen" under the user's prefix, so wiping the user removes it too.
