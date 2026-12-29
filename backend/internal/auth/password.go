@@ -196,6 +196,13 @@ func (s *Service) SignInWithPassword(ctx context.Context, identifier, password, 
 		return VerifyResult{}, fmt.Errorf("clear attempt: %w", err)
 	}
 	res, err := s.startSession(ctx, tx, userID, presentedToken, false)
+	if errors.Is(err, ErrSuspended) {
+		// The password was right: don't count it against the wrong ones.
+		_ = tx.Rollback(ctx)
+		if _, derr := s.pool.Exec(ctx, `DELETE FROM auth_events WHERE id = $1`, attempt); derr != nil {
+			return VerifyResult{}, fmt.Errorf("clear attempt: %w", derr)
+		}
+	}
 	if err != nil {
 		return VerifyResult{}, err
 	}

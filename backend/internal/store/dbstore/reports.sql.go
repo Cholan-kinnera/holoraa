@@ -37,6 +37,17 @@ func (q *Queries) CreateReport(ctx context.Context, arg CreateReportParams) erro
 	return err
 }
 
+const getReportedID = `-- name: GetReportedID :one
+SELECT reported_id FROM reports WHERE id = $1::uuid
+`
+
+func (q *Queries) GetReportedID(ctx context.Context, id string) (*string, error) {
+	row := q.db.QueryRow(ctx, getReportedID, id)
+	var reported_id *string
+	err := row.Scan(&reported_id)
+	return reported_id, err
+}
+
 const listReportableMessages = `-- name: ListReportableMessages :many
 
 SELECT m.id, m.created_at
@@ -88,12 +99,17 @@ func (q *Queries) ListReportableMessages(ctx context.Context, arg ListReportable
 const listReports = `-- name: ListReports :many
 SELECT r.id, COALESCE(u.username, '')::text AS reporter_username, COALESCE(t.username, r.reported_username)::text AS reported_username,
        (r.reported_id IS NULL)::boolean AS account_deleted,
-       r.reason, r.note, r.messages, r.created_at, r.resolved_at
+       r.reason, r.note, r.messages, r.created_at, r.resolved_at,
+       (t.suspended_at IS NOT NULL)::boolean AS suspended
 FROM reports r
 LEFT JOIN users u ON u.id = r.reporter_id
 LEFT JOIN users t ON t.id = r.reported_id
 WHERE r.created_at > now() - interval '90 days'
-ORDER BY (r.resolved_at IS NOT NULL), r.created_at DESC, r.id
+   -- The newest report about a suspended account stays: it is where that is undone.
+   OR (t.suspended_at IS NOT NULL AND r.id = (
+    SELECT x.id FROM reports x WHERE x.reported_id = r.reported_id ORDER BY x.created_at DESC, x.id LIMIT 1))
+ORDER BY (r.resolved_at IS NOT NULL), (t.suspended_at IS NOT NULL AND r.id = (
+    SELECT x.id FROM reports x WHERE x.reported_id = r.reported_id ORDER BY x.created_at DESC, x.id LIMIT 1)) DESC, r.created_at DESC, r.id
 LIMIT 100
 `
 
@@ -107,8 +123,10 @@ type ListReportsRow struct {
 	Messages         []byte             `json:"messages"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	ResolvedAt       pgtype.Timestamptz `json:"resolved_at"`
+	Suspended        bool               `json:"suspended"`
 }
 
+// Open ones first, so nothing can push them off the list; then the way to undo a suspension.
 func (q *Queries) ListReports(ctx context.Context) ([]ListReportsRow, error) {
 	rows, err := q.db.Query(ctx, listReports)
 	if err != nil {
@@ -128,6 +146,7 @@ func (q *Queries) ListReports(ctx context.Context) ([]ListReportsRow, error) {
 			&i.Messages,
 			&i.CreatedAt,
 			&i.ResolvedAt,
+			&i.Suspended,
 		); err != nil {
 			return nil, err
 		}
@@ -149,9 +168,13 @@ func (q *Queries) MarkReportsAnnounced(ctx context.Context) error {
 }
 
 const purgeOldReports = `-- name: PurgeOldReports :exec
-DELETE FROM reports WHERE created_at < now() - interval '90 days'
+DELETE FROM reports r WHERE r.created_at < now() - interval '90 days'
+  AND NOT EXISTS (
+      SELECT 1 FROM users u WHERE u.id = r.reported_id AND u.suspended_at IS NOT NULL
+        AND r.id = (SELECT x.id FROM reports x WHERE x.reported_id = u.id ORDER BY x.created_at DESC, x.id LIMIT 1))
 `
 
+// The newest report about a suspended account stays, as in ListReports.
 func (q *Queries) PurgeOldReports(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, purgeOldReports)
 	return err
@@ -167,6 +190,45 @@ func (q *Queries) ResolveReport(ctx context.Context, id string) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const revokeUserSessions = `-- name: RevokeUserSessions :many
+UPDATE sessions SET revoked_at = now() WHERE user_id = $1::uuid AND revoked_at IS NULL RETURNING id::text
+`
+
+func (q *Queries) RevokeUserSessions(ctx context.Context, userID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, revokeUserSessions, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setSuspended = `-- name: SetSuspended :exec
+UPDATE users SET suspended_at = CASE WHEN $1::boolean THEN COALESCE(suspended_at, now()) END
+WHERE id = $2::uuid
+`
+
+type SetSuspendedParams struct {
+	Suspended bool   `json:"suspended"`
+	ID        string `json:"id"`
+}
+
+func (q *Queries) SetSuspended(ctx context.Context, arg SetSuspendedParams) error {
+	_, err := q.db.Exec(ctx, setSuspended, arg.Suspended, arg.ID)
+	return err
 }
 
 const shouldAnnounceReports = `-- name: ShouldAnnounceReports :one

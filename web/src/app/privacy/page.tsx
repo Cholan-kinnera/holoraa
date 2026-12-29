@@ -138,8 +138,12 @@ export default function PrivacyPage() {
           </li>
           <li>Only the owner of Holoraa can read reports. The person you report is not told.</li>
           <li>
+            The owner can suspend an account. It is signed out and can’t sign in; nothing of it is deleted. To have a
+            suspended account deleted, ask the owner.
+          </li>
+          <li>
             Reports are deleted after 90 days. Until then they stay even if a message or account in them is deleted. A
-            deleted reporter is no longer named.
+            deleted reporter is no longer named. The newest report about a suspended account stays while it is suspended.
           </li>
         </ul>
 
