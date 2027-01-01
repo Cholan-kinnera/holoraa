@@ -359,6 +359,13 @@ Approved by the owner on 2026-12-27 (M22). ADR 0017 has the design and its limit
 - **Scope:** one drop-in room per group for up to 4 people, its signalling, relay credentials and monthly traffic cap. Nothing in the app uses it yet: the screens are M22b.
 - **Gates:** `make check-all` and `make test-db` pass; tests show that only active members can join or hear of a hangout, that a fifth person is refused, that people with a block between them are never connected, and that the cap refuses joins.
 
+## M22b: Hangouts, screens
+
+Approved by the owner on 2026-12-27 (M22).
+
+- **Scope:** the button and the "hanging out" bar in a group, the join screen with camera preview and "Join muted", the room with voice, video and one screen share, the slim bar while chatting, and the privacy page.
+- **Gates:** `make web-check` and the browser suite pass; three browsers join one hangout with voice and video between every pair, shrink, send a message and leave.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

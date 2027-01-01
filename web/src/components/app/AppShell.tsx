@@ -12,6 +12,7 @@ import { startPwa } from "@/lib/pwa";
 
 import { AppNav } from "./AppNav";
 import { CallProvider } from "./Calls";
+import { HangoutProvider } from "./Hangouts";
 import { ConversationList } from "./ConversationList";
 import { NotesProvider } from "./Notes";
 import { OpenProfileContext, OpenSearchContext } from "./OpenProfile";
@@ -68,6 +69,7 @@ export function AppShell({
     <MessagingProvider user={user} initialConversations={initialConversations}>
       <NotesProvider>
       <CallProvider userId={user.id}>
+      <HangoutProvider userId={user.id}>
       <OpenProfileContext.Provider value={openProfile}>
       <OpenSearchContext.Provider value={openSearch}>
       <ShellFrame
@@ -108,6 +110,7 @@ export function AppShell({
       </ShellFrame>
       </OpenSearchContext.Provider>
       </OpenProfileContext.Provider>
+      </HangoutProvider>
       </CallProvider>
 
       <SearchOverlay

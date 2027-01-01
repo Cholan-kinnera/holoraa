@@ -132,6 +132,35 @@ export interface CallSignalPayload extends CallSignal {
   fromUserId: string;
 }
 
+/** What this device sends for a hangout (contracts/events/hangout.signal.json). */
+export interface HangoutSignal {
+  conversationId: string;
+  kind: "join" | "leave" | "offer" | "answer";
+  /** Mine, new each time I join. */
+  joinId: string;
+  /** offer and answer only. */
+  toUserId?: string;
+  data?: string;
+}
+
+export type HangoutEndReason = "full" | "busy" | "limit" | "unavailable" | "elsewhere" | "hangup";
+
+export interface HangoutSignalPayload {
+  conversationId: string;
+  kind: "offer" | "answer" | "end";
+  /** Mine. */
+  joinId: string;
+  fromUserId?: string;
+  fromJoinId?: string;
+  data?: string;
+  reason?: HangoutEndReason;
+}
+
+export interface HangoutPerson {
+  userId: string;
+  joinId: string;
+}
+
 export interface ErrorPayload {
   code: string;
   message: string;
@@ -156,6 +185,9 @@ export interface RealtimeEventMap {
   "look.updated": { conversationId: string; theme: ChatTheme; wallpaper: ChatWallpaper };
   "call.signal": CallSignalPayload;
   "group.updated": { conversationId: string };
+  "hangout.signal": HangoutSignalPayload;
+  /** In the order they joined. */
+  "hangout.updated": { conversationId: string; people: HangoutPerson[] };
 }
 
 export type RealtimeEventType = keyof RealtimeEventMap;
@@ -228,7 +260,15 @@ export interface InboundCallFrame {
   payload: CallSignal;
 }
 
+export interface InboundHangoutFrame {
+  v: 1;
+  id: string;
+  type: "hangout.signal";
+  payload: HangoutSignal;
+}
+
 export type InboundFrame =
+  | InboundHangoutFrame
   | InboundCallFrame
   | InboundPingFrame
   | InboundDeliveredFrame

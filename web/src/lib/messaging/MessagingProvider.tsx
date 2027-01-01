@@ -107,6 +107,7 @@ export interface MessagingContextValue extends MessagingState {
   /** The socket, for voice calls. */
   subscribe: ReturnType<typeof useRealtimeSocket>["subscribe"];
   sendCall: ReturnType<typeof useRealtimeSocket>["sendCall"];
+  sendHangout: ReturnType<typeof useRealtimeSocket>["sendHangout"];
 }
 
 const MessagingContext = createContext<MessagingContextValue | null>(null);
@@ -1039,6 +1040,7 @@ export function MessagingProvider({
       sendTyping: realtime.sendTyping,
       subscribe: realtime.subscribe,
       sendCall: realtime.sendCall,
+      sendHangout: realtime.sendHangout,
       ...feel,
     }),
     [
@@ -1065,6 +1067,7 @@ export function MessagingProvider({
       realtime.sendTyping,
       realtime.subscribe,
       realtime.sendCall,
+      realtime.sendHangout,
       feel,
     ],
   );

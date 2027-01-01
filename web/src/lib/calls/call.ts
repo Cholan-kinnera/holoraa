@@ -622,7 +622,7 @@ export class CallController {
  * the first relay ones. One relay route is enough to be reached on, and waiting
  * for every one stalls each call on whichever address never answers.
  */
-function gathered(pc: RTCPeerConnection): Promise<void> {
+export function gathered(pc: RTCPeerConnection): Promise<void> {
   if (pc.iceGatheringState === "complete") return Promise.resolve();
   return new Promise((resolve) => {
     let settle: ReturnType<typeof setTimeout> | undefined;

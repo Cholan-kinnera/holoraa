@@ -30,7 +30,7 @@ export function CallStatus({ view }: { view: CallView }) {
   return <span role="status">{view.phase === "ended" ? view.message : STATE_TEXT[view.phase as keyof typeof STATE_TEXT]}</span>;
 }
 
-function Control({ icon, label, tone, pressed, onClick }: { icon: ReactNode; label: string; tone?: "end" | "accept"; pressed?: boolean; onClick: () => void }) {
+export function Control({ icon, label, tone, pressed, onClick }: { icon: ReactNode; label: string; tone?: "end" | "accept"; pressed?: boolean; onClick: () => void }) {
   return (
     <button type="button" className={`call-ctl${tone ? ` call-ctl--${tone}` : ""}`} aria-pressed={pressed} onClick={onClick}>
       <span className="call-ctl__icon">{icon}</span>
@@ -40,7 +40,7 @@ function Control({ icon, label, tone, pressed, onClick }: { icon: ReactNode; lab
 }
 
 /** Fills the page and keeps what is under it out of reach. Escape runs onEscape. */
-function Screen({ label, onEscape, children }: { label: string; onEscape: () => void; children: ReactNode }) {
+export function Screen({ label, onEscape, children }: { label: string; onEscape: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -63,7 +63,7 @@ function Screen({ label, onEscape, children }: { label: string; onEscape: () => 
   );
 }
 
-function Top({ name, children, left, right }: { name: ReactNode; children: ReactNode; left?: ReactNode; right?: ReactNode }) {
+export function Top({ name, children, left, right }: { name: ReactNode; children: ReactNode; left?: ReactNode; right?: ReactNode }) {
   return (
     <header className="call-screen__top">
       <span className="call-screen__side">{left}</span>

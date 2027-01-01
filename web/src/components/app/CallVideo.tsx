@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 
 /** A picture only: the call's sound plays from its own audio element. */
-function Video({ track, className, label }: { track: MediaStreamTrack; className: string; label: string }) {
+export function Video({ track, className, label }: { track: MediaStreamTrack; className: string; label: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     if (ref.current) ref.current.srcObject = new MediaStream([track]);

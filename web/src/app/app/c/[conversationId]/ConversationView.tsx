@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { useCalls } from "@/components/app/Calls";
+import { HangoutBar, HangoutButton, useHangouts } from "@/components/app/Hangouts";
 import { ChatAvatar, GroupDetails, InviteBar } from "@/components/app/Groups";
 import { MessageText } from "@/components/app/MessageText";
 import { keepMessageAction, getFileConfigAction, setTempChatAction } from "@/app/app/messages/actions";
@@ -155,6 +156,7 @@ export function ConversationView({
   const chatNotices = useChatNotices(conversationId);
   const openProfile = useOpenProfile();
   const calls = useCalls();
+  const inHangout = !!useHangouts()?.mine;
   // The conversation whose encryption panel is open, so it closes on switching chats.
   const [encryptionFor, setEncryptionFor] = useState<string | null>(null);
   const setEncryptionOpen = useCallback(
@@ -369,7 +371,7 @@ export function ConversationView({
                 className="thread__call"
                 aria-label={`Call ${peerName}`}
                 title="Voice call"
-                disabled={calls.busy}
+                disabled={calls.busy || inHangout}
                 onClick={() => calls.start(conversationId, peer.id)}
               >
                 <Phone size={18} />
@@ -379,13 +381,14 @@ export function ConversationView({
                 className="thread__call"
                 aria-label={`Video call ${peerName}`}
                 title="Video call"
-                disabled={calls.busy}
+                disabled={calls.busy || inHangout}
                 onClick={() => calls.start(conversationId, peer.id, true)}
               >
                 <Video size={18} />
               </button>
             </span>
           )}
+          {group && !invited && <HangoutButton groupId={group.id} />}
           {!group && (
             <Encryption
               conversationId={conversationId}
@@ -417,6 +420,7 @@ export function ConversationView({
           )}
         </div>
       </header>
+      {group && !invited && <HangoutBar group={group} />}
 
       {detailsFor === conversationId && group && (
         <GroupDetails

@@ -8,7 +8,7 @@ import {
 } from "@/app/app/messages/actions";
 import {
   REALTIME_SUBPROTOCOL_BASE,
-  type CallSignal,
+  type CallSignal, HangoutSignal,
   REALTIME_TICKET_SUBPROTOCOL_PREFIX,
   type ConnectionReadyPayload,
   type InboundFrame,
@@ -176,6 +176,7 @@ export interface UseRealtimeSocketReturn {
   /** Says which chat is on screen, or that it was left. */
   sendChat: (type: "chat.enter" | "chat.leave", conversationId: string) => boolean;
   sendCall: (signal: CallSignal) => boolean;
+  sendHangout: (signal: HangoutSignal) => boolean;
   reconnect: () => void;
   disconnect: () => void;
 }
@@ -732,6 +733,12 @@ export function useRealtimeSocket(options: UseRealtimeSocketOptions = {}): UseRe
     [sendInboundFrame],
   );
 
+  const sendHangout = useCallback(
+    (signal: HangoutSignal): boolean =>
+      sendInboundFrame({ v: 1, id: generateUuid(), type: "hangout.signal", payload: signal }),
+    [sendInboundFrame],
+  );
+
   const subscribe = useCallback(
     <K extends RealtimeEventType>(
       type: K,
@@ -783,6 +790,7 @@ export function useRealtimeSocket(options: UseRealtimeSocketOptions = {}): UseRe
     sendAway,
     sendChat,
     sendCall,
+    sendHangout,
     reconnect,
     disconnect,
   };
