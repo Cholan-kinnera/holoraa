@@ -77,6 +77,38 @@ func (p callPeer) noHangoutFrame() {
 	}
 }
 
+// insideEventually skips lists until one holds exactly these people.
+func (p callPeer) insideEventually(users ...string) {
+	p.t.Helper()
+	for {
+		got := nextFrameOfType(p.t, p.frames, "hangout.updated", 3*time.Second).Payload
+		list, _ := got["people"].([]interface{})
+		same := len(list) == len(users)
+		for i := 0; same && i < len(users); i++ {
+			same = list[i].(map[string]interface{})["userId"] == users[i]
+		}
+		if same {
+			return
+		}
+	}
+}
+
+// noSignal allows room lists but no offer or answer.
+func (p callPeer) noSignal() {
+	p.t.Helper()
+	deadline := time.After(250 * time.Millisecond)
+	for {
+		select {
+		case f := <-p.frames:
+			if f.Type == "hangout.signal" {
+				p.t.Fatalf("unexpected hangout signal: %v", f.Payload)
+			}
+		case <-deadline:
+			return
+		}
+	}
+}
+
 func hangoutUsers(t *testing.T, f callFixture, names ...string) []string {
 	var ids []string
 	for _, n := range names {
@@ -241,8 +273,23 @@ func TestHangoutCountsTrafficAndKeepsAPlace(t *testing.T) {
 	}
 	c.hangout(group, j, "leave")
 	c.inside(u[1], u[0])
+
+	// A held offer is dropped when a block lands before they are back.
+	j = messaging.NewUUID()
+	c.hangout(group, j, "join")
+	c.inside(u[1], u[0], u[2])
+	_ = a3.conn.CloseNow()
+	time.Sleep(100 * time.Millisecond)
+	c.hangout(group, j, "offer", "toUserId", u[0], "data", "then-blocked")
+	time.Sleep(100 * time.Millisecond)
+	f.exec(`INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)`, u[0], u[2])
+	a3 = connect(u[0])
+	a3.hangout(group, ja2, "join")
+	a3.noSignal()
+	f.exec(`DELETE FROM blocks`)
+	c.hangout(group, j, "leave")
 	a3.hangout(group, ja2, "leave")
-	c.inside(u[1])
+	c.insideEventually(u[1])
 
 	// A connection that stays gone gives up the place.
 	_ = b2.conn.CloseNow()

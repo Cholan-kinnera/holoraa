@@ -35,8 +35,13 @@ type hangoutPerson struct {
 	drop           *time.Timer // set while their connection is gone
 	issued         int
 	turnUsers      []string
-	unsaved        int64    // traffic the database has not taken yet
-	missed         [][]byte // sent while their connection was gone
+	unsaved        int64          // traffic the database has not taken yet
+	missed         []missedSignal // sent while their connection was gone
+}
+
+type missedSignal struct {
+	fromUserID, fromJoinID, pair string
+	frame                        []byte
 }
 
 type hangout struct {
@@ -151,7 +156,7 @@ func (h *Hub) handleHangoutSignal(ctx context.Context, c *Client, raw json.RawMe
 	})
 	// 2: kept for a reconnect, or the pair could never finish.
 	if peer.drop != nil && len(peer.missed) < maxHangoutMissed {
-		peer.missed = append(peer.missed, frame)
+		peer.missed = append(peer.missed, missedSignal{me.userID, me.joinID, pair, frame})
 		return
 	}
 	peer.client.enqueue(frame)
@@ -178,8 +183,14 @@ func (h *Hub) joinLocked(ctx context.Context, c *Client, groupID, joinID string)
 			h.callError(ctx, err)
 		} else if slices.Contains(members, c.userID) {
 			c.enqueue(hangoutFrame(groupID, room.view(c.userID, blocks)))
-			for _, frame := range old.missed {
-				c.enqueue(frame)
+			// Checked again: since it was sent, the sender may have left, or a
+			// block may have come between them.
+			for _, m := range old.missed {
+				_, from := room.find(m.fromUserID)
+				if from != nil && from.joinID == m.fromJoinID && room.signals[m.pair] != 0 &&
+					slices.Contains(members, m.fromUserID) && !blocks.has(c.userID, m.fromUserID) {
+					c.enqueue(m.frame)
+				}
 			}
 			old.missed = nil
 		}
