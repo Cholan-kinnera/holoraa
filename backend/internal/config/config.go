@@ -44,6 +44,7 @@ const (
 	EnvR2AccessKeyID       = "HOLORAA_R2_ACCESS_KEY_ID"
 	EnvR2SecretAccessKey   = "HOLORAA_R2_SECRET_ACCESS_KEY"
 	EnvCallMinutesPerMonth = "HOLORAA_CALL_MINUTES_PER_MONTH"
+	EnvHangoutGBPerMonth   = "HOLORAA_HANGOUT_GB_PER_MONTH"
 
 	// EnvOwnerUserID is the account that may read reports. Unset: nobody can.
 	EnvOwnerUserID = "HOLORAA_OWNER_USER_ID"
@@ -68,6 +69,7 @@ const (
 	// DefaultCallMinutesPerMonth caps answered call time across all users.
 	DefaultCallMinutesPerMonth = 10000
 	maxCallMinutesPerMonth     = 1_000_000
+	maxHangoutGBPerMonth       = 1000 // the relay's whole free month
 	maxTURNTokenLen            = 256
 
 	MailProviderFake   = "fake"
@@ -124,6 +126,7 @@ type Config struct {
 	TURNKeyID           string
 	TURNKeyToken        string
 	CallMinutesPerMonth int
+	HangoutGBPerMonth   int // zero means the hub's default
 	// The R2 settings are all empty when photos and voice notes are off.
 	R2Endpoint, R2Bucket, R2AccessKeyID, R2SecretAccessKey string
 	// OwnerUserID may read reports; empty means nobody.
@@ -242,6 +245,14 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, &Error{Setting: EnvCallMinutesPerMonth, Reason: fmt.Sprintf("must be a whole number from 1 to %d", maxCallMinutesPerMonth)}
 		}
 		cfg.CallMinutesPerMonth = n
+	}
+
+	if raw := strings.TrimSpace(getenv(EnvHangoutGBPerMonth)); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > maxHangoutGBPerMonth {
+			return Config{}, &Error{Setting: EnvHangoutGBPerMonth, Reason: fmt.Sprintf("must be a whole number from 1 to %d", maxHangoutGBPerMonth)}
+		}
+		cfg.HangoutGBPerMonth = n
 	}
 
 	cfg.OwnerUserID = strings.ToLower(strings.TrimSpace(getenv(EnvOwnerUserID)))

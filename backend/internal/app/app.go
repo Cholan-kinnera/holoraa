@@ -71,6 +71,7 @@ func Serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		CallsEnabled:        cfg.CallsEnabled(),
 		Turn:                relayKey,
 		CallMinutesPerMonth: cfg.CallMinutesPerMonth,
+		HangoutGBPerMonth:   cfg.HangoutGBPerMonth,
 	})
 	relay := realtime.NewOutboxRelay(pool, hub, tickets, log, realtime.RelayConfig{})
 	hub.SetRelayNotifier(relay)

@@ -67,6 +67,10 @@ type HubConfig struct {
 	CallReconnectGrace  time.Duration
 	CallSetupTimeout    time.Duration
 	CallMinutesPerUser  int
+	// HangoutGBPerMonth caps relay traffic for hangouts; HangoutTick is how
+	// often it is counted and group changes are noticed.
+	HangoutGBPerMonth int
+	HangoutTick       time.Duration
 
 	QueueSize               int
 	SendBufferSize          int
@@ -137,6 +141,12 @@ func (c HubConfig) withDefaults() HubConfig {
 	}
 	if c.CallMinutesPerUser <= 0 {
 		c.CallMinutesPerUser = defaultCallMinutesPerUser
+	}
+	if c.HangoutGBPerMonth <= 0 {
+		c.HangoutGBPerMonth = defaultHangoutGBPerMonth
+	}
+	if c.HangoutTick <= 0 {
+		c.HangoutTick = defaultHangoutTick
 	}
 	return c
 }
@@ -337,7 +347,10 @@ type Hub struct {
 	callMu        sync.Mutex
 	calls         map[string]*liveCall
 	callsClosed   bool
+	hangouts      map[string]*hangout // by group
 	inviteLimiter *userLimiter
+
+	hangoutLimiter *userLimiter
 }
 
 // NewHub initializes a realtime WebSocket Hub and starts its bounded dispatch worker.
@@ -377,9 +390,15 @@ func NewHub(pool *pgxpool.Pool, msgSvc *messaging.Service, log *slog.Logger, cfg
 		chatLimiter:        newUserLimiter(240, time.Minute),
 		chatTimers:         make(map[chatKey]*time.Timer),
 		calls:              make(map[string]*liveCall),
+		hangouts:           make(map[string]*hangout),
 		inviteLimiter:      newUserLimiter(callInvitesPerMinute, time.Minute),
+		hangoutLimiter:     newUserLimiter(hangoutFramesPerMinute, time.Minute),
 	}
-	h.wg.Add(2)
+	h.wg.Add(3)
+	go func() {
+		defer h.wg.Done()
+		h.hangoutLoop()
+	}()
 	go func() {
 		defer h.wg.Done()
 		h.dispatchLoop()
@@ -485,6 +504,7 @@ func (h *Hub) OnUsersBlocked(userA, userB string) {
 	}
 	h.mu.Unlock()
 	h.endCallsBetween(userA, userB)
+	h.syncHangouts()
 }
 
 // OnUsersUnblocked implements messaging.BlockNotifier when no block remains in either direction.
@@ -723,6 +743,7 @@ func (h *Hub) ServeConn(ctx context.Context, userID, sessionID string, conn *web
 		h.broadcastPresence(userID)
 	}
 	h.callUserBack(client)
+	h.hangoutUserBack(client)
 	client.connectedAt = time.Now()
 	h.mu.RLock()
 	userConns, total := len(h.conns[userID]), h.activeConns
@@ -1105,6 +1126,7 @@ func (h *Hub) unregister(c *Client) {
 	if lastDevice {
 		h.callUserGone(c.userID)
 	}
+	h.hangoutClientGone(c)
 
 	if wasVerified {
 		code := c.closeCode()
@@ -1380,6 +1402,8 @@ func (h *Hub) handleInbound(ctx context.Context, c *Client, raw []byte) {
 		h.handleTyping(ctx, c, f.Payload, false)
 	case "call.signal":
 		h.handleCallSignal(ctx, c, f.Payload)
+	case "hangout.signal":
+		h.handleHangoutSignal(ctx, c, f.Payload)
 	default:
 		h.sendErrorFrame(c, "BAD_REQUEST", "Unknown event type.", "")
 	}

@@ -352,6 +352,13 @@ Approved by the owner on 2026-12-28.
 - **Gates:** `make check`, `make test-db`, `make contract-check` and `make web-check` pass. Only the owner can do it, not to themselves; both sign-in ways are refused and work again after.
 - **Known limit:** a suspended person can't sign in to delete their account, so they have to ask the owner.
 
+## M22a: Hangouts, server
+
+Approved by the owner on 2026-12-27 (M22). ADR 0017 has the design and its limits.
+
+- **Scope:** one drop-in room per group for up to 4 people, its signalling, relay credentials and monthly traffic cap. Nothing in the app uses it yet: the screens are M22b.
+- **Gates:** `make check-all` and `make test-db` pass; tests show that only active members can join or hear of a hangout, that a fifth person is refused, that people with a block between them are never connected, and that the cap refuses joins.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

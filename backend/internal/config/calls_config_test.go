@@ -53,6 +53,8 @@ func TestLoadCallSettings(t *testing.T) {
 		{EnvTURNKeyID: "abc", EnvTURNKeyToken: "a b"},
 		{EnvCallMinutesPerMonth: "0"},
 		{EnvCallMinutesPerMonth: "many"},
+		{EnvHangoutGBPerMonth: "0"},
+		{EnvHangoutGBPerMonth: "1001"},
 	} {
 		if _, err := load(bad); err == nil {
 			t.Fatalf("accepted %v", bad)
