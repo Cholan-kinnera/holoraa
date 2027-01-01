@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,7 +49,7 @@ type liveCall struct {
 	noMic                              bool                   // the callee tried to accept and couldn't
 	timer                              *time.Timer            // ringing, then maximum duration
 	drop                               map[string]*time.Timer // participants with no connection
-	issued                             map[string]int
+	issued                             map[string]*int
 	turnUsers                          []string
 }
 
@@ -242,6 +243,10 @@ func (h *Hub) inviteLocked(ctx context.Context, c *Client, conversationID, callI
 			return
 		}
 	}
+	if h.inOtherHangoutLocked(c.userID, "") || h.inOtherHangoutLocked(peer, "") {
+		refuse("busy")
+		return
+	}
 	used, err := h.queries.CallSecondsThisMonth(ctx, c.userID)
 	if err != nil {
 		h.callError(ctx, err)
@@ -269,7 +274,7 @@ func (h *Hub) inviteLocked(ctx context.Context, c *Client, conversationID, callI
 	}
 	call := &liveCall{
 		id: callID, conversationID: conversationID, caller: c.userID, callee: peer,
-		drop: map[string]*time.Timer{}, issued: map[string]int{},
+		drop: map[string]*time.Timer{}, issued: map[string]*int{},
 	}
 	call.timer = h.callTimer(call, h.cfg.CallRingTimeout, "unanswered")
 	h.calls[callID] = call
@@ -407,27 +412,29 @@ func (h *Hub) closeCalls() {
 	for _, call := range h.calls {
 		h.endCallLocked(call, "failed", "")
 	}
+	h.closeHangoutsLocked()
 	h.callsClosed = true
 }
 
 // CallsEnabled reports whether voice calls are available.
 func (h *Hub) CallsEnabled() bool { return h.cfg.CallsEnabled }
 
-// CallICE returns relay servers for a participant of a live, accepted call.
-// relayOnly is false only when no relay is configured (development).
+// CallICE returns relay servers for a participant of a live, accepted call, or
+// of a hangout, where callID is their join ID. relayOnly is false only when no
+// relay is configured (development).
 func (h *Hub) CallICE(ctx context.Context, callID, userID string) (servers []turn.ICEServer, relayOnly bool, err error) {
 	if !h.cfg.CallsEnabled {
 		return nil, false, ErrRelayUnavailable
 	}
 	h.callMu.Lock()
-	call := h.calls[callID]
+	issued, users, alive := h.relaySlotLocked(callID, userID)
 	switch {
-	case call == nil || !call.accepted || call.peerOf(userID) == "":
+	case issued == nil:
 		err = ErrNoCall
-	case call.issued[userID] >= maxICEPerCallUser:
+	case *issued >= maxICEPerCallUser:
 		err = ErrICELimit
 	default:
-		call.issued[userID]++
+		*issued++
 	}
 	h.callMu.Unlock()
 	if err != nil {
@@ -442,9 +449,9 @@ func (h *Hub) CallICE(ctx context.Context, callID, userID string) (servers []tur
 		return nil, false, ErrRelayUnavailable
 	}
 	h.callMu.Lock()
-	live := !h.callsClosed && h.calls[callID] == call
+	live := !h.callsClosed && alive()
 	if live {
-		call.turnUsers = append(call.turnUsers, usernames...)
+		*users = append(*users, usernames...)
 	}
 	h.callMu.Unlock()
 	if !live { // ended while we were asking
@@ -454,6 +461,28 @@ func (h *Hub) CallICE(ctx context.Context, callID, userID string) (servers []tur
 		return nil, false, ErrNoCall
 	}
 	return servers, true, nil
+}
+
+// relaySlotLocked finds where userID's relay credentials for id are counted and
+// kept, or nils when they have no business with it.
+func (h *Hub) relaySlotLocked(id, userID string) (issued *int, users *[]string, alive func() bool) {
+	// A hangout join ID may repeat a stranger's call ID, so only their own call counts.
+	if call := h.calls[id]; call != nil && call.peerOf(userID) != "" {
+		if !call.accepted {
+			return nil, nil, nil
+		}
+		if call.issued[userID] == nil {
+			call.issued[userID] = new(int)
+		}
+		return call.issued[userID], &call.turnUsers, func() bool { return h.calls[id] == call }
+	}
+	for _, room := range h.hangouts {
+		// Alone there is nobody to connect to, so nothing to relay.
+		if _, p := room.find(userID); p != nil && p.joinID == id && len(room.people) > 1 {
+			return &p.issued, &p.turnUsers, func() bool { return h.hangouts[room.id] == room && slices.Contains(room.people, p) }
+		}
+	}
+	return nil, nil, nil
 }
 
 // revokeTurn runs only for credentials this server issued, so Turn is set.

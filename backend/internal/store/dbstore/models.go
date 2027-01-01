@@ -150,6 +150,12 @@ type GroupRoster struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
+type HangoutUsage struct {
+	UserID *string     `json:"user_id"`
+	Month  pgtype.Date `json:"month"`
+	Kbits  int64       `json:"kbits"`
+}
+
 type KeptMessage struct {
 	MessageID      string `json:"message_id"`
 	ConversationID string `json:"conversation_id"`

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://holoraa.app/schemas/events/hangout.signal.v1.json",
+  "title": "HangoutSignalEvent",
+  "description": "A step of a hangout, sent to one connection. The client sends the same type with conversationId, kind (join, leave, offer, answer), joinId (its own, new each time it joins) and, for offer and answer, toUserId and data. Whoever joined later sends the offer. The server relays data without reading it: an SDP signed with the sender's device identity key.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "timestamp",
+    "payload"
+  ],
+  "properties": {
+    "v": {
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "type": "string",
+      "const": "hangout.signal"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conversationId",
+        "kind",
+        "joinId"
+      ],
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "offer",
+            "answer",
+            "end"
+          ]
+        },
+        "joinId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The receiver's."
+        },
+        "fromUserId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "fromJoinId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "data": {
+          "type": "string",
+          "maxLength": 24000,
+          "description": "offer and answer only."
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "full",
+            "busy",
+            "limit",
+            "unavailable",
+            "elsewhere",
+            "hangup"
+          ],
+          "description": "end only."
+        }
+      }
+    }
+  }
+}
