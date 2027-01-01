@@ -129,6 +129,19 @@ export default function PrivacyPage() {
           <li>The other person can record a call with other tools.</li>
         </ul>
 
+        <h2>Hangouts</h2>
+        <ul>
+          <li>
+            A group&apos;s hangout connects the people inside directly to each other, encrypted like a call and through
+            the same Cloudflare relay. Your phone connects only to people on the group&apos;s signed member list.
+          </li>
+          <li>
+            Group members can see who is inside. We keep no record of who was in a hangout, only how much relay traffic
+            each account used in a month.
+          </li>
+          <li>Anyone inside can record it with other tools.</li>
+        </ul>
+
         <h2>Reports</h2>
         <ul>
           <li>

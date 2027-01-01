@@ -246,6 +246,19 @@ const current = (id: string) =>
     return hit && Date.now() - hit.at < FRESH_MS ? hit : checked(await fetchGroup(id));
   });
 
+/**
+ * For a hangout: whether this phone would encrypt to this person (on the signed
+ * list, active, with an accepted key), or to this key of theirs. Read again once
+ * before saying no.
+ */
+export async function inGroup(id: string, userId: string, identityKey?: string): Promise<boolean> {
+  const has = async () =>
+    (await current(id)).recipients.some((d) => d.userId === userId && (!identityKey || sameKey(d.identityKey, identityKey)));
+  if (await has()) return true;
+  staleGroup(id);
+  return has();
+}
+
 export async function encryptForGroup(id: string, clientMessageId: string, text: string): Promise<string> {
   const { recipients } = await current(id);
   return encryptMessage({ text, conversationId: id, messageId: clientMessageId, me: await device(), recipients });

@@ -9013,3 +9013,134 @@ body:has(.call-bar) .thread__header {
   font-size: 0.75rem;
   opacity: 0.7;
 }
+
+/* Hangouts (M22b). The room reuses the call screen. */
+.hangout-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid rgb(var(--fg-rgb) / 0.08);
+  background: rgb(var(--fg-rgb) / 0.04);
+  font-size: 0.875rem;
+}
+
+.hangout-bar p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hangout-bar__faces,
+.hangout-faces {
+  display: flex;
+  justify-content: center;
+}
+
+.hangout-bar__faces > * + *,
+.hangout-faces > * + * {
+  margin-left: -0.5rem;
+}
+
+.hangout-preview {
+  width: min(22rem, calc(100% - 2 * var(--space-4)));
+  max-height: 100%;
+  border-radius: 1.25rem;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.hangout-join {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-4) calc(var(--space-6) + env(safe-area-inset-bottom));
+}
+
+.hangout-join__quiet {
+  background: rgb(255 255 255 / 0.12);
+  color: #fff;
+}
+
+.hangout-join__quiet[aria-pressed="true"] {
+  background: #fff;
+  color: #0b0d18;
+}
+
+.hangout-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0 var(--space-3);
+  list-style: none;
+}
+
+/* Tall screens stack two people; three or more make two columns. */
+.hangout-grid[data-count="3"],
+.hangout-grid[data-count="4"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Three: the last one takes the whole second row. */
+.hangout-grid[data-count="3"] > :last-child {
+  grid-column: 1 / -1;
+}
+
+@media (orientation: landscape) {
+  .hangout-grid[data-count="2"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.hangout-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 1.25rem;
+  background: rgb(20 24 38 / 0.75);
+}
+
+.hangout-tile video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hangout-tile__mirror {
+  transform: scaleX(-1);
+}
+
+/* A shared screen must not be cropped. */
+.hangout-tile--screen video {
+  object-fit: contain;
+}
+
+.hangout-tile__name {
+  position: absolute;
+  left: var(--space-2);
+  bottom: var(--space-2);
+  max-width: calc(100% - 2 * var(--space-2));
+  padding: 0.125rem var(--space-3);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: rgb(0 0 0 / 0.55);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hangout-tile__name em {
+  font-style: normal;
+  color: rgb(255 255 255 / 0.75);
+}
