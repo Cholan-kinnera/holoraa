@@ -113,9 +113,12 @@ export class HangoutController {
     return this.session === s && s.view.phase !== "ended";
   }
 
-  /** Whether this connection is still one of the hangout's. */
+  /**
+   * Whether this connection is still one of the hangout's. Refusing is final, so
+   * a setup already under way stops at its next step.
+   */
   private has(s: Session, l: Link) {
-    return this.live(s) && s.links.get(l.view.joinId) === l;
+    return this.live(s) && s.links.get(l.view.joinId) === l && l.view.state !== "unverified";
   }
 
   private emit(s: Session) {

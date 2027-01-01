@@ -217,6 +217,22 @@ describe("HangoutController", () => {
     expect(f.view()!.peers[0]!.state).toBe("unverified");
   });
 
+  it("stops a connection being set up when its person is removed meanwhile", async () => {
+    const f = fakes();
+    await f.hangouts.join("group");
+    let answer: (ice: { iceServers: never[]; relayOnly: boolean }) => void = () => {};
+    f.deps.ice.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    f.roster(f.person("ana"), f.me());
+    await tick();
+    f.deps.listed.mockResolvedValueOnce(false);
+    f.hangouts.recheck("group");
+    await tick();
+    answer({ iceServers: [], relayOnly: true });
+    await tick();
+    expect(f.peers).toHaveLength(0);
+    expect(f.sent.some((s) => s.kind === "offer")).toBe(false);
+  });
+
   it("caps my picture lower as more people are inside", async () => {
     const f = fakes();
     await f.hangouts.join("group");
