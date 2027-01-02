@@ -30,13 +30,37 @@ SELECT EXISTS (
     SELECT 1 FROM files f
     JOIN messages m ON m.id = f.message_id
     JOIN conversations c ON c.id = m.conversation_id
-    WHERE f.id = @id::uuid
+    WHERE f.id = @id::uuid AND NOT m.view_once
       AND (@user_id::uuid IN (c.user_a_id, c.user_b_id)
         OR (c.type = 'group' AND NOT blocked_between(m.sender_id, @user_id::uuid) AND EXISTS (
             SELECT 1 FROM conversation_members cm
             WHERE cm.conversation_id = c.id AND cm.user_id = @user_id::uuid AND cm.state = 'active'
               AND cm.joined_sequence < m.sequence_num)))
 );
+
+-- name: OpenViewOnce :one
+-- The row update decides a race: the second open finds opened_at set.
+UPDATE messages SET content = @content::text, opened_at = now()
+WHERE id = @message_id::uuid AND conversation_id = @conversation_id::uuid
+  AND sender_id <> @user_id::uuid AND view_once AND opened_at IS NULL AND deleted_at IS NULL
+  AND created_at > now() - interval '7 days'
+RETURNING id, sequence_num, opened_at;
+
+-- name: ReleaseOpenedFile :one
+-- The sweep counts its ten minutes from created_at, so it waits out the read link.
+UPDATE files SET message_id = NULL, created_at = now()
+WHERE message_id = @message_id::uuid
+RETURNING id;
+
+-- name: ExpireViewOnce :exec
+-- Nobody opened it in 7 days: the content goes too, as it would on opening.
+WITH gone AS (
+    UPDATE messages m SET content = @content::text
+    FROM files f
+    WHERE f.message_id = m.id AND m.view_once AND m.created_at <= now() - interval '7 days'
+    RETURNING m.id
+)
+UPDATE files SET message_id = NULL FROM gone WHERE files.message_id = gone.id;
 
 -- name: ExpireFiles :exec
 -- 30 days, unless the message is kept.

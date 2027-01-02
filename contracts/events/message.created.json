@@ -69,6 +69,10 @@
         "temporary": {
           "type": "boolean",
           "description": "Deleted when either person leaves the chat."
+        },
+        "viewOnce": {
+          "type": "boolean",
+          "description": "A Holoshot, which the recipient can open once (ADR 0018). Absent means false."
         }
       }
     }

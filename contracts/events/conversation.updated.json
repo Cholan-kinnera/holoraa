@@ -78,6 +78,13 @@
             "readAt": {
               "type": "string",
               "format": "date-time"
+            },
+            "viewOnce": {
+              "type": "boolean"
+            },
+            "openedAt": {
+              "type": "string",
+              "format": "date-time"
             }
           }
         }

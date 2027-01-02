@@ -124,12 +124,14 @@ SELECT
     -- The same stored times the thread shows, so a block or a receipts change
     -- never turns an old tick backwards.
     lm.delivered_at AS last_message_delivered_at,
-    lm.read_at AS last_message_read_at
+    lm.read_at AS last_message_read_at,
+    COALESCE(lm.view_once, false)::boolean AS last_message_view_once,
+    lm.opened_at AS last_message_opened_at
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = @user_id::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = @user_id::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, client_message_id, content, created_at, temporary, sequence_num, delivered_at, read_at
+    SELECT id, sender_id, client_message_id, content, created_at, temporary, sequence_num, delivered_at, read_at, view_once, opened_at
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC
@@ -178,12 +180,14 @@ SELECT
     -- The same stored times the thread shows, so a block or a receipts change
     -- never turns an old tick backwards.
     lm.delivered_at AS last_message_delivered_at,
-    lm.read_at AS last_message_read_at
+    lm.read_at AS last_message_read_at,
+    COALESCE(lm.view_once, false)::boolean AS last_message_view_once,
+    lm.opened_at AS last_message_opened_at
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = @user_id::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = @user_id::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, client_message_id, content, created_at, temporary, sequence_num, delivered_at, read_at
+    SELECT id, sender_id, client_message_id, content, created_at, temporary, sequence_num, delivered_at, read_at, view_once, opened_at
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC
@@ -256,30 +260,30 @@ WHERE user_id = $1;
 -- Messages
 -- name: CreateMessage :one
 INSERT INTO messages (
-    id, conversation_id, sender_id, client_message_id, content, sequence_num, temporary
+    id, conversation_id, sender_id, client_message_id, content, sequence_num, temporary, view_once
 )
 VALUES (
-    $1, $2, $3, $4, $5, $6, $7
+    $1, $2, $3, $4, $5, $6, $7, $8
 )
-RETURNING id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary;
+RETURNING id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary, view_once, opened_at;
 
 -- name: GetMessageByClientID :one
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary, view_once, opened_at
 FROM messages
 WHERE conversation_id = $1 AND sender_id = $2 AND client_message_id = $3;
 
 -- name: GetMessageByID :one
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary, view_once, opened_at
 FROM messages
 WHERE id = $1;
 
 -- name: GetMessageInConversation :one
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary, view_once, opened_at
 FROM messages
 WHERE id = $1 AND conversation_id = $2;
 
 -- name: ListMessagesBefore :many
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary, view_once, opened_at
 FROM messages
 WHERE conversation_id = @conversation_id::uuid
   AND sequence_num < @before_sequence::bigint
@@ -288,7 +292,7 @@ ORDER BY sequence_num DESC
 LIMIT @page_limit::int;
 
 -- name: ListMessagesAfter :many
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary, view_once, opened_at
 FROM messages
 WHERE conversation_id = @conversation_id::uuid
   AND sequence_num > @after_sequence::bigint
@@ -297,7 +301,7 @@ ORDER BY sequence_num ASC
 LIMIT @page_limit::int;
 
 -- name: ListMessagesLatest :many
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary, view_once, opened_at
 FROM messages
 WHERE conversation_id = @conversation_id::uuid
   AND deleted_at IS NULL
@@ -316,6 +320,12 @@ RETURNING id, sequence_num;
 -- Removes queued or published events that still carry a deleted message.
 DELETE FROM outbox_events
 WHERE conversation_id = @conversation_id::uuid
+  AND payload -> 'payload' ->> 'messageId' = @message_id::text;
+
+-- name: DeleteCreatedEventForMessage :exec
+-- Only the event that carries the content; a pending read receipt stays.
+DELETE FROM outbox_events
+WHERE conversation_id = @conversation_id::uuid AND event_type = 'message.created'
   AND payload -> 'payload' ->> 'messageId' = @message_id::text;
 
 -- name: RedactOutboxSnippetsForMessage :exec
@@ -653,7 +663,7 @@ DELETE FROM kept_messages
 WHERE message_id = @message_id::uuid AND conversation_id = @conversation_id::uuid;
 
 -- name: ListKeptMessages :many
-SELECT m.id, m.conversation_id, m.sender_id, m.client_message_id, m.content, m.sequence_num, m.created_at, m.delivered_at, m.read_at, m.deleted_at, m.temporary
+SELECT m.id, m.conversation_id, m.sender_id, m.client_message_id, m.content, m.sequence_num, m.created_at, m.delivered_at, m.read_at, m.deleted_at, m.temporary, m.view_once, m.opened_at
 FROM kept_messages k
 JOIN messages m ON m.id = k.message_id
 WHERE k.conversation_id = @conversation_id::uuid AND m.deleted_at IS NULL

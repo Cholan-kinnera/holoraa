@@ -11,7 +11,7 @@ import (
 )
 
 // Keep adds a message to the page both people share. Only in an accepted chat
-// with no block, and never a temporary message; every refusal looks like not
+// with no block, and never a temporary message or a Holoshot; every refusal looks like not
 // found. Keeping twice is fine.
 func (s *Service) Keep(ctx context.Context, callerID, convID, messageID string) error {
 	// The same locks as delete and temp purge, so a message cannot go between
@@ -38,7 +38,7 @@ func (s *Service) Keep(ctx context.Context, callerID, convID, messageID string) 
 	if err != nil {
 		return fmt.Errorf("lookup message: %w", err)
 	}
-	if m.DeletedAt.Valid || m.Temporary {
+	if m.DeletedAt.Valid || m.Temporary || m.ViewOnce {
 		return ErrNotFound
 	}
 	if err := qtx.KeepMessage(ctx, dbstore.KeepMessageParams{MessageID: messageID, ConversationID: convID}); err != nil {

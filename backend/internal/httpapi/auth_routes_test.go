@@ -66,6 +66,7 @@ type authFixture struct {
 	mail *memSender
 	logs *bytes.Buffer
 	auth *auth.Service
+	msg  *messaging.Service
 }
 
 func newAuthFixture(t *testing.T) authFixture {
@@ -75,15 +76,16 @@ func newAuthFixture(t *testing.T) authFixture {
 	log := slog.New(slog.NewJSONHandler(&logs, nil))
 	sender := &memSender{}
 	svc := auth.New(pool, []byte(testSecret), sender, rand.Reader)
+	msg := messaging.NewService(pool)
 	h := NewRouter(Deps{
 		Log:       log,
 		Health:    health.New(pool, time.Second, log),
 		Auth:      svc,
 		Profiles:  profile.NewRepo(pool),
-		Messaging: messaging.NewService(pool),
+		Messaging: msg,
 		Security:  Security{CookieName: testCookieName, CookieSecure: true, AllowedOrigins: []string{testOrigin}},
 	})
-	return authFixture{pool: pool, h: h, mail: sender, logs: &logs, auth: svc}
+	return authFixture{pool: pool, h: h, mail: sender, logs: &logs, auth: svc, msg: msg}
 }
 
 // do sends a request. body is JSON text or empty. cookie is optional.

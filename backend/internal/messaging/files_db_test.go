@@ -107,7 +107,7 @@ func TestFiles(t *testing.T) {
 		return id
 	}
 	send := func(userID, clientID, fileID string) (messaging.Message, error) {
-		return svc.SendFileMessage(ctx, userID, conv.ID, clientID, "e2e1.file", fileID, false)
+		return svc.SendFileMessage(ctx, userID, conv.ID, clientID, "e2e1.file", fileID, false, false)
 	}
 	sweep := func() {
 		t.Helper()

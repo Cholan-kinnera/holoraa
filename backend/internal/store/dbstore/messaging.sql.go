@@ -310,12 +310,12 @@ func (q *Queries) CreateDirectConversation(ctx context.Context, arg CreateDirect
 
 const createMessage = `-- name: CreateMessage :one
 INSERT INTO messages (
-    id, conversation_id, sender_id, client_message_id, content, sequence_num, temporary
+    id, conversation_id, sender_id, client_message_id, content, sequence_num, temporary, view_once
 )
 VALUES (
-    $1, $2, $3, $4, $5, $6, $7
+    $1, $2, $3, $4, $5, $6, $7, $8
 )
-RETURNING id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
+RETURNING id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary, view_once, opened_at
 `
 
 type CreateMessageParams struct {
@@ -326,6 +326,7 @@ type CreateMessageParams struct {
 	Content         string `json:"content"`
 	SequenceNum     int64  `json:"sequence_num"`
 	Temporary       bool   `json:"temporary"`
+	ViewOnce        bool   `json:"view_once"`
 }
 
 // Messages
@@ -338,6 +339,7 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 		arg.Content,
 		arg.SequenceNum,
 		arg.Temporary,
+		arg.ViewOnce,
 	)
 	var i Message
 	err := row.Scan(
@@ -352,6 +354,8 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 		&i.ReadAt,
 		&i.DeletedAt,
 		&i.Temporary,
+		&i.ViewOnce,
+		&i.OpenedAt,
 	)
 	return i, err
 }
@@ -404,6 +408,23 @@ func (q *Queries) DeleteBlock(ctx context.Context, arg DeleteBlockParams) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteCreatedEventForMessage = `-- name: DeleteCreatedEventForMessage :exec
+DELETE FROM outbox_events
+WHERE conversation_id = $1::uuid AND event_type = 'message.created'
+  AND payload -> 'payload' ->> 'messageId' = $2::text
+`
+
+type DeleteCreatedEventForMessageParams struct {
+	ConversationID string `json:"conversation_id"`
+	MessageID      string `json:"message_id"`
+}
+
+// Only the event that carries the content; a pending read receipt stays.
+func (q *Queries) DeleteCreatedEventForMessage(ctx context.Context, arg DeleteCreatedEventForMessageParams) error {
+	_, err := q.db.Exec(ctx, deleteCreatedEventForMessage, arg.ConversationID, arg.MessageID)
+	return err
 }
 
 const deleteOldCallNotices = `-- name: DeleteOldCallNotices :exec
@@ -663,12 +684,14 @@ SELECT
     -- The same stored times the thread shows, so a block or a receipts change
     -- never turns an old tick backwards.
     lm.delivered_at AS last_message_delivered_at,
-    lm.read_at AS last_message_read_at
+    lm.read_at AS last_message_read_at,
+    COALESCE(lm.view_once, false)::boolean AS last_message_view_once,
+    lm.opened_at AS last_message_opened_at
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = $1::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, client_message_id, content, created_at, temporary, sequence_num, delivered_at, read_at
+    SELECT id, sender_id, client_message_id, content, created_at, temporary, sequence_num, delivered_at, read_at, view_once, opened_at
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC
@@ -714,6 +737,8 @@ type GetConversationForUserRow struct {
 	LastMessageSequenceNum int64              `json:"last_message_sequence_num"`
 	LastMessageDeliveredAt pgtype.Timestamptz `json:"last_message_delivered_at"`
 	LastMessageReadAt      pgtype.Timestamptz `json:"last_message_read_at"`
+	LastMessageViewOnce    bool               `json:"last_message_view_once"`
+	LastMessageOpenedAt    pgtype.Timestamptz `json:"last_message_opened_at"`
 }
 
 func (q *Queries) GetConversationForUser(ctx context.Context, arg GetConversationForUserParams) (GetConversationForUserRow, error) {
@@ -751,6 +776,8 @@ func (q *Queries) GetConversationForUser(ctx context.Context, arg GetConversatio
 		&i.LastMessageSequenceNum,
 		&i.LastMessageDeliveredAt,
 		&i.LastMessageReadAt,
+		&i.LastMessageViewOnce,
+		&i.LastMessageOpenedAt,
 	)
 	return i, err
 }
@@ -975,7 +1002,7 @@ func (q *Queries) GetDirectConversationByUsers(ctx context.Context, arg GetDirec
 }
 
 const getMessageByClientID = `-- name: GetMessageByClientID :one
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary, view_once, opened_at
 FROM messages
 WHERE conversation_id = $1 AND sender_id = $2 AND client_message_id = $3
 `
@@ -1001,12 +1028,14 @@ func (q *Queries) GetMessageByClientID(ctx context.Context, arg GetMessageByClie
 		&i.ReadAt,
 		&i.DeletedAt,
 		&i.Temporary,
+		&i.ViewOnce,
+		&i.OpenedAt,
 	)
 	return i, err
 }
 
 const getMessageByID = `-- name: GetMessageByID :one
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary, view_once, opened_at
 FROM messages
 WHERE id = $1
 `
@@ -1026,12 +1055,14 @@ func (q *Queries) GetMessageByID(ctx context.Context, id string) (Message, error
 		&i.ReadAt,
 		&i.DeletedAt,
 		&i.Temporary,
+		&i.ViewOnce,
+		&i.OpenedAt,
 	)
 	return i, err
 }
 
 const getMessageInConversation = `-- name: GetMessageInConversation :one
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary, view_once, opened_at
 FROM messages
 WHERE id = $1 AND conversation_id = $2
 `
@@ -1056,6 +1087,8 @@ func (q *Queries) GetMessageInConversation(ctx context.Context, arg GetMessageIn
 		&i.ReadAt,
 		&i.DeletedAt,
 		&i.Temporary,
+		&i.ViewOnce,
+		&i.OpenedAt,
 	)
 	return i, err
 }
@@ -1454,12 +1487,14 @@ SELECT
     -- The same stored times the thread shows, so a block or a receipts change
     -- never turns an old tick backwards.
     lm.delivered_at AS last_message_delivered_at,
-    lm.read_at AS last_message_read_at
+    lm.read_at AS last_message_read_at,
+    COALESCE(lm.view_once, false)::boolean AS last_message_view_once,
+    lm.opened_at AS last_message_opened_at
 FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1::uuid
 JOIN users u ON u.id = CASE WHEN c.user_a_id = $1::uuid THEN c.user_b_id ELSE c.user_a_id END
 LEFT JOIN LATERAL (
-    SELECT id, sender_id, client_message_id, content, created_at, temporary, sequence_num, delivered_at, read_at
+    SELECT id, sender_id, client_message_id, content, created_at, temporary, sequence_num, delivered_at, read_at, view_once, opened_at
     FROM messages
     WHERE conversation_id = c.id AND deleted_at IS NULL
     ORDER BY sequence_num DESC
@@ -1500,6 +1535,8 @@ type ListConversationsForUserRow struct {
 	LastMessageSequenceNum int64              `json:"last_message_sequence_num"`
 	LastMessageDeliveredAt pgtype.Timestamptz `json:"last_message_delivered_at"`
 	LastMessageReadAt      pgtype.Timestamptz `json:"last_message_read_at"`
+	LastMessageViewOnce    bool               `json:"last_message_view_once"`
+	LastMessageOpenedAt    pgtype.Timestamptz `json:"last_message_opened_at"`
 }
 
 func (q *Queries) ListConversationsForUser(ctx context.Context, userID string) ([]ListConversationsForUserRow, error) {
@@ -1543,6 +1580,8 @@ func (q *Queries) ListConversationsForUser(ctx context.Context, userID string) (
 			&i.LastMessageSequenceNum,
 			&i.LastMessageDeliveredAt,
 			&i.LastMessageReadAt,
+			&i.LastMessageViewOnce,
+			&i.LastMessageOpenedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1555,7 +1594,7 @@ func (q *Queries) ListConversationsForUser(ctx context.Context, userID string) (
 }
 
 const listKeptMessages = `-- name: ListKeptMessages :many
-SELECT m.id, m.conversation_id, m.sender_id, m.client_message_id, m.content, m.sequence_num, m.created_at, m.delivered_at, m.read_at, m.deleted_at, m.temporary
+SELECT m.id, m.conversation_id, m.sender_id, m.client_message_id, m.content, m.sequence_num, m.created_at, m.delivered_at, m.read_at, m.deleted_at, m.temporary, m.view_once, m.opened_at
 FROM kept_messages k
 JOIN messages m ON m.id = k.message_id
 WHERE k.conversation_id = $1::uuid AND m.deleted_at IS NULL
@@ -1584,6 +1623,8 @@ func (q *Queries) ListKeptMessages(ctx context.Context, conversationID string) (
 			&i.ReadAt,
 			&i.DeletedAt,
 			&i.Temporary,
+			&i.ViewOnce,
+			&i.OpenedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1596,7 +1637,7 @@ func (q *Queries) ListKeptMessages(ctx context.Context, conversationID string) (
 }
 
 const listMessagesAfter = `-- name: ListMessagesAfter :many
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary, view_once, opened_at
 FROM messages
 WHERE conversation_id = $1::uuid
   AND sequence_num > $2::bigint
@@ -1632,6 +1673,8 @@ func (q *Queries) ListMessagesAfter(ctx context.Context, arg ListMessagesAfterPa
 			&i.ReadAt,
 			&i.DeletedAt,
 			&i.Temporary,
+			&i.ViewOnce,
+			&i.OpenedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1644,7 +1687,7 @@ func (q *Queries) ListMessagesAfter(ctx context.Context, arg ListMessagesAfterPa
 }
 
 const listMessagesBefore = `-- name: ListMessagesBefore :many
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary, view_once, opened_at
 FROM messages
 WHERE conversation_id = $1::uuid
   AND sequence_num < $2::bigint
@@ -1680,6 +1723,8 @@ func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBefore
 			&i.ReadAt,
 			&i.DeletedAt,
 			&i.Temporary,
+			&i.ViewOnce,
+			&i.OpenedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1692,7 +1737,7 @@ func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBefore
 }
 
 const listMessagesLatest = `-- name: ListMessagesLatest :many
-SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary
+SELECT id, conversation_id, sender_id, client_message_id, content, sequence_num, created_at, delivered_at, read_at, deleted_at, temporary, view_once, opened_at
 FROM messages
 WHERE conversation_id = $1::uuid
   AND deleted_at IS NULL
@@ -1726,6 +1771,8 @@ func (q *Queries) ListMessagesLatest(ctx context.Context, arg ListMessagesLatest
 			&i.ReadAt,
 			&i.DeletedAt,
 			&i.Temporary,
+			&i.ViewOnce,
+			&i.OpenedAt,
 		); err != nil {
 			return nil, err
 		}

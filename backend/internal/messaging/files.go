@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -18,6 +19,11 @@ const (
 	maxFilesPerPerson = 300 << 20
 	maxFilesTotal     = 8 << 30
 )
+
+// GoneContent replaces the content of a Holoshot that was opened or expired. It
+// looks like an envelope that cannot be decrypted, so a web client that does not
+// know Holoshots never takes it for plain text.
+const GoneContent = "e2e1.gone"
 
 var (
 	// ErrFilesOff means no bucket is configured.
@@ -98,7 +104,7 @@ func (s *Service) CreateFile(ctx context.Context, callerID, convID, fileID strin
 }
 
 // FileLink returns a link to read a file, for the two people in its chat, while
-// its message exists.
+// its message exists. Never for a Holoshot: see OpenHoloshot.
 func (s *Service) FileLink(ctx context.Context, callerID, fileID string) (string, error) {
 	if s.files == nil {
 		return "", ErrFilesOff
@@ -114,6 +120,78 @@ func (s *Service) FileLink(ctx context.Context, callerID, fileID string) (string
 		return "", ErrNotFound
 	}
 	return s.files.GetURL(strings.ToLower(fileID))
+}
+
+type messageOpenedPayload struct {
+	ConversationID string `json:"conversationId"`
+	MessageID      string `json:"messageId"`
+	SequenceNum    int64  `json:"sequenceNum"`
+	OpenedAt       string `json:"openedAt"`
+}
+
+// OpenHoloshot gives the recipient the only link to a view-once file, and in the
+// same transaction removes the message content and lets go of the file. If the
+// download then fails it cannot be opened again. Every refusal looks like not found.
+func (s *Service) OpenHoloshot(ctx context.Context, callerID, convID, messageID string) (string, error) {
+	if s.files == nil {
+		return "", ErrFilesOff
+	}
+	if !IsValidUUID(messageID) {
+		return "", &ValidationError{Field: "messageId", Reason: "must be a valid UUID"}
+	}
+	tx, qtx, conv, err := s.lockConversation(ctx, callerID, convID)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	blocked, err := qtx.CheckIsBlocked(ctx, dbstore.CheckIsBlockedParams{UserA: Str(conv.UserAID), UserB: Str(conv.UserBID)})
+	if err != nil {
+		return "", fmt.Errorf("check block: %w", err)
+	}
+	if blocked || conv.Status != "accepted" {
+		return "", ErrNotFound
+	}
+	m, err := qtx.OpenViewOnce(ctx, dbstore.OpenViewOnceParams{
+		Content: GoneContent, MessageID: messageID, ConversationID: conv.ID, UserID: callerID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("open holoshot: %w", err)
+	}
+	fileID, err := qtx.ReleaseOpenedFile(ctx, m.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("release file: %w", err)
+	}
+	if err := qtx.DeleteCreatedEventForMessage(ctx, dbstore.DeleteCreatedEventForMessageParams{
+		ConversationID: conv.ID, MessageID: m.ID,
+	}); err != nil {
+		return "", fmt.Errorf("drop created event: %w", err)
+	}
+	if err := qtx.RedactOutboxSnippetsForMessage(ctx, dbstore.RedactOutboxSnippetsForMessageParams{
+		ConversationID: conv.ID, MessageID: m.ID,
+	}); err != nil {
+		return "", fmt.Errorf("redact message previews: %w", err)
+	}
+	if err := insertEvent(ctx, qtx, conv, "message.opened", messageOpenedPayload{
+		ConversationID: conv.ID, MessageID: m.ID, SequenceNum: m.SequenceNum,
+		OpenedAt: tsToTime(m.OpenedAt).Format(time.RFC3339Nano),
+	}); err != nil {
+		return "", err
+	}
+	link, err := s.files.GetURL(fileID)
+	if err != nil {
+		return "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("commit open: %w", err)
+	}
+	s.wakeRelay()
+	return link, nil
 }
 
 // checkUploaded makes sure the caller's file reached the bucket at the size it
@@ -144,11 +222,14 @@ func (s *Service) checkUploaded(ctx context.Context, callerID, convID, fileID st
 	return err
 }
 
-// SweepFiles lets go of files older than 30 days that nobody kept, then deletes
-// every stored file that has no message left.
+// SweepFiles lets go of Holoshots nobody opened in 7 days and of files older than
+// 30 days that nobody kept, then deletes every stored file that has no message left.
 func (s *Service) SweepFiles(ctx context.Context) error {
 	if s.files == nil {
 		return nil
+	}
+	if err := s.queries.ExpireViewOnce(ctx, GoneContent); err != nil {
+		return fmt.Errorf("expire holoshots: %w", err)
 	}
 	if err := s.queries.ExpireFiles(ctx); err != nil {
 		return fmt.Errorf("expire files: %w", err)
