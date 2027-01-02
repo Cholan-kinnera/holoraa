@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_AVATAR, parseAvatar, randomAvatar } from "./recipe";
+import { DEFAULT_AVATAR, DEFAULT_BEING, parseAvatar, parseStudio, randomAvatar, randomBeing } from "./recipe";
 
 describe("avatar recipe", () => {
   it("keeps only recipes made of the listed choices", () => {
@@ -47,6 +47,47 @@ describe("avatar recipe", () => {
       expect(parseAvatar(r)).toEqual(r);
       if (r.hair === "hijab") expect(r.facialHair).toBe("none");
       if (r.hair === "hijab" || r.hair === "turban") expect(r.hat).toBe("none");
+    }
+  });
+});
+
+describe("avatar studio", () => {
+  const saved = { kind: "being", person: DEFAULT_AVATAR, being: DEFAULT_BEING } as const;
+
+  it("opens a person saved before Holo beings existed", () => {
+    const person = { ...DEFAULT_AVATAR, hair: "bun" };
+    expect(parseStudio(person)).toEqual({ kind: "person", person, being: DEFAULT_BEING });
+  });
+
+  it("keeps only studios made of the listed choices", () => {
+    expect(parseStudio(JSON.parse(JSON.stringify({ ...saved, extra: 1, being: { ...DEFAULT_BEING, extra: "x" } })))).toEqual(saved);
+    for (const bad of [
+      null,
+      [],
+      "being",
+      DEFAULT_BEING,
+      { ...saved, kind: "robot" },
+      { ...saved, person: undefined },
+      { ...saved, person: { ...DEFAULT_AVATAR, hair: "mohawk" } },
+      { ...saved, being: null },
+      { ...saved, being: [] },
+      { ...saved, being: { ...DEFAULT_BEING, shape: "toString" } },
+      { ...saved, being: { ...DEFAULT_BEING, mood: undefined } },
+      { ...saved, being: { ...DEFAULT_BEING, smile: 0 } },
+      { ...saved, being: { ...DEFAULT_BEING, ribbon: "<script>" } },
+      { ...saved, being: { ...DEFAULT_BEING, topper: "hat" } },
+      { ...saved, being: { ...DEFAULT_BEING, glow: 99 } },
+      { ...saved, being: { ...DEFAULT_BEING, glow: "1" } },
+      { ...saved, being: { ...DEFAULT_BEING, sky: -1 } },
+    ]) {
+      expect(parseStudio(bad)).toBeNull();
+    }
+  });
+
+  it("only shuffles into valid beings", () => {
+    for (let i = 0; i < 300; i++) {
+      const being = randomBeing();
+      expect(parseStudio({ ...saved, being })).toEqual({ ...saved, being });
     }
   });
 });
