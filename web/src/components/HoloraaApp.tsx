@@ -1,15 +1,17 @@
-import Link from "next/link";
+import "@/app/landing.css";
 
 import { Footer } from "./landing/Footer";
 import { Moments } from "./landing/Moments";
 import { Navbar } from "./landing/Navbar";
-import { PhoneDemo } from "./landing/PhoneDemo";
+import { Story } from "./landing/Story";
+import { Today } from "./landing/Today";
 import { Avatar } from "./ui/Avatar";
 import { ButtonLink } from "./ui/ButtonLink";
 
 /**
  * The public landing page: show the app, don't describe it. The hero phone is
- * a working demo; the rest are short scenes of things that already work. The
+ * a working demo, the journey under it follows a message sent there, and the
+ * rest are short scenes of things that already work. The
  * people pictured are stock portraits with invented names (public/people).
  */
 
@@ -23,8 +25,6 @@ const CHATS: ReadonlyArray<{ name: string; photo: string; text: string; time: st
   { name: "Zayn", photo: "zayn", text: "Good luck tomorrow", time: "15:20" },
   { name: "Meera", photo: "meera", text: "Bring the playlist", time: "14:02" },
 ];
-
-const PLANNED = ["Group chats", "Photos and voice notes", "Spaces for communities", "Voice and video calls", "A personal room you invite friends into"];
 
 function ChatRow({ chat }: { chat: (typeof CHATS)[number] }) {
   return (
@@ -48,31 +48,7 @@ export function HoloraaApp() {
       <Navbar />
 
       <main id="main">
-        <section className="lp-hero" data-assemble aria-labelledby="hero-title">
-          <div className="lp-hero__sticky">
-            <div className="lp-hero__copy">
-              <h1 id="hero-title" className="lp-hero__title">
-                <span className="lp-hero__line">
-                  <span>Your people,</span>
-                </span>
-                {" "}
-                <span className="lp-hero__line">
-                  <span>one quiet place.</span>
-                </span>
-              </h1>
-              <p className="lp-hero__lede">Messages for the few who matter. No ads, no feed, no noise.</p>
-              <div className="lp-hero__actions">
-                <ButtonLink href="/sign-in">Get started</ButtonLink>
-                <ButtonLink href="#demo" variant="ghost">
-                  Try the demo
-                </ButtonLink>
-              </div>
-            </div>
-            <PhoneDemo />
-          </div>
-          {/* #demo lands where the phone has finished assembling: the last viewport of the hero. */}
-          <span id="demo" className="lp-hero__end" aria-hidden="true" />
-        </section>
+        <Story />
 
         <section className="strip" aria-labelledby="strip-title">
           <h2 id="strip-title" className="sr-only">
@@ -95,25 +71,7 @@ export function HoloraaApp() {
 
         <Moments />
 
-        <section className="lp-section lp-section--split" id="next" aria-labelledby="next-title">
-          <div>
-            <h2 id="next-title" className="lp-section__title">
-              Being built next
-            </h2>
-            <p className="lp-section__lede">
-              None of these are available yet. Each arrives when it is ready. Direct messages are already end-to-end
-              encrypted. <Link href="/privacy">How we handle your data</Link>.
-            </p>
-          </div>
-          <ul className="lp-planned">
-            {PLANNED.map((item) => (
-              <li key={item}>
-                <span>{item}</span>
-                <span className="lp-planned__status">Planned</span>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <Today />
 
         <section className="lp-closing" aria-labelledby="closing-title">
           <ul className="lp-closing__faces" aria-hidden="true">

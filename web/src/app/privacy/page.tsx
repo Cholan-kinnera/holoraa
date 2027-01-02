@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { Footer } from "@/components/landing/Footer";
 import { Navbar } from "@/components/landing/Navbar";
 
+import "../landing.css";
+
 export const metadata: Metadata = {
   title: "Privacy",
   description: "What Holoraa stores, why, and what it never does with your data.",

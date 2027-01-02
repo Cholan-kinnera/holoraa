@@ -10,14 +10,15 @@ import { ButtonLink } from "../ui/ButtonLink";
 
 const LINKS = [
   { href: "/#demo", label: "Demo" },
-  { href: "/#next", label: "What's next" },
+  { href: "/#journey", label: "Follow a message" },
+  { href: "/#features", label: "What works today" },
   { href: "/privacy", label: "Privacy" },
 ];
 
 /**
  * Transparent over the hero, a solid bar once the page scrolls. It hides while
- * scrolling down and returns on the way up. The mobile menu is a native
- * dialog, which gives focus trapping and Escape for free. Also starts Lenis
+ * scrolling down and returns on the way up. The mobile menu is a bottom
+ * drawer: a native dialog, which gives focus trapping and Escape for free. Also starts Lenis
  * smooth scrolling for the landing page.
  */
 export function Navbar() {
@@ -78,7 +79,14 @@ export function Navbar() {
         </button>
       </div>
 
-      <dialog ref={menuRef} className="nav__sheet" aria-label="Menu">
+      <dialog
+        ref={menuRef}
+        className="nav__sheet"
+        aria-label="Menu"
+        // A tap that lands on the dialog itself is on the dimmed page behind it.
+        onClick={(event) => event.target === event.currentTarget && menuRef.current?.close()}
+      >
+        <div className="nav__drawer">
         <button type="button" className="nav__menu-btn nav__close" aria-label="Close menu" onClick={() => menuRef.current?.close()}>
           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M6 6l12 12M18 6 6 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
@@ -92,6 +100,7 @@ export function Navbar() {
           ))}
         </nav>
         <ButtonLink href="/sign-in">Get started</ButtonLink>
+        </div>
       </dialog>
     </header>
   );

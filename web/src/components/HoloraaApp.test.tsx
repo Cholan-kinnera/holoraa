@@ -45,6 +45,7 @@ describe('HoloraaApp Component', () => {
 
   it('has the sections the navigation links to', () => {
     expect(container.querySelector('#demo')).not.toBeNull();
-    expect(container.querySelector('#next')).not.toBeNull();
+    expect(container.querySelector('#journey')).not.toBeNull();
+    expect(container.querySelector('#features')).not.toBeNull();
   });
 });
