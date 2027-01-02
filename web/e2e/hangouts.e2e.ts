@@ -88,7 +88,7 @@ test.describe("M22b: hangouts", () => {
     const room = (p: Page) => p.getByRole("dialog", { name: "Hangout in Weekend plan" });
 
     // Ana starts it. The others are told, and nothing rings.
-    await thread(a).getByRole("button", { name: "Hangout" }).click();
+    await thread(a).getByRole("button", { name: "Hangout", exact: true }).click();
     await room(a).getByRole("button", { name: "Camera on" }).click();
     await expect.poll(() => room(a).locator("video.hangout-preview").evaluate((v: HTMLVideoElement) => v.videoWidth)).toBeGreaterThan(0);
     if (shots) await a.screenshot({ path: `${shots}/m22b-join-phone.png` });

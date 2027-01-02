@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import { useCalls } from "@/components/app/Calls";
 import { HangoutBar, HangoutButton, useHangouts } from "@/components/app/Hangouts";
-import { ChatAvatar, GroupDetails, InviteBar } from "@/components/app/Groups";
+import { ChatAvatar, GroupDetails, GroupHello, InviteBar } from "@/components/app/Groups";
 import { MessageText } from "@/components/app/MessageText";
 import { keepMessageAction, getFileConfigAction, setTempChatAction } from "@/app/app/messages/actions";
 import { ChatDetails } from "./ChatDetails";
@@ -77,6 +77,12 @@ function useFilesOn(): boolean {
     };
   }, []);
   return on;
+}
+
+/** Under a group's name: how many are in it, and how many are hanging out. */
+export function groupLine(people: number, inHangout: number): string {
+  const count = `${people} ${people === 1 ? "person" : "people"}`;
+  return inHangout > 0 ? `${count}, ${inHangout} in the hangout` : count;
 }
 
 /**
@@ -156,7 +162,8 @@ export function ConversationView({
   const chatNotices = useChatNotices(conversationId);
   const openProfile = useOpenProfile();
   const calls = useCalls();
-  const inHangout = !!useHangouts()?.mine;
+  const hangouts = useHangouts();
+  const inHangout = !!hangouts?.mine;
   // The conversation whose encryption panel is open, so it closes on switching chats.
   const [encryptionFor, setEncryptionFor] = useState<string | null>(null);
   const setEncryptionOpen = useCallback(
@@ -234,6 +241,13 @@ export function ConversationView({
       ? { id: lastMine.id, text: `Seen by ${readers.map(personName).join(", ")}` }
       : undefined;
   const peerName = chatName(conversation);
+  // The server only knows a group by its people; its real name opens in the browser.
+  const isGroup = !!group;
+  useEffect(() => {
+    if (!isGroup) return;
+    const count = document.title.match(/^\(\d+\+?\) /)?.[0] ?? "";
+    document.title = `${count}${peerName} · Holoraa`;
+  }, [isGroup, peerName]);
   // Pagination exists once this conversation's first page is in state. Until
   // then (including the server render) show a placeholder, so timestamps are
   // only ever formatted in the viewer's own time zone.
@@ -352,7 +366,7 @@ export function ConversationView({
               {typing[conversationId]
                 ? "typing…"
                 : group
-                  ? [...group.people.filter((p) => p.id !== currentUserId).map(personName), "you"].join(", ")
+                  ? groupLine(group.people.length, hangouts?.rooms.get(group.id)?.length ?? 0)
                   : (presenceLabel(presence[peer.id]) ?? `@${peer.username}`)}
             </span>
           </span>
@@ -502,6 +516,15 @@ export function ConversationView({
             </div>
           ) : !loaded ? (
             <ThreadGhosts />
+          ) : activeMessages.length === 0 && group ? (
+            <div className="thread__empty thread__empty--hello">
+              <GroupHello
+                chat={{ ...shownChat, group }}
+                me={currentUserId ?? undefined}
+                onWave={() => send("👋")}
+                onHangout={hangouts?.enabled && !invited ? () => hangouts.ask(group.id) : undefined}
+              />
+            </div>
           ) : activeMessages.length === 0 ? (
             <div className="thread__empty thread__empty--hello">
               <ChatAvatar chat={shownChat} me={currentUserId ?? undefined} alt={ownName(peer)} size="2xl" />
