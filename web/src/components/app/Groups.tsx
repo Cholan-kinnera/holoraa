@@ -1,11 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type CSSProperties, type FormEvent, type ReactNode } from "react";
 
 import { joinGroupAction, leaveGroupAction } from "@/app/app/messages/groupActions";
 import { ChatPreferenceItems } from "@/components/app/ChatPreferenceItems";
 import { Avatar } from "@/components/ui/Avatar";
+import { Headphones, SquarePen, X } from "@/components/ui/Icons";
 import { MAX_GROUP_NAME, MAX_GROUP_PEOPLE, MAX_GROUP_PICTURE } from "@/lib/e2e/group";
 import { acceptMemberKeys, changeGroup, createGroup, groupViews, memberKeys, setGroupLook, subscribeGroups } from "@/lib/e2e/groupClient";
 import type { Conversation } from "@/lib/messaging/flows";
@@ -13,16 +14,63 @@ import { personName, type Group, type GroupPerson } from "@/lib/messaging/groups
 import { chatName } from "@/lib/messaging/look";
 import { useMessaging } from "@/lib/messaging/useMessaging";
 
-/** A group's picture, or two of its people until it has one. */
-export function ChatAvatar({ chat, me, alt, size }: { chat: Conversation; me?: string; alt: string; size: "md" | "lg" | "2xl" }) {
-  const others = chat.group?.people.filter((p) => p.id !== me) ?? [];
-  if (chat.peer.avatarUrl || others.length < 2) return <Avatar src={chat.peer.avatarUrl} alt={alt} size={size} />;
+/** Hues that sit well on the dark theme: indigo, violet, magenta, pink, coral, teal, sky. */
+export const GROUP_HUES = [232, 262, 292, 330, 12, 168, 198] as const;
+
+/** A steady colour for a group, from its id, so each group is easy to tell apart. */
+export function groupHue(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 1_000_003;
+  return GROUP_HUES[h % GROUP_HUES.length]!;
+}
+
+type Face = Pick<GroupPerson, "id" | "avatarUrl" | "displayName" | "username">;
+
+/** Up to three faces in a ring of the group's colour. */
+function FaceCluster({ people, hue, alt, size }: { people: Face[]; hue: number; alt: string; size: "md" | "lg" | "xl" | "2xl" }) {
+  const shown = people.slice(0, 3);
   return (
-    <span className={`faces faces--${size}`} role="img" aria-label={alt}>
-      {others.slice(0, 2).map((p) => (
+    <span className={`faces faces--${size} faces--n${shown.length}`} style={{ "--group-hue": hue } as CSSProperties} role="img" aria-label={alt}>
+      {shown.map((p) => (
         <Avatar key={p.id} src={p.avatarUrl} alt={personName(p)} />
       ))}
     </span>
+  );
+}
+
+/** A group's picture, or up to three of its people until it has one. */
+export function ChatAvatar({ chat, me, alt, size }: { chat: Conversation; me?: string; alt: string; size: "md" | "lg" | "2xl" }) {
+  const others = chat.group?.people.filter((p) => p.id !== me) ?? [];
+  if (chat.peer.avatarUrl || others.length < 2) return <Avatar src={chat.peer.avatarUrl} alt={alt} size={size} />;
+  return <FaceCluster people={others} hue={groupHue(chat.id)} alt={alt} size={size} />;
+}
+
+const listNames = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? ""));
+
+/** The first screen of a new group: who is here, and two easy ways to start. */
+export function GroupHello({ chat, me, onWave, onHangout }: { chat: Conversation & { group: Group }; me?: string; onWave: () => void; onHangout?: () => void }) {
+  const people = [...chat.group.people].sort((a, b) => Number(b.id === me) - Number(a.id === me));
+  const names = people.map((p) => (p.id === me ? "You" : personName(p)));
+  return (
+    <div className="group-hello" style={{ "--group-hue": groupHue(chat.id) } as CSSProperties}>
+      <span className="group-hello__faces" aria-hidden="true">
+        {people.slice(0, 6).map((p) => (
+          <Avatar key={p.id} src={p.avatarUrl} alt={personName(p)} size="lg" />
+        ))}
+      </span>
+      <p className="thread__empty-title">{listNames(names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)} are here</p>
+      <p>Nobody has said anything yet.</p>
+      <div className="group-hello__starts">
+        <button type="button" className="btn btn--ghost" onClick={onWave}>
+          <span aria-hidden="true">👋</span> Wave
+        </button>
+        {onHangout && (
+          <button type="button" className="btn btn--ghost" onClick={onHangout}>
+            <Headphones size={16} /> Start a hangout
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -62,7 +110,21 @@ async function toPicture(file: File): Promise<string> {
 
 const pictureUrl = (picture: string) => (picture ? `data:image/jpeg;base64,${picture}` : null);
 
-function PicturePicker({ value, name, onPick, onError }: { value: string; name: string; onPick: (p: string) => void; onError: (m: string) => void }) {
+function PicturePicker({
+  value,
+  name,
+  people = [],
+  hue = 0,
+  onPick,
+  onError,
+}: {
+  value: string;
+  name: string;
+  people?: Face[];
+  hue?: number;
+  onPick: (p: string) => void;
+  onError: (m: string) => void;
+}) {
   const pick = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -70,7 +132,11 @@ function PicturePicker({ value, name, onPick, onError }: { value: string; name: 
   };
   return (
     <label className="group-picture">
-      <Avatar src={pictureUrl(value)} alt={name || "Group"} size="xl" />
+      {!value && people.length >= 2 ? (
+        <FaceCluster people={people} hue={hue} alt={name || "Group"} size="xl" />
+      ) : (
+        <Avatar src={pictureUrl(value)} alt={name || "Group"} size="xl" />
+      )}
       <span className="link-button">{value ? "Change picture" : "Add picture"}</span>
       <input type="file" accept="image/*" className="sr-only" onChange={pick} />
     </label>
@@ -131,6 +197,9 @@ export function NewGroupDialog({ onClose }: { onClose: () => void }) {
   const [picture, setPicture] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const { busy, error, setError, run } = useChange();
+  const choices = contacts(conversations, new Set([currentUserId ?? ""]));
+  const chosen = picked.map((id) => choices.find((c) => c.peer.id === id)).filter((c) => !!c);
+  const preview: Face[] = chosen.map((c) => ({ id: c.peer.id, avatarUrl: c.peer.avatarUrl, displayName: chatName(c), username: c.peer.username }));
 
   const create = (e: FormEvent) => {
     e.preventDefault();
@@ -156,7 +225,7 @@ export function NewGroupDialog({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title="New group" onClose={onClose}>
         <form className="group-form" onSubmit={create}>
-          <PicturePicker value={picture} name={name} onPick={setPicture} onError={setError} />
+          <PicturePicker value={picture} name={name} people={preview} hue={groupHue(name)} onPick={setPicture} onError={setError} />
           <label className="group-form__field">
             Group name
             <input value={name} maxLength={MAX_GROUP_NAME} autoComplete="off" onChange={(e) => setName(e.target.value)} />
@@ -164,8 +233,21 @@ export function NewGroupDialog({ onClose }: { onClose: () => void }) {
           <h3>
             Add people <span className="muted">({picked.length} of {MAX_GROUP_PEOPLE - 1})</span>
           </h3>
+          {chosen.length > 0 && (
+            <ul className="group-chips" aria-label="Chosen people">
+              {chosen.map((c) => (
+                <li key={c.peer.id}>
+                  <Avatar src={c.peer.avatarUrl} alt={chatName(c)} size="xs" />
+                  {chatName(c)}
+                  <button type="button" aria-label={`Remove ${chatName(c)}`} onClick={() => setPicked((p) => toggled(p, c.peer.id))}>
+                    <X size={14} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <PeoplePicker
-            choices={contacts(conversations, new Set([currentUserId ?? ""]))}
+            choices={choices}
             picked={picked}
             max={MAX_GROUP_PEOPLE - 1}
             onToggle={(id) => setPicked((p) => toggled(p, id))}
@@ -243,9 +325,11 @@ export function GroupDetails({
   onReport: (person: GroupPerson) => void;
   onClose: () => void;
 }) {
-  const { conversations, currentUserId, refreshConversations } = useMessaging();
+  const { conversations, currentUserId, presence, refreshConversations } = useMessaging();
   const router = useRouter();
   const group = c.group;
+  const hue = groupHue(c.id);
+  const [editing, setEditing] = useState(false);
   const admin = group.role === "admin";
   // Empty until the real name is open: the stand-in must not be saved over it.
   const [name, setName] = useState(() => groupViews().get(group.id)?.name ?? "");
@@ -261,9 +345,25 @@ export function GroupDetails({
 
   const saveLook = (e: FormEvent) => {
     e.preventDefault();
-    if (name.trim()) void run(() => setGroupLook(group.id, name.trim(), picture), changed);
+    if (name.trim())
+      void run(
+        () => setGroupLook(group.id, name.trim(), picture),
+        () => {
+          setEditing(false);
+          changed();
+        },
+      );
     else setError("Give the group a name.");
   };
+  // A new picture is saved straight away, with the name as it is now.
+  const pickPicture = (next: string) => {
+    const saved = groupViews().get(group.id)?.name;
+    if (!saved) return setError("The group is still opening. Try again in a moment.");
+    setPicture(next);
+    void run(() => setGroupLook(group.id, saved, next), changed);
+  };
+  const others = group.people.filter((p) => p.id !== currentUserId);
+  const people = [...group.people].sort((a, b) => Number(b.id === currentUserId) - Number(a.id === currentUserId));
   const setRole = (id: string, role: "admin" | "member") =>
     void run(() => changeGroup(group.id, (m) => m.map((x) => (x[0] === id ? [id, role] : x))), changed);
   const remove = (id: string) => void run(() => changeGroup(group.id, (m) => m.filter((x) => x[0] !== id)), changed);
@@ -286,43 +386,77 @@ export function GroupDetails({
 
   return (
     <Sheet title="Group details" onClose={onClose}>
-          {admin ? (
-            <form className="group-form" onSubmit={saveLook}>
-              <PicturePicker value={picture} name={name} onPick={setPicture} onError={setError} />
-              <label className="group-form__field">
-                Group name
-                <input value={name} maxLength={MAX_GROUP_NAME} autoComplete="off" onChange={(e) => setName(e.target.value)} />
-              </label>
-              <button type="submit" className="btn btn--primary" disabled={busy || !name.trim()}>
-                Save
-              </button>
-            </form>
-          ) : (
-            <div className="group-picture">
+          <section className="group-hero" style={{ "--group-hue": hue } as CSSProperties}>
+            {admin ? (
+              <PicturePicker value={picture} name={chatName(c)} people={others} hue={hue} onPick={pickPicture} onError={setError} />
+            ) : c.peer.avatarUrl || others.length < 2 ? (
               <Avatar src={c.peer.avatarUrl} alt={chatName(c)} size="xl" />
-              <strong>{chatName(c)}</strong>
-            </div>
-          )}
+            ) : (
+              <FaceCluster people={others} hue={hue} alt={chatName(c)} size="xl" />
+            )}
+            {editing ? (
+              <form className="group-hero__edit" onSubmit={saveLook}>
+                <label className="sr-only" htmlFor="group-name">
+                  Group name
+                </label>
+                <input id="group-name" value={name} maxLength={MAX_GROUP_NAME} autoComplete="off" autoFocus onChange={(e) => setName(e.target.value)} />
+                <button type="submit" className="btn btn--primary btn--sm" disabled={busy || !name.trim()}>
+                  Save
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => {
+                    setEditing(false);
+                    setName(groupViews().get(group.id)?.name ?? "");
+                  }}
+                >
+                  Cancel
+                </button>
+              </form>
+            ) : (
+              <h3 className="group-hero__name">
+                {chatName(c)}
+                {admin && (
+                  <button
+                    type="button"
+                    className="group-hero__pen"
+                    aria-label="Rename group"
+                    title="Rename group"
+                    onClick={() => {
+                      setName(groupViews().get(group.id)?.name ?? "");
+                      setEditing(true);
+                    }}
+                  >
+                    <SquarePen size={16} />
+                  </button>
+                )}
+              </h3>
+            )}
+            <p className="muted">
+              {group.people.length} of {MAX_GROUP_PEOPLE} people, end-to-end encrypted
+            </p>
+          </section>
           {error && (
             <p className="chat-look__error" role="alert">
               {error}
             </p>
           )}
 
-          <h3>
-            People <span className="muted">({group.people.length} of {MAX_GROUP_PEOPLE})</span>
-          </h3>
-          <ul className="group-people">
-            {group.people.map((p) => {
+          <h3 className="group-section">People</h3>
+          <ul className="group-people group-people--members">
+            {people.map((p) => {
               const me = p.id === currentUserId;
+              const badge = listed && !listed.includes(p.id) ? "Not on the signed list" : p.state === "invited" ? "Invited" : p.role === "admin" ? "Admin" : "";
               return (
                 <li key={p.id}>
                   <button type="button" className="group-people__row" aria-expanded={open === p.id} disabled={me} onClick={() => setOpen(open === p.id ? null : p.id)}>
-                    <Avatar src={p.avatarUrl} alt={personName(p)} size="md" />
-                    <span className="group-people__name">{me ? "You" : personName(p)}</span>
-                    <span className="muted">
-                      {listed && !listed.includes(p.id) ? "Not on the signed list" : p.state === "invited" ? "Invited" : p.role === "admin" ? "Admin" : ""}
+                    <Avatar src={p.avatarUrl} alt={personName(p)} size="md" presence={!me && presence[p.id]?.online ? "online" : undefined} />
+                    <span className="group-people__name">
+                      {me ? "You" : personName(p)}
+                      <span className="group-people__handle">@{p.username}</span>
                     </span>
+                    {badge && <span className={`group-badge${badge === "Admin" ? "" : " group-badge--quiet"}`}>{badge}</span>}
                   </button>
                   {open === p.id && (
                     <div className="chat-details__actions">
@@ -386,6 +520,8 @@ export function GroupDetails({
 
           <div className="chat-details__actions">
             <ChatPreferenceItems conversation={c} onDone={onClose} />
+          </div>
+          <div className="chat-details__actions group-leave">
             {!leaving ? (
               <button type="button" className="chat-details__danger" onClick={() => setLeaving(true)}>
                 Leave group

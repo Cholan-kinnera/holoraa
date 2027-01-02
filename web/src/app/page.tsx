@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 
 import { HoloraaApp } from "@/components/HoloraaApp";
 import { MotionRoot } from "@/components/ui/MotionRoot";
+import { wakeApi } from "@/lib/api/client";
 
 export const metadata: Metadata = {
   title: "Holoraa: private messaging for the people who matter",
@@ -16,6 +17,7 @@ export const dynamic = "force-dynamic";
 export const viewport: Viewport = { themeColor: "#0b0d17" };
 
 export default function LandingPage() {
+  wakeApi(); // visitors often sign in next; start a cold API now
   return (
     <MotionRoot>
       <a className="skip-link" href="#main">

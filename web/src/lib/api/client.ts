@@ -34,3 +34,13 @@ export function readApiBaseUrl(env: Readonly<Record<string, string | undefined>>
 export function createApiClient(baseUrl: string, headers: Record<string, string> = {}): ApiClient {
   return createClient<paths>({ baseUrl, headers });
 }
+
+/**
+ * Nudges a sleeping API awake without waiting for it. The free host stops the
+ * API after 15 idle minutes and a cold start takes up to a minute, so pages
+ * that are likely to need it soon call this first.
+ */
+export function wakeApi(baseUrl: string | null = readApiBaseUrl()): void {
+  if (baseUrl === null) return;
+  fetch(`${baseUrl}/v1/ready`, { signal: AbortSignal.timeout(60_000), cache: "no-store" }).catch(() => {});
+}
