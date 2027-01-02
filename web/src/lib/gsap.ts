@@ -1,5 +1,6 @@
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { SplitText } from "gsap/SplitText";
 
 // Ensure window.matchMedia exists in test / headless environments before registering
 if (typeof window !== "undefined") {
@@ -15,7 +16,7 @@ if (typeof window !== "undefined") {
       dispatchEvent: () => false,
     })) as unknown as typeof window.matchMedia;
   }
-  gsap.registerPlugin(ScrollTrigger);
+  gsap.registerPlugin(ScrollTrigger, SplitText);
 }
 
-export { gsap, ScrollTrigger };
+export { gsap, ScrollTrigger, SplitText };

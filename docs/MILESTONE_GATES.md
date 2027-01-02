@@ -366,6 +366,12 @@ Approved by the owner on 2026-12-27 (M22).
 - **Scope:** the button and the "hanging out" bar in a group, the join screen with camera preview and "Join muted", the room with voice, video and one screen share, the slim bar while chatting, and the privacy page.
 - **Gates:** `make web-check` and the browser suite pass; three browsers join one hangout with voice and video between every pair, shrink, send a message and leave.
 
+## Landing redesign
+
+- **Approved by the owner:** 2027-01-02, ahead of M23b. Web only: landing, sign-in, create-account and reset pages.
+- **Scope:** four pull requests: (1) hero and "follow one message" story with a truthful feature list; (2) live system status from a new web route, no visitor data stored; (3) photos and app videos; (4) sign-in and account screens, with no change to authentication behaviour.
+- **Gates:** `make web-check`; landing markup tests; password and session browser tests for (4); screenshots at desktop and phone width, reduced motion, no content-security-policy errors. No new npm dependency.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

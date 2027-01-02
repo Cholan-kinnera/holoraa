@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import LandingPage from "@/app/page";
+import PrivacyPage from "@/app/privacy/page";
 
 // Rendered once: the page is server-rendered markup, and these checks read it as
 // a browser without JavaScript would receive it.
@@ -26,11 +27,20 @@ describe("landing page markup", () => {
     expect(html).toContain("Example chats. Stock photos, invented names.");
   });
 
-  it("marks every unbuilt feature as planned and links encryption claims to the privacy page", () => {
-    expect(html).toContain("None of these are available yet.");
-    expect(html.match(/>Planned</g)?.length).toBe(5);
-    expect(html).toContain("Direct messages are already end-to-end");
+  it("presents only what has shipped, with its real limits, and links encryption claims to the privacy page", () => {
+    expect(html).not.toMatch(/Being built next|None of these are available yet|>Planned</);
+    expect(html).toContain("Room for up to 12, encrypted");
+    expect(html).toContain("for up to 4.");
+    expect(html).toContain("Direct and group messages are end-to-end encrypted.");
+    expect(html).toContain("hasn’t had an outside security review yet");
     expect(html).toContain('href="/privacy"');
+  });
+
+  it("tells the whole story without JavaScript, and says what the server can see", () => {
+    for (const title of ["You type", "It’s sealed", "We carry it", "Meera opens it"]) {
+      expect(html).toContain(`<h3>${title}</h3>`);
+    }
+    expect(html).toContain("Our server can see who it’s from and for, when, and roughly how long it is.");
   });
 
   it("loads nothing from third-party hosts and serves every image itself", () => {
@@ -44,10 +54,15 @@ describe("landing page markup", () => {
   });
 
   it("only links to routes that exist", () => {
-    const known = new Set(["/", "/#demo", "/#next", "/status", "/sign-in", "/privacy"]);
+    const known = new Set(["/", "/#demo", "/#journey", "/#features", "/status", "/sign-in", "/privacy", "/privacy#not-hidden"]);
     for (const [, href] of html.matchAll(/<a [^>]*href="([^"#][^"]*)"/g)) {
       expect(known, `unknown link ${href}`).toContain(href);
     }
+  });
+
+  it("points the trust link at a heading that exists on the privacy page", () => {
+    expect(html).toContain('href="/privacy#not-hidden"');
+    expect(renderToStaticMarkup(<PrivacyPage />)).toContain('<h2 id="not-hidden">');
   });
 
   it("does not invent social proof: no testimonials, logos, or user counts", () => {

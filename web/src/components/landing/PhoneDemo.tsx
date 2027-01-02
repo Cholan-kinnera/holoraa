@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 
 import { MessageList } from "@/app/app/c/[conversationId]/MessageList";
-import { gsap } from "@/lib/gsap";
 import type { MessageDeliveryStatus, UiMessage } from "@/lib/messaging/state";
 
 import { Avatar } from "../ui/Avatar";
@@ -11,9 +10,7 @@ import { Avatar } from "../ui/Avatar";
 /**
  * The hero phone. It renders the real chat MessageList with local, scripted
  * state: what the visitor types moves through sent, delivered and read, then
- * Meera answers. Nothing leaves the browser. On wide screens with motion
- * allowed, the phone opens into its layers and closes again as the
- * hero section scrolls.
+ * Meera answers. Nothing leaves the browser.
  */
 
 export const DEMO_MAX_LENGTH = 200;
@@ -23,7 +20,7 @@ const ME = "demo-me";
 const MEERA = "demo-meera";
 const REPLIES = [
   "Ha, perfect. See you at nine.",
-  "Saving you a seat by the window.",
+  "Good. I have so much to tell you.",
   "Okay, now I'm curious. Tell me tonight.",
   "Deal. Bring the playlist.",
 ];
@@ -45,6 +42,7 @@ function message(n: number, senderId: string, content: string, deliveryStatus: M
 const OPENING: UiMessage[] = [
   message(1, MEERA, "Are you around tonight?", "read"),
   message(2, ME, "After nine. Same place as last time?", "read"),
+  message(3, MEERA, "Always. I'll get us the window seat.", "read"),
 ];
 
 const noop = () => () => {};
@@ -54,9 +52,8 @@ function useIsClient(): boolean {
   return useSyncExternalStore(noop, () => true, () => false);
 }
 
-const LABELS = ["Message requests first", "Read on every device", "Back in order after offline", "Email-verified accounts"];
-
-export function PhoneDemo() {
+/** `onSend` hears every message, so the story below can follow the latest one. */
+export function PhoneDemo({ onSend }: { onSend?: (text: string) => void }) {
   const isClient = useIsClient();
   const [messages, setMessages] = useState<UiMessage[]>(OPENING);
   const [text, setText] = useState("");
@@ -66,7 +63,6 @@ export function PhoneDemo() {
   const replyPending = useRef(false);
   const timers = useRef<number[]>([]);
 
-  const stageRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
@@ -96,6 +92,7 @@ export function PhoneDemo() {
         return;
       }
       setText("");
+      onSend?.(content);
       const mine = message(++counter.current, ME, content, "sending");
       append(mine);
       later(DEMO_STEPS.sent, () => setStatus(mine.id, "sent"));
@@ -112,48 +109,11 @@ export function PhoneDemo() {
         append(message(++counter.current, MEERA, REPLIES[replyIndex.current++ % REPLIES.length]!, "read"));
       });
     },
-    [text, append, later, setStatus],
+    [text, append, later, setStatus, onSend],
   );
 
-  useLayoutEffect(() => {
-    const stage = stageRef.current;
-    const trigger = stage?.closest("[data-assemble]");
-    if (!stage || !trigger) {
-      return;
-    }
-    const q = gsap.utils.selector(stage);
-    const mm = gsap.matchMedia();
-    mm.add("(min-width: 900px) and (prefers-reduced-motion: no-preference)", () => {
-      gsap
-        .timeline({ defaults: { ease: "none", duration: 0.4 }, scrollTrigger: { trigger, start: "top top", end: "bottom bottom", scrub: 0.6 } })
-        // Whole at first, opened to show its layers half way, whole again.
-        .to(q(".ph-scene"), { rotateX: 12, rotateY: -16, rotateZ: 2, scale: 0.92 }, 0)
-        .to(q(".ph-frame"), { z: -120, opacity: 0.45 }, 0)
-        .to(q(".ph-header"), { y: -24, z: 40 }, 0)
-        .to(q(".ph-thread"), { z: 70 }, 0)
-        .to(q(".ph-composer"), { y: 24, z: 100 }, 0)
-        .from(q(".ph-labels li"), { opacity: 0, x: -12, stagger: 0.05 }, 0.1)
-        .to(q(".ph-scene"), { rotateX: 0, rotateY: 0, rotateZ: 0, scale: 1 }, 0.6)
-        .to(q(".ph-frame"), { z: 0, opacity: 1 }, 0.6)
-        .to(q(".ph-header, .ph-thread, .ph-composer"), { y: 0, z: 0 }, 0.6)
-        .to(q(".ph-labels li"), { opacity: 0, x: -12, stagger: 0.03 }, 0.6)
-        .from(q(".ph-hint"), { opacity: 0, y: 8 }, 0.82);
-    });
-    mm.add("(max-width: 899px) and (prefers-reduced-motion: no-preference)", () => {
-      gsap.from(q(".ph-header, .ph-thread, .ph-composer"), {
-        y: 28,
-        opacity: 0,
-        stagger: 0.12,
-        duration: 0.7,
-        ease: "power3.out",
-        scrollTrigger: { trigger: stage, start: "top 85%" },
-      });
-    });
-    return () => mm.revert();
-  }, []);
-
   return (
-    <div className="ph-stage" ref={stageRef}>
+    <div className="ph-stage" id="demo">
       <div className="ph-scene">
         <div className="ph-frame" aria-hidden="true" />
         <div className="ph-header">
@@ -193,12 +153,13 @@ export function PhoneDemo() {
           </button>
         </form>
       </div>
-      <ul className="ph-labels" aria-hidden="true">
-        {LABELS.map((label) => (
-          <li key={label}>{label}</li>
-        ))}
-      </ul>
-      <p className="ph-hint">Demo. Try sending Meera a message. Nothing you type leaves your browser.</p>
+      <p className="ph-hint" role="status">
+        {messages.length > OPENING.length ? (
+          <a href="#journey">Sent. See what happens to it ↓</a>
+        ) : (
+          "Demo. Try sending Meera a message. Nothing you type leaves your browser."
+        )}
+      </p>
     </div>
   );
 }

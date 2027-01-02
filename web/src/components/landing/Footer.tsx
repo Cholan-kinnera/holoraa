@@ -7,7 +7,8 @@ const COLUMNS: ReadonlyArray<{ title: string; links: ReadonlyArray<{ href: strin
     title: "Product",
     links: [
       { href: "/#demo", label: "Demo" },
-      { href: "/#next", label: "What's next" },
+      { href: "/#journey", label: "Follow a message" },
+      { href: "/#features", label: "What works today" },
       { href: "/status", label: "System status" },
     ],
   },

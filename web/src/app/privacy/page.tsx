@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { Footer } from "@/components/landing/Footer";
 import { Navbar } from "@/components/landing/Navbar";
 
+import "../landing.css";
+
 export const metadata: Metadata = {
   title: "Privacy",
   description: "What Holoraa stores, why, and what it never does with your data.",
@@ -36,7 +38,10 @@ export default function PrivacyPage() {
             Your profile picture, if you add one. It is re-encoded to remove hidden details such as location. Signed-in
             people can see it; it is not end-to-end encrypted.
           </li>
-          <li>Your messages and conversations, so they can be delivered to the people you talk to.</li>
+          <li>
+            Your messages and conversations, so they can be delivered to the people you talk to. Messages are
+            stored encrypted, so we can&apos;t read them.
+          </li>
           <li>
             When you were last connected, so the people you chat with can see it. You can turn that off in Settings,
             and then you can&apos;t see theirs either.
@@ -180,7 +185,7 @@ export default function PrivacyPage() {
           <li>Messages sent before encryption arrived stay readable to us until their sender deletes them.</li>
         </ul>
 
-        <h2>What encryption doesn&apos;t hide</h2>
+        <h2 id="not-hidden">What encryption doesn&apos;t hide</h2>
         <ul>
           <li>
             We can see who talks to whom, when, and roughly how long each message is. We can&apos;t see what it says.

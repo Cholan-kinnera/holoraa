@@ -44,6 +44,7 @@ describe("PhoneDemo", () => {
     send("See you at nine");
     expect(container.textContent).toContain("See you at nine");
     expect(lastStatus()).toBe("Sending");
+    expect(container.querySelector('.ph-hint[role="status"] a')?.getAttribute("href")).toBe("#journey");
 
     act(() => vi.advanceTimersByTime(DEMO_STEPS.sent));
     expect(lastStatus()).toBe("Sent");
