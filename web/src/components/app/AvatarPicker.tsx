@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 
 import { chooseAvatarAction, uploadAvatarAction } from "@/app/app/actions";
+import { AvatarBuilder } from "@/components/app/AvatarBuilder";
 import { Avatar } from "@/components/ui/Avatar";
 import type { User } from "@/lib/auth/flows";
 import { AVATAR_SIDE, CHARACTERS, characterPath } from "@/lib/avatars";
@@ -28,6 +29,7 @@ export function AvatarPicker({ user }: { user: User }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const [choosing, setChoosing] = useState(false);
+  const [building, setBuilding] = useState(false);
   const name = user.displayName || user.username || user.email;
 
   const run = (work: () => Promise<{ ok: boolean; message?: string }>) =>
@@ -50,9 +52,27 @@ export function AvatarPicker({ user }: { user: User }) {
           {choosing ? "Done" : "Change photo"}
         </button>
       </div>
-      {choosing && (
+      {choosing && building && (
+        <AvatarBuilder
+          busy={busy}
+          onCancel={() => setBuilding(false)}
+          onSave={(jpeg) =>
+            run(async () => {
+              const data = new FormData();
+              data.set("image", jpeg, "avatar.jpg");
+              const res = await uploadAvatarAction(data);
+              if (res.ok) setBuilding(false);
+              return res;
+            })
+          }
+        />
+      )}
+      {choosing && !building && (
         <>
           <div className="avatar-picker__actions">
+            <button type="button" className="btn btn--primary" onClick={() => setBuilding(true)}>
+              Make your avatar
+            </button>
             <label className="btn btn--ghost avatar-picker__upload">
               {busy ? "Saving…" : "Upload a photo"}
               <input
