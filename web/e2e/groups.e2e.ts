@@ -44,6 +44,8 @@ test.describe("M21b: groups", () => {
     await create.getByRole("button", { name: "Create group" }).click();
     await a.waitForURL(/\/app\/c\//);
     const url = new URL(a.url()).pathname;
+    await expect(a.getByText("You, Bala and Chitra are here")).toBeVisible();
+    if (shots) await a.screenshot({ path: `${shots}/m21b-hello.png` });
 
     const thread = (p: Page) => p.locator("section.thread:visible");
     const send = async (p: Page, text: string) => {

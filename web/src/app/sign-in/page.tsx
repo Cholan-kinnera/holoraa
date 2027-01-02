@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { WakeRetry } from "@/components/app/WakeRetry";
 import { BrandLogo } from "@/components/ui/Brand";
+import { wakeApi } from "@/lib/api/client";
 import { getSession } from "@/lib/auth/server";
 
 import { SignInForm, type SignInMode } from "./SignInForm";
@@ -22,6 +24,7 @@ export default async function SignInPage({
 }: {
   searchParams: Promise<{ expired?: string; code?: string }>;
 }) {
+  wakeApi(); // the person is about to sign in; start a cold API now
   const session = await getSession();
   const { expired, code } = await searchParams;
   const mode: SignInMode = code === "signup" || code === "reset" ? code : "password";
@@ -37,11 +40,7 @@ export default async function SignInPage({
           <BrandLogo size={40} />
         </Link>
         <h1 className="auth__title">{HEADINGS[mode]}</h1>
-        {session.state === "unavailable" ? (
-          <p className="notice" role="status">
-            Holoraa cannot be reached right now. Try again shortly.
-          </p>
-        ) : null}
+        {session.state === "unavailable" ? <WakeRetry /> : null}
         <SignInForm key={mode} mode={mode} expired={expired === "1"} />
       </div>
     </main>
