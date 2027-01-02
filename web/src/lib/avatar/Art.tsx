@@ -50,7 +50,7 @@ export function mix(a: string, b: string, t: number): string {
 const darker = (c: string, t: number) => mix(c, "#1a0c08", t);
 /** A soft line around a shape, a deeper tone of its own colour. */
 const outline = (c: string) => mix(c, "#1a0c08", 0.42);
-const lighter = (c: string, t: number) => mix(c, "#ffffff", t);
+export const lighter = (c: string, t: number) => mix(c, "#ffffff", t);
 
 /** Draws `children` for the right eye, and mirrored for the left. */
 function Pair({ x, y, children }: { x: number; y: number; children: (side: 1 | -1) => ReactNode }) {
