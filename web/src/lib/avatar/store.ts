@@ -1,17 +1,17 @@
-import { parseAvatar, type AvatarRecipe } from "./recipe";
+import { parseStudio, type Studio } from "./recipe";
 
 const KEY = "holoraa-avatar";
 
 /** The last avatar saved on this device, so the builder reopens where you left it. */
-export function savedAvatar(): AvatarRecipe | null {
+export function savedAvatar(): Studio | null {
   try {
-    return parseAvatar(JSON.parse(localStorage.getItem(KEY) ?? "null"));
+    return parseStudio(JSON.parse(localStorage.getItem(KEY) ?? "null"));
   } catch {
     return null;
   }
 }
 
-export function keepAvatar(r: AvatarRecipe): void {
+export function keepAvatar(r: Studio): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(r));
   } catch {

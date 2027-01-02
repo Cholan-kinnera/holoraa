@@ -137,6 +137,21 @@ const COUNTS = {
   bg: BACKGROUNDS.length,
 } as const;
 
+/** The listed fields of `r`, or null if any of them is not one of its choices. */
+function onlyListed(r: Record<string, unknown>, lists: Record<string, readonly string[]>, counts: Record<string, number>): Record<string, unknown> | null {
+  const out: Record<string, unknown> = {};
+  for (const [key, list] of Object.entries(lists)) {
+    if (!(list as readonly unknown[]).includes(r[key])) return null;
+    out[key] = r[key];
+  }
+  for (const [key, count] of Object.entries(counts)) {
+    const n = r[key];
+    if (!Number.isInteger(n) || (n as number) < 0 || (n as number) >= count) return null;
+    out[key] = n;
+  }
+  return out;
+}
+
 /** A saved recipe, or null if anything in it is not one of the choices. */
 export function parseAvatar(raw: unknown): AvatarRecipe | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
@@ -145,17 +160,8 @@ export function parseAvatar(raw: unknown): AvatarRecipe | null {
   if (r.v !== 3) return null;
   const hl = r.highlight;
   if (typeof hl !== "number" || !Number.isInteger(hl) || hl < -1 || hl >= HAIR_COLORS.length) return null;
-  const out: Record<string, unknown> = { v: 3, highlight: hl };
-  for (const [key, list] of Object.entries(LISTS)) {
-    if (!(list as readonly unknown[]).includes(r[key])) return null;
-    out[key] = r[key];
-  }
-  for (const [key, count] of Object.entries(COUNTS)) {
-    const n = r[key];
-    if (!Number.isInteger(n) || (n as number) < 0 || (n as number) >= count) return null;
-    out[key] = n;
-  }
-  return out as AvatarRecipe;
+  const checked = onlyListed(r, LISTS, COUNTS);
+  return checked && ({ v: 3, highlight: hl, ...checked } as AvatarRecipe);
 }
 
 const pick = <T>(list: readonly T[], rnd: () => number) => list[Math.floor(rnd() * list.length)]!;
@@ -192,4 +198,77 @@ export function randomAvatar(rnd: () => number = Math.random): AvatarRecipe {
     marks: some(MARKS, "none", 0.3, rnd),
     bg: Math.floor(rnd() * BACKGROUNDS.length),
   };
+}
+
+// ---------------------------------------------------------------- Holo beings
+
+/** The glow of the glass, and the light that orbits it. */
+export const GLOWS = [
+  ["#5b7cff", "#7ff3ff"],
+  ["#ff4fb4", "#ffdf9a"],
+  ["#2fe3a0", "#e6ff94"],
+  ["#a06bff", "#ffa6ee"],
+  ["#2fc9ff", "#c4b3ff"],
+  ["#ffa936", "#ff8fc8"],
+  ["#ff6b5e", "#ffe59a"],
+  ["#a9ec48", "#7dffe0"],
+  ["#ff3d6e", "#9bdcff"],
+  ["#d5deff", "#9fc2ff"],
+] as const;
+export const SKIES = [
+  ["#2b3596", "#0a0d2c"],
+  ["#6b2478", "#1a0a2a"],
+  ["#0f6660", "#05191f"],
+  ["#8a3550", "#220b1c"],
+  ["#1a5f9c", "#071a36"],
+  ["#33364d", "#0b0c14"],
+  ["#f0849a", "#5b2a7e"],
+  ["#a9b6ff", "#5560c4"],
+] as const;
+export const SHAPES = ["drop", "round", "cat", "bunny", "flame", "cloud", "star"] as const;
+export const MOODS = ["bright", "happy", "wink", "sleepy", "curious", "starry", "love", "sly"] as const;
+export const BEING_MOUTHS = ["none", "smile", "open", "kitty", "oh", "fang"] as const;
+export const RIBBONS = ["none", "ribbon", "ring", "orbit", "comet", "stardust"] as const;
+export const TOPPERS = ["none", "sprout", "antennae", "crown", "halo", "flower", "headphones"] as const;
+
+export type BeingRecipe = {
+  shape: Of<typeof SHAPES>;
+  mood: Of<typeof MOODS>;
+  smile: Of<typeof BEING_MOUTHS>;
+  ribbon: Of<typeof RIBBONS>;
+  topper: Of<typeof TOPPERS>;
+  glow: number;
+  sky: number;
+};
+
+export const DEFAULT_BEING: BeingRecipe = { shape: "drop", mood: "bright", smile: "none", ribbon: "ribbon", topper: "none", glow: 0, sky: 0 };
+
+const BEING_LISTS = { shape: SHAPES, mood: MOODS, smile: BEING_MOUTHS, ribbon: RIBBONS, topper: TOPPERS } as const;
+const BEING_COUNTS = { glow: GLOWS.length, sky: SKIES.length } as const;
+
+export function randomBeing(rnd: () => number = Math.random): BeingRecipe {
+  return {
+    shape: pick(SHAPES, rnd),
+    mood: pick(MOODS, rnd),
+    smile: some(BEING_MOUTHS, "none", 0.65, rnd),
+    ribbon: some(RIBBONS, "none", 0.9, rnd),
+    topper: some(TOPPERS, "none", 0.45, rnd),
+    glow: Math.floor(rnd() * GLOWS.length),
+    sky: Math.floor(rnd() * SKIES.length),
+  };
+}
+
+/** What the studio holds: one person and one Holo being, and which of them is you. */
+export type Studio = { kind: "person" | "being"; person: AvatarRecipe; being: BeingRecipe };
+
+/** Saved studio state, or null if any of it is not a listed choice. Before Holo beings, a person was saved on its own. */
+export function parseStudio(raw: unknown): Studio | null {
+  const alone = parseAvatar(raw);
+  if (alone) return { kind: "person", person: alone, being: DEFAULT_BEING };
+  if (typeof raw !== "object" || raw === null) return null;
+  const { kind, person: p, being: b } = raw as Record<string, unknown>;
+  if (kind !== "person" && kind !== "being") return null;
+  const person = parseAvatar(p);
+  const being = typeof b === "object" && b !== null ? onlyListed(b as Record<string, unknown>, BEING_LISTS, BEING_COUNTS) : null;
+  return person && being && { kind, person, being: being as BeingRecipe };
 }

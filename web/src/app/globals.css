@@ -9622,3 +9622,88 @@ body:has(.call-bar) .thread__header {
   .av-blink .av-eye,
   .avatar-studio__figure { animation: none; }
 }
+
+/* Holo beings: the sky fills the whole stage, and the being floats in it. */
+.avatar-studio {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.avatar-studio:has(.avatar-studio__segment) {
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+}
+.avatar-studio__stage--being {
+  padding: 0;
+  overflow: hidden;
+}
+.avatar-studio__stage--being .avatar-studio__figure {
+  width: 100%;
+  height: min(27rem, 42dvh);
+  aspect-ratio: auto;
+  border-radius: 0;
+  box-shadow: none;
+}
+.avatar-studio__stage--being .avatar-studio__figure svg {
+  overflow: visible;
+}
+.avatar-studio__kind {
+  position: absolute;
+  top: var(--space-4);
+  left: var(--space-4);
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 1.5rem;
+  background: var(--glass-strong);
+}
+.avatar-studio__kind button {
+  min-height: 2.25rem;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--paper-muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.avatar-studio__kind button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--ink-950);
+}
+@media (max-width: 40rem) {
+  .avatar-studio__kind {
+    flex-direction: column;
+    left: var(--space-3);
+  }
+  .avatar-studio__kind button {
+    padding: 0 var(--space-2);
+  }
+  .avatar-studio__stage--being .avatar-studio__figure {
+    height: 37dvh;
+  }
+}
+.av-float {
+  animation: av-float 4.4s ease-in-out infinite;
+}
+.av-orbit {
+  animation: av-orbit 5s linear infinite;
+}
+.av-twinkle {
+  animation: av-twinkle 3.2s ease-in-out infinite alternate;
+}
+@keyframes av-float {
+  50% { transform: translateY(-9px); }
+}
+@keyframes av-orbit {
+  to { stroke-dashoffset: -100; }
+}
+@keyframes av-twinkle {
+  to { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .av-float,
+  .av-orbit,
+  .av-twinkle { animation: none; }
+}
