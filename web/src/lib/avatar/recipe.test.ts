@@ -17,9 +17,24 @@ describe("avatar recipe", () => {
       { ...DEFAULT_AVATAR, hair: "mohawk" },
       { ...DEFAULT_AVATAR, eyes: "<script>" },
       { ...DEFAULT_AVATAR, bg: undefined },
+      { ...DEFAULT_AVATAR, body: "giant" },
+      { ...DEFAULT_AVATAR, bottom: "kilt" },
+      { ...DEFAULT_AVATAR, bottomColor: 12 },
+      { ...DEFAULT_AVATAR, shoes: undefined },
+      { ...DEFAULT_AVATAR, shoesColor: -1 },
+      { ...DEFAULT_AVATAR, highlight: -2 },
+      { ...DEFAULT_AVATAR, highlight: 12 },
+      { ...DEFAULT_AVATAR, highlight: "none" },
     ]) {
       expect(parseAvatar(bad)).toBeNull();
     }
+  });
+
+  it("upgrades a version 2 recipe with a default body and clothes", () => {
+    const v2: Record<string, unknown> = { ...DEFAULT_AVATAR, v: 2 };
+    for (const k of ["body", "bottom", "bottomColor", "shoes", "shoesColor", "highlight"]) delete v2[k];
+    expect(parseAvatar(v2)).toEqual({ ...DEFAULT_AVATAR, body: "regular", bottom: "jeans", shoes: "sneakers", highlight: -1 });
+    expect(parseAvatar({ ...v2, hair: "mohawk" })).toBeNull();
   });
 
   it("drops anything extra in a saved recipe", () => {

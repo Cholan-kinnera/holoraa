@@ -9148,10 +9148,10 @@ body:has(.call-bar) .thread__header {
 /* Avatar studio */
 .avatar-studio {
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: auto auto auto 1fr auto;
   width: min(46rem, 100%);
   max-width: none;
-  height: min(54rem, 100dvh);
+  height: min(60rem, 100dvh);
   max-height: none;
   padding: 0;
   border: 1px solid var(--line-strong);
@@ -9184,9 +9184,9 @@ body:has(.call-bar) .thread__header {
     var(--ink-900);
 }
 .avatar-studio__figure {
-  width: min(15rem, 52vw);
-  aspect-ratio: 1;
-  border-radius: 2.25rem;
+  height: min(24rem, 36dvh);
+  aspect-ratio: 360 / 800;
+  border-radius: 1.75rem;
   overflow: hidden;
   box-shadow: 0 24px 60px -20px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.08);
   animation: avatar-pop 420ms cubic-bezier(0.2, 1.4, 0.4, 1);
@@ -9217,6 +9217,52 @@ body:has(.call-bar) .thread__header {
 }
 .avatar-studio__dice:hover {
   transform: rotate(-18deg) scale(1.06);
+}
+.avatar-studio__history {
+  position: absolute;
+  left: var(--space-4);
+  bottom: var(--space-4);
+  display: flex;
+  gap: var(--space-2);
+}
+.avatar-studio__history button {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--glass-strong);
+  color: inherit;
+  cursor: pointer;
+}
+.avatar-studio__history button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.avatar-studio__segment {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: var(--space-3) var(--space-4) 0;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: rgb(var(--fg-rgb) / 0.06);
+}
+.avatar-studio__segment button {
+  min-height: 2.25rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--paper-muted);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.avatar-studio__segment button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--ink-950);
 }
 .avatar-studio__tabs {
   display: flex;
@@ -9279,6 +9325,12 @@ body:has(.call-bar) .thread__header {
 }
 .avatar-studio__swatch[aria-pressed="true"] {
   box-shadow: 0 0 0 3px var(--bg-oled-surface), 0 0 0 5px var(--paper);
+}
+.avatar-studio__swatch--none {
+  background: none;
+  color: var(--paper-muted);
+  font: inherit;
+  font-size: 0.625rem;
 }
 .avatar-studio__grid {
   display: grid;

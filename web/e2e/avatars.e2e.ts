@@ -36,10 +36,16 @@ test.describe("M23a: avatar builder", () => {
     await builder.getByRole("button", { name: "Curly top" }).click();
     await builder.getByRole("button", { name: "Hair colour 2" }).click();
     if (shots) await page.screenshot({ path: `${shots}/m23a-studio-hair.png` });
+    await builder.getByRole("button", { name: "Fashion" }).click();
     await builder.getByRole("tab", { name: "Glasses" }).click();
     await builder.getByRole("button", { name: "Round" }).click();
-    await builder.getByRole("tab", { name: "Outfit" }).click();
+    await builder.getByRole("tab", { name: "Top" }).click();
     await builder.getByRole("button", { name: "Jacket" }).click();
+    await builder.getByRole("tab", { name: "Bottom" }).click();
+    await builder.getByRole("button", { name: "Trousers" }).click();
+    await builder.getByRole("tab", { name: "Shoes" }).click();
+    await builder.getByRole("button", { name: "Boots" }).click();
+    if (shots) await page.screenshot({ path: `${shots}/m23a-studio-figure.png` });
     await builder.getByRole("tab", { name: "Background" }).click();
     await builder.getByRole("button", { name: "Background 3" }).click();
     if (shots) await page.screenshot({ path: `${shots}/m23a-studio-bg.png` });

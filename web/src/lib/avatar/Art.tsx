@@ -6,6 +6,9 @@ import { BACKGROUNDS, CLOTHES, EYE_COLORS, HAIR_COLORS, SKINS, type AvatarRecipe
  * Holoraa's own avatar art: flat shapes with soft shading, drawn in a 400 by 400
  * box. The face is centred at x = 200; the skull top is at y = 88. Hair is drawn
  * for a head 84 wide at the cheeks and stretched to the chosen face.
+ *
+ * The full figure keeps that drawing as its top and carries on downwards: hips at
+ * y = 520, ankles at 750, floor at 790.
  */
 
 const CX = 200;
@@ -288,7 +291,7 @@ function FacialHair({ kind, color, head, id }: { kind: AvatarRecipe["facialHair"
 
 type HairArt = { back?: ReactNode; front?: ReactNode };
 
-function hairArt(kind: AvatarRecipe["hair"], c: string, accent: string): HairArt {
+function hairArt(kind: AvatarRecipe["hair"], c: string, accent: string, figure: boolean): HairArt {
   const shade = darker(c, 0.22);
   const line = outline(c);
   const shine = lighter(c, 0.35);
@@ -498,7 +501,14 @@ function hairArt(kind: AvatarRecipe["hair"], c: string, accent: string): HairArt
     case "hijab":
       return {
         back: (
-          <path fill={darker(accent, 0.12)} d="M 200 52 C 298 52 330 140 322 226 C 318 270 330 300 352 332 C 362 360 366 400 366 400 L 34 400 C 34 400 38 360 48 332 C 70 300 82 270 78 226 C 70 140 102 52 200 52 Z" />
+          <path
+            fill={darker(accent, 0.12)}
+            d={
+              figure
+                ? "M 200 52 C 298 52 330 140 322 226 C 318 290 326 360 292 396 Q 200 430 108 396 C 74 360 82 290 78 226 C 70 140 102 52 200 52 Z"
+                : "M 200 52 C 298 52 330 140 322 226 C 318 270 330 300 352 332 C 362 360 366 400 366 400 L 34 400 C 34 400 38 360 48 332 C 70 300 82 270 78 226 C 70 140 102 52 200 52 Z"
+            }
+          />
         ),
         front: (
           <>
@@ -550,26 +560,282 @@ function Hat({ kind, color }: { kind: AvatarRecipe["hat"]; color: string }) {
 
 // ---------------------------------------------------------------- body
 
-function Outfit({ kind, color }: { kind: AvatarRecipe["outfit"]; color: string }): { base: ReactNode; front: ReactNode } {
+/** Half widths at shoulder, waist and hip; thickness of arm and thigh. */
+type Build = { sh: number; wa: number; hp: number; arm: number; leg: number };
+const BUILDS: Record<AvatarRecipe["body"], Build> = {
+  slim: { sh: 88, wa: 60, hp: 70, arm: 29, leg: 44 },
+  regular: { sh: 98, wa: 72, hp: 82, arm: 34, leg: 52 },
+  curvy: { sh: 94, wa: 61, hp: 100, arm: 34, leg: 60 },
+  broad: { sh: 120, wa: 84, hp: 84, arm: 42, leg: 56 },
+  plus: { sh: 116, wa: 108, hp: 114, arm: 46, leg: 70 },
+};
+const SIDES = [-1, 1] as const;
+
+/** One leg from hip to ankle: its centre's distance from the middle, and its width, at height y. */
+function legAt(b: Build, y: number): { x: number; w: number } {
+  const t = (y - 520) / 232;
+  return { x: b.hp * 0.48 + (b.hp * 0.02 + 4) * t, w: b.leg * (1 - 0.42 * t) };
+}
+
+function Legs({ b, skin }: { b: Build; skin: string }) {
+  // Starts below the waist: every bottom covers down to here.
+  const top = legAt(b, 560);
+  const end = legAt(b, 752);
+  return (
+    <g fill={skin} stroke={outline(skin)} strokeWidth={2.5} strokeLinejoin="round">
+      {SIDES.map((s) => (
+        <path
+          key={s}
+          d={`M ${CX + s * (top.x - top.w / 2)} 560 L ${CX + s * (top.x + top.w / 2)} 560 L ${CX + s * (end.x + end.w / 2)} 764 L ${CX + s * (end.x - end.w / 2)} 764 Z`}
+        />
+      ))}
+    </g>
+  );
+}
+
+function Bottom({ kind, color, b }: { kind: AvatarRecipe["bottom"]; color: string; b: Build }) {
+  const shade = darker(color, 0.22);
+  const edge = { fill: color, stroke: outline(color), strokeWidth: 2.5, strokeLinejoin: "round" as const };
+  const crease = { fill: "none", stroke: shade, strokeWidth: 2.5, strokeLinecap: "round" as const };
+  const R = (x: number) => CX + x;
+  const L = (x: number) => CX - x;
+  const waist = Math.min(b.hp - 5, b.wa + 4);
+
+  if (kind === "skirt" || kind === "longskirt") {
+    const long = kind === "longskirt";
+    const end = long ? 722 : 638;
+    const flare = b.hp + (long ? 28 : 20);
+    return (
+      <>
+        <path {...edge} d={`M ${L(waist)} 505 L ${R(waist)} 505 C ${R(waist + 5)} 535 ${R(flare - 6)} ${end - 50} ${R(flare)} ${end} Q ${CX} ${end + 22} ${L(flare)} ${end} C ${L(flare - 6)} ${end - 50} ${L(waist + 5)} 535 ${L(waist)} 505 Z`} />
+        {[-0.55, 0, 0.55].map((k) => (
+          <path key={k} {...crease} opacity={0.55} d={`M ${R(k * b.hp * 0.7)} 545 L ${R(k * flare)} ${end - (k ? 6 : 2)}`} />
+        ))}
+      </>
+    );
+  }
+
+  const short = kind === "shorts";
+  const end = short ? 628 : 754;
+  const at = legAt(b, end);
+  const extra = { jeans: 12, trousers: 16, joggers: 16, shorts: 14 }[kind];
+  const out = at.x + (at.w + extra) / 2;
+  const inn = Math.max(4, at.x - (at.w + extra) / 2);
+  return (
+    <>
+      <path
+        {...edge}
+        d={`M ${L(waist)} 505 L ${R(waist)} 505 C ${R(waist + 5)} 530 ${R(b.hp + 6)} 545 ${R(out)} ${end} L ${R(inn)} ${end} L ${CX} 578 L ${L(inn)} ${end} L ${L(out)} ${end} C ${L(b.hp + 6)} 545 ${L(waist + 5)} 530 ${L(waist)} 505 Z`}
+      />
+      <path {...crease} d={`M ${CX} 530 L ${CX} 578`} />
+      {SIDES.map((s) => (
+        <g key={s}>
+          {kind === "jeans" && (
+            <>
+              <path {...crease} d={`M ${CX + s * (b.hp - 6)} 538 Q ${CX + s * (b.hp - 14)} 562 ${CX + s * (b.hp - 36)} 560`} />
+              <path d={`M ${CX + s * (inn + 2)} 742 L ${CX + s * (out - 2)} 742`} stroke={lighter(color, 0.45)} strokeWidth={2.5} strokeDasharray="4 4" />
+            </>
+          )}
+          {kind === "trousers" && <path {...crease} opacity={0.7} d={`M ${CX + s * b.hp * 0.46} 560 L ${CX + s * at.x} ${end - 6}`} />}
+          {kind === "shorts" && <path {...crease} d={`M ${CX + s * (inn + 1)} ${end - 12} L ${CX + s * (out - 1)} ${end - 12}`} />}
+          {kind === "joggers" && (
+            <>
+              <path d={`M ${CX + s * (b.hp - 2)} 545 Q ${CX + s * (out + 2)} 660 ${CX + s * (out - 5)} 734`} fill="none" stroke={lighter(color, 0.6)} strokeWidth={4} strokeLinecap="round" />
+              <rect x={CX + s * at.x - at.w / 2 - 5} y={736} width={at.w + 10} height={22} rx={8} {...edge} fill={shade} />
+            </>
+          )}
+        </g>
+      ))}
+    </>
+  );
+}
+
+function Shoes({ kind, color, b, skin }: { kind: AvatarRecipe["shoes"]; color: string; b: Build; skin: string }) {
+  const end = legAt(b, 752);
+  const w = end.w / 2 + 11;
+  const edge = { stroke: outline(color), strokeWidth: 2.5, strokeLinejoin: "round" as const };
+  const pale = color === CLOTHES[7] ? "#cfc9bd" : "#f7f5f0";
+  const foot = <path d={`M ${-w + 7} 752 C ${-w - 2} 764 ${-w - 4} 786 ${-w + 10} 788 L ${w - 2} 788 C ${w + 12} 786 ${w + 6} 764 ${w - 9} 752 Z`} fill={skin} stroke={outline(skin)} strokeWidth={2.5} />;
+  return (
+    <>
+      {SIDES.map((s) => (
+        // Drawn once for the right foot, mirrored for the left, toes a little outwards.
+        <g key={s} transform={`translate(${CX + s * end.x} 0) scale(${s} 1)`}>
+          {kind === "sneakers" && (
+            <>
+              <path d={`M ${-w + 5} 750 Q 0 742 ${w - 7} 750 C ${w + 8} 764 ${w + 13} 772 ${w + 11} 780 L ${-w - 2} 780 C ${-w - 2} 768 ${-w} 758 ${-w + 5} 750 Z`} fill={color} {...edge} />
+              <rect x={-w - 4} y={776} width={w * 2 + 18} height={14} rx={7} fill={pale} {...edge} />
+              <path d="M -7 756 L 9 760 M -7 765 L 9 769" stroke={pale} strokeWidth={3} strokeLinecap="round" />
+            </>
+          )}
+          {kind === "boots" && (
+            <>
+              <path d={`M ${-w + 5} 694 L ${w - 5} 694 L ${w - 6} 752 C ${w + 14} 760 ${w + 14} 774 ${w + 12} 782 L ${-w - 1} 782 L ${-w + 5} 752 Z`} fill={color} {...edge} />
+              <rect x={-w + 3} y={690} width={w * 2 - 6} height={12} rx={5} fill={darker(color, 0.18)} {...edge} />
+              <rect x={-w - 3} y={777} width={w * 2 + 18} height={13} rx={5} fill={darker(color, 0.55)} />
+            </>
+          )}
+          {kind === "sandals" && (
+            <>
+              {foot}
+              <rect x={-w - 3} y={783} width={w * 2 + 14} height={8} rx={4} fill={darker(color, 0.35)} />
+              <path d={`M ${-w + 2} 764 Q 2 776 ${w + 1} 764 L ${w + 3} 772 Q 2 786 ${-w} 772 Z`} fill={color} {...edge} />
+              <path d={`M ${-w + 8} 752 Q 1 760 ${w - 10} 752`} fill="none" stroke={color} strokeWidth={6} strokeLinecap="round" />
+            </>
+          )}
+          {kind === "loafers" && (
+            <>
+              <path d={`M ${-w + 6} 756 Q 1 768 ${w - 6} 756 C ${w + 10} 764 ${w + 15} 776 ${w + 11} 786 Q ${w + 8} 790 ${w} 790 L ${-w + 4} 790 Q ${-w - 5} 788 ${-w - 2} 776 Q ${-w} 762 ${-w + 6} 756 Z`} fill={color} {...edge} />
+              <path d={`M ${-w + 4} 772 Q 3 778 ${w + 4} 771`} fill="none" stroke={darker(color, 0.3)} strokeWidth={6} strokeLinecap="round" />
+            </>
+          )}
+          {kind === "heels" && (
+            <>
+              <rect x={w - 6} y={768} width={7} height={23} rx={3} fill={darker(color, 0.3)} />
+              {foot}
+              <path d={`M ${-w + 3} 763 Q 0 786 ${w - 3} 763 C ${w + 5} 775 ${w - 2} 784 7 791 Q 2 794 -3 791 C ${-w + 5} 784 ${-w - 3} 775 ${-w + 3} 763 Z`} fill={color} {...edge} />
+              <path d={`M ${-w + 8} 755 Q 0 762 ${w - 10} 755`} fill="none" stroke={color} strokeWidth={4.5} strokeLinecap="round" />
+            </>
+          )}
+        </g>
+      ))}
+    </>
+  );
+}
+
+const SLEEVES: Record<AvatarRecipe["outfit"], number> = { tee: 46, blouse: 38, tank: 0, hoodie: 93, shirt: 93, sweater: 93, jacket: 93, kurta: 93, turtleneck: 93 };
+
+/** Relaxed arms, drawn behind the torso so the shoulders stay one clean line. */
+function Arms({ kind, color, b, skin }: { kind: AvatarRecipe["outfit"]; color: string; b: Build; skin: string }) {
+  const len = SLEEVES[kind];
+  const t = b.arm;
+  const puff = kind === "blouse" ? 10 : 3;
+  return (
+    <>
+      {SIDES.map((s) => {
+        const x = CX + s * (b.sh - t * 0.5);
+        const hx = CX + s * (Math.max(b.sh, b.hp) + t * 0.38);
+        const d = `M ${x} 374 Q ${x + s * t * 0.75} 440 ${hx} 548`;
+        const stroke = (color_: string, width: number, upTo?: number) => (
+          <path d={d} fill="none" stroke={color_} strokeWidth={width} strokeLinecap={upTo === undefined ? "round" : "butt"} pathLength={100} strokeDasharray={upTo === undefined ? undefined : `${upTo} 200`} />
+        );
+        return (
+          <g key={s}>
+            {stroke(outline(skin), t * 0.86 + 5)}
+            {stroke(skin, t * 0.86)}
+            <ellipse cx={hx + s * 2} cy={560} rx={t * 0.48} ry={t * 0.6} fill={skin} stroke={outline(skin)} strokeWidth={2.5} />
+            {len > 0 && (
+              <>
+                {stroke(outline(color), t + puff + 4, len + 1.2)}
+                {stroke(color, t + puff - 1, len)}
+              </>
+            )}
+            {len > 90 && <path d={d} fill="none" stroke={darker(color, 0.22)} strokeWidth={t + puff - 1} pathLength={100} strokeDasharray={`0 ${len - 7} 7 200`} />}
+          </g>
+        );
+      })}
+    </>
+  );
+}
+
+/** Half width of a top at its hem: close to the waist, so the hips belong to the bottom. A kurta falls over them. */
+const hemHalf = ({ wa, hp }: Build, hem: number) => (hem > 560 ? hp + 6 : Math.min(hp + 3, wa + 13));
+
+function torsoPath(b: Build, hem: number): string {
+  const { sh, wa } = b;
+  const R = (x: number) => CX + x;
+  const L = (x: number) => CX - x;
+  const w = hemHalf(b, hem);
+  return [
+    `M 150 310 L 250 310`,
+    `C ${R(sh * 0.75)} 316 ${R(sh)} 332 ${R(sh)} 374`,
+    `C ${R(sh)} 405 ${R(wa)} 420 ${R(wa)} 462`,
+    `C ${R(wa)} 492 ${R(w)} 500 ${R(w)} ${hem}`,
+    `Q ${CX} ${hem + 14} ${L(w)} ${hem}`,
+    `C ${L(w)} 500 ${L(wa)} 492 ${L(wa)} 462`,
+    `C ${L(wa)} 420 ${L(sh)} 405 ${L(sh)} 374`,
+    `C ${L(sh)} 332 ${L(sh * 0.75)} 316 150 310 Z`,
+  ].join(" ");
+}
+
+/**
+ * The top. `base` sits behind the neck and `front` over it. With no `b` it is the
+ * bust of the portrait; with one, the whole torso of the figure.
+ */
+function Top({ kind, color, skin, b, id }: { kind: AvatarRecipe["outfit"]; color: string; skin: string; b: Build | null; id: string }): { base: ReactNode; front: ReactNode } {
   const shade = darker(color, 0.22);
   const light = lighter(color, 0.16);
-  const body = "M 44 400 C 48 350 90 320 150 310 L 250 310 C 310 320 352 350 356 400 Z";
+  const hem = kind === "kurta" ? 632 : 532;
+  const body = b ? torsoPath(b, hem) : "M 44 400 C 48 350 90 320 150 310 L 250 310 C 310 320 352 350 356 400 Z";
+  const fill = kind === "tank" ? skin : color;
+  const clip = b ? `url(#${id}-torso)` : undefined;
   const base = (
     <>
-      <path d={body} fill={color} stroke={outline(color)} strokeWidth={2.5} />
-      <path d="M 44 400 C 48 350 90 320 150 310 L 160 310 C 112 330 88 360 84 400 Z" fill={shade} opacity={0.55} />
-      <path d="M 356 400 C 352 350 310 320 250 310 L 260 310 C 300 330 320 360 322 400 Z" fill={light} opacity={0.35} />
+      <path d={body} fill={fill} stroke={outline(fill)} strokeWidth={2.5} />
+      {b ? (
+        <>
+          <clipPath id={`${id}-torso`}>
+            <path d={body} />
+          </clipPath>
+          <g clipPath={clip}>
+            <ellipse cx={CX - b.sh - 6} cy={480} rx={30} ry={150} fill={darker(fill, 0.22)} opacity={0.5} />
+            <ellipse cx={CX + b.sh + 6} cy={430} rx={28} ry={120} fill={lighter(fill, 0.16)} opacity={0.35} />
+          </g>
+        </>
+      ) : (
+        <>
+          <path d="M 44 400 C 48 350 90 320 150 310 L 160 310 C 112 330 88 360 84 400 Z" fill={darker(fill, 0.22)} opacity={0.55} />
+          <path d="M 356 400 C 352 350 310 320 250 310 L 260 310 C 300 330 320 360 322 400 Z" fill={lighter(fill, 0.16)} opacity={0.35} />
+        </>
+      )}
     </>
   );
   const neckline = (d: string, width = 8) => <path d={d} fill="none" stroke={shade} strokeWidth={width} strokeLinecap="round" />;
+  const band = b && (
+    <g clipPath={clip}>
+      <rect x={0} y={hem - 14} width={400} height={40} fill={shade} opacity={0.6} />
+    </g>
+  );
   switch (kind) {
     case "tee":
       return { base, front: neckline("M 168 314 Q 200 342 232 314") };
+    case "tank": {
+      const ch = b ? b.sh - 20 : 90;
+      const down = b
+        ? `C ${CX + ch} 420 ${CX + b.wa} 425 ${CX + b.wa} 462 C ${CX + b.wa} 492 ${CX + hemHalf(b, hem)} 500 ${CX + hemHalf(b, hem)} ${hem} Q ${CX} ${hem + 14} ${CX - hemHalf(b, hem)} ${hem} C ${CX - hemHalf(b, hem)} 500 ${CX - b.wa} 492 ${CX - b.wa} 462 C ${CX - b.wa} 425 ${CX - ch} 420`
+        : `L ${CX + ch} 400 L ${CX - ch} 400 L`;
+      return {
+        base,
+        front: (
+          <path
+            d={`M 155 312 L 170 313 Q 174 360 200 361 Q 226 360 230 313 L 245 312 C 245 348 ${CX + ch - 14} 368 ${CX + ch} 376 ${down} ${CX - ch} 376 C ${CX - ch + 14} 368 155 348 155 312 Z`}
+            fill={color}
+            stroke={outline(color)}
+            strokeWidth={2.5}
+            strokeLinejoin="round"
+          />
+        ),
+      };
+    }
+    case "blouse":
+      return {
+        base,
+        front: (
+          <>
+            <path d="M 162 311 C 164 372 236 372 238 311 Z" fill={skin} />
+            <path d="M 162 311 C 164 372 236 372 238 311" fill="none" stroke={light} strokeWidth={9} strokeLinecap="round" strokeDasharray="1 11" />
+            {neckline("M 162 311 C 164 372 236 372 238 311", 3)}
+            <path d="M 200 358 l -14 -8 v 16 Z M 200 358 l 14 -8 v 16 Z" fill={light} stroke={shade} strokeWidth={2} strokeLinejoin="round" />
+            {b && <path d={`M ${CX - b.wa} 466 Q ${CX} 482 ${CX + b.wa} 466`} fill="none" stroke={shade} strokeWidth={7} clipPath={clip} />}
+          </>
+        ),
+      };
     case "hoodie":
       return {
         base: (
           <>
             {base}
+            {band}
             <path d="M 126 322 C 134 288 166 282 200 290 C 234 282 266 288 274 322 C 250 312 226 320 200 336 C 174 320 150 312 126 322 Z" fill={shade} />
           </>
         ),
@@ -579,6 +845,7 @@ function Outfit({ kind, color }: { kind: AvatarRecipe["outfit"]; color: string }
             <path d="M 186 336 L 182 376 M 214 336 L 218 376" stroke={lighter(color, 0.7)} strokeWidth={3.5} strokeLinecap="round" />
             <circle cx={182} cy={378} r={3.5} fill={lighter(color, 0.7)} />
             <circle cx={218} cy={378} r={3.5} fill={lighter(color, 0.7)} />
+            {b && <path d="M 166 452 L 234 452 L 254 500 L 146 500 Z" fill="none" stroke={shade} strokeWidth={4} strokeLinejoin="round" />}
           </>
         ),
       };
@@ -587,8 +854,8 @@ function Outfit({ kind, color }: { kind: AvatarRecipe["outfit"]; color: string }
         base,
         front: (
           <>
-            <path d="M 200 344 L 200 400" stroke={shade} strokeWidth={3} />
-            {[358, 380].map((y) => (
+            <path d={`M 200 344 L 200 ${b ? hem + 6 : 400}`} stroke={shade} strokeWidth={3} />
+            {(b ? [358, 390, 422, 454, 486] : [358, 380]).map((y) => (
               <circle key={y} cx={206} cy={y} r={3} fill={lighter(color, 0.6)} />
             ))}
             <path d="M 168 308 L 200 344 L 182 358 L 156 318 Z" fill={light} stroke={shade} strokeWidth={2} strokeLinejoin="round" />
@@ -601,7 +868,16 @@ function Outfit({ kind, color }: { kind: AvatarRecipe["outfit"]; color: string }
         base: (
           <>
             {base}
-            <path d="M 70 372 L 86 360 L 102 372 L 118 360 L 134 372 L 150 360 L 166 372 L 182 360 L 198 372 L 214 360 L 230 372 L 246 360 L 262 372 L 278 360 L 294 372 L 310 360 L 326 372" fill="none" stroke={light} strokeWidth={5} strokeLinejoin="round" opacity={0.8} />
+            {band}
+            <path
+              d="M 70 372 L 86 360 L 102 372 L 118 360 L 134 372 L 150 360 L 166 372 L 182 360 L 198 372 L 214 360 L 230 372 L 246 360 L 262 372 L 278 360 L 294 372 L 310 360 L 326 372"
+              fill="none"
+              stroke={light}
+              strokeWidth={5}
+              strokeLinejoin="round"
+              opacity={0.8}
+              clipPath={clip}
+            />
           </>
         ),
         front: (
@@ -624,6 +900,8 @@ function Outfit({ kind, color }: { kind: AvatarRecipe["outfit"]; color: string }
             {neckline("M 172 314 Q 200 330 228 314", 5)}
             <path d="M 160 312 L 150 336 L 176 352 L 198 400 L 188 400 L 146 340 Z" fill={shade} />
             <path d="M 240 312 L 250 336 L 224 352 L 202 400 L 212 400 L 254 340 Z" fill={shade} />
+            {b && <path d={`M 200 398 L 200 ${hem + 6} M 140 478 l 24 10 M 260 478 l -24 10`} stroke={darker(color, 0.4)} strokeWidth={4} strokeLinecap="round" />}
+            {band}
           </>
         ),
       };
@@ -638,15 +916,21 @@ function Outfit({ kind, color }: { kind: AvatarRecipe["outfit"]; color: string }
               <circle key={y} cx={200} cy={y} r={3.4} fill="#f2c14e" />
             ))}
             <path d="M 192 336 Q 186 366 192 396 M 208 336 Q 214 366 208 396" fill="none" stroke="#f2c14e" strokeWidth={1.8} strokeDasharray="2 5" opacity={0.8} />
+            {b && <path d={`M ${CX - b.hp} ${hem - 8} Q ${CX} ${hem + 5} ${CX + b.hp} ${hem - 8}`} fill="none" stroke="#f2c14e" strokeWidth={4} strokeDasharray="3 6" />}
           </>
         ),
       };
     case "turtleneck":
       return {
-        base,
+        base: (
+          <>
+            {base}
+            {band}
+          </>
+        ),
         front: (
           <>
-            <path d="M 172 284 Q 200 292 228 284 L 234 326 Q 200 338 166 326 Z" fill={color} />
+            <path d={`M 172 284 Q 200 292 228 284 L 234 326 Q 200 ${b ? 356 : 338} 166 326 Z`} fill={color} />
             <path d="M 180 292 L 178 326 M 192 294 L 191 330 M 204 294 L 204 331 M 216 293 L 218 330" stroke={shade} strokeWidth={2.4} opacity={0.55} />
             <path d="M 166 326 Q 200 338 234 326" fill="none" stroke={shade} strokeWidth={4} />
           </>
@@ -657,26 +941,47 @@ function Outfit({ kind, color }: { kind: AvatarRecipe["outfit"]; color: string }
 
 // ---------------------------------------------------------------- whole
 
-export type Crop = "full" | "head" | "face" | "body";
-const VIEWS: Record<Crop, string> = { full: "36 30 328 328", head: "76 36 248 248", face: "112 136 176 176", body: "20 190 360 210" };
+export type Crop = "full" | "head" | "face" | "body" | "figure" | "torso" | "legs" | "feet";
+const VIEWS: Record<Crop, string> = {
+  full: "36 30 328 328",
+  head: "76 36 248 248",
+  face: "112 136 176 176",
+  body: "20 190 360 210",
+  figure: "20 20 360 800",
+  torso: "50 270 300 300",
+  legs: "40 480 320 320",
+  feet: "105 630 190 190",
+};
+const FIGURE: ReadonlySet<Crop> = new Set<Crop>(["figure", "torso", "legs", "feet"]);
+/** The plain grey a mannequin is made of, to show clothes on. */
+const GREY = "#d9dbe3";
 
-/** The avatar as an SVG. `live` adds blinking and breathing for the builder. */
-export function AvatarArt({ recipe: r, crop = "full", live = false, className, title }: { recipe: AvatarRecipe; crop?: Crop; live?: boolean; className?: string; title?: string }) {
+/** The avatar as an SVG. `live` adds blinking and breathing for the builder; `mannequin` is faceless and grey. */
+export function AvatarArt({ recipe: r, crop = "full", live = false, mannequin = false, className, title }: { recipe: AvatarRecipe; crop?: Crop; live?: boolean; mannequin?: boolean; className?: string; title?: string }) {
   const id = `av${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
-  const skin = SKINS[r.skin]!;
-  const hairColor = HAIR_COLORS[r.hairColor]!;
+  const skin = mannequin ? GREY : SKINS[r.skin]!;
+  const hairColor = mannequin ? GREY : HAIR_COLORS[r.hairColor]!;
   const accent = CLOTHES[r.accentColor]!;
   const head = HEADS[r.face];
   const d = headPath(head);
   const [bgLight, bgDeep] = BACKGROUNDS[r.bg]!;
-  const hair = hairArt(r.hair, hairColor, accent);
+  const figure = FIGURE.has(crop);
+  const build = figure ? BUILDS[r.body] : null;
+  const hair = hairArt(r.hair, hairColor, accent, figure);
+  const streak = !mannequin && r.highlight >= 0 && r.hair !== "bald" && r.hair !== "hijab" && r.hair !== "turban";
   const sx = head.w / 84;
   const stretch = `translate(${CX} 0) scale(${sx} 1) translate(${-CX} 0)`;
   const covered = r.hair === "hijab";
-  const outfit = Outfit({ kind: r.outfit, color: CLOTHES[r.outfitColor]! });
+  const topColor = CLOTHES[r.outfitColor]!;
+  const outfit = Top({ kind: r.outfit, color: topColor, skin, b: build, id });
   const hatted = r.hat !== "none" && r.hair !== "hijab" && r.hair !== "turban";
   const skinShade = darker(skin, 0.18);
   const browColor = r.hair === "bald" || r.hair === "hijab" || r.hair === "turban" ? darker(hairColor, 0.15) : darker(hairColor, 0.2);
+  const hairBack = hair.back && (
+    <g transform={stretch} clipPath={hatted ? `url(#${id}-hat)` : undefined}>
+      {hair.back}
+    </g>
+  );
 
   return (
     <svg viewBox={VIEWS[crop]} xmlns="http://www.w3.org/2000/svg" className={className} role={title ? "img" : undefined} aria-label={title} aria-hidden={title ? undefined : true}>
@@ -700,15 +1005,26 @@ export function AvatarArt({ recipe: r, crop = "full", live = false, className, t
           <rect x={0} y={150} width={400} height={250} />
         </clipPath>
       </defs>
-      <rect x={-50} y={-50} width={500} height={500} fill={`url(#${id}-bg)`} />
+      <rect x={figure ? -200 : -50} y={-50} width={figure ? 800 : 500} height={figure ? 900 : 500} fill={`url(#${id}-bg)`} />
       <circle cx={200} cy={170} r={150} fill="#fff" opacity={0.12} />
 
+      {figure && <ellipse cx={CX} cy={791} rx={120} ry={11} fill="#000" opacity={0.16} />}
+
       <g className={live ? "av-live" : undefined}>
-        {outfit.base}
-        {hair.back && (
-          <g transform={stretch} clipPath={hatted ? `url(#${id}-hat)` : undefined}>
-            {hair.back}
-          </g>
+        {build ? (
+          <>
+            {hairBack}
+            <Legs b={build} skin={skin} />
+            <Bottom kind={r.bottom} color={CLOTHES[r.bottomColor]!} b={build} />
+            <Shoes kind={r.shoes} color={CLOTHES[r.shoesColor]!} b={build} skin={skin} />
+            <Arms kind={r.outfit} color={topColor} b={build} skin={skin} />
+            {outfit.base}
+          </>
+        ) : (
+          <>
+            {outfit.base}
+            {hairBack}
+          </>
         )}
         {/* neck, with the chin's shadow on it */}
         <rect x={174} y={250} width={52} height={90} rx={16} fill={skin} stroke={outline(skin)} strokeWidth={2.5} />
@@ -723,8 +1039,8 @@ export function AvatarArt({ recipe: r, crop = "full", live = false, className, t
               <>
                 <ellipse cx={0} cy={0} rx={14} ry={21} fill={skin} stroke={outline(skin)} strokeWidth={2.5} />
                 <path d="M 4 -10 Q 10 0 4 10" fill="none" stroke={skinShade} strokeWidth={3} strokeLinecap="round" />
-                {r.earrings === "studs" && <circle cx={2} cy={17} r={3.8} fill="#f2c14e" />}
-                {r.earrings === "hoops" && <circle cx={2} cy={25} r={8} fill="none" stroke="#f2c14e" strokeWidth={2.8} />}
+                {!mannequin && r.earrings === "studs" && <circle cx={2} cy={17} r={3.8} fill="#f2c14e" />}
+                {!mannequin && r.earrings === "hoops" && <circle cx={2} cy={25} r={8} fill="none" stroke="#f2c14e" strokeWidth={2.8} />}
               </>
             )}
           </Pair>
@@ -735,18 +1051,30 @@ export function AvatarArt({ recipe: r, crop = "full", live = false, className, t
           <ellipse cx={184} cy={126} rx={40} ry={20} fill="#fff" opacity={0.14} />
         </g>
 
-        <Marks kind={r.marks} skin={skin} />
-        <FacialHair kind={r.facialHair} color={hairColor} head={head} id={`${id}-beard`} />
-        <Nose kind={r.nose} skin={skin} />
-        <Mouth kind={r.mouth} skin={skin} id={`${id}-mouth`} />
-        <g className={live ? "av-blink" : undefined}>
-          <Eyes r={r} skin={skin} id={id} />
-        </g>
-        <Brows r={r} color={browColor} />
+        {!mannequin && (
+          <>
+            <Marks kind={r.marks} skin={skin} />
+            <FacialHair kind={r.facialHair} color={hairColor} head={head} id={`${id}-beard`} />
+            <Nose kind={r.nose} skin={skin} />
+            <Mouth kind={r.mouth} skin={skin} id={`${id}-mouth`} />
+            <g className={live ? "av-blink" : undefined}>
+              <Eyes r={r} skin={skin} id={id} />
+            </g>
+            <Brows r={r} color={browColor} />
+          </>
+        )}
 
         {hair.front && (
           <g transform={stretch} clipPath={hatted ? `url(#${id}-hat)` : undefined}>
             {hair.front}
+            {streak && (
+              <>
+                <clipPath id={`${id}-streak`}>
+                  <path d="M 220 20 Q 268 90 262 420 L 284 420 Q 296 90 248 20 Z" />
+                </clipPath>
+                <g clipPath={`url(#${id}-streak)`}>{hairArt(r.hair, mix(HAIR_COLORS[r.highlight]!, "#ffffff", 0.12), accent, figure).front}</g>
+              </>
+            )}
           </g>
         )}
         {hatted && (
