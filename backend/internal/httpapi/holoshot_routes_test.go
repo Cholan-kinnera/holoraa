@@ -10,7 +10,7 @@ import (
 )
 
 func TestHoloshotRoutes(t *testing.T) {
-	f := newAuthFixture(t)
+	f := newRealtimeFixture(t) // file routes need the realtime parts
 	doc := loadContract(t)
 	// Stands in for R2: every object is there, 100 bytes long.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
