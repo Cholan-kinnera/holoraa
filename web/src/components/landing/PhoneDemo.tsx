@@ -153,7 +153,13 @@ export function PhoneDemo({ onSend }: { onSend?: (text: string) => void }) {
           </button>
         </form>
       </div>
-      <p className="ph-hint">Demo. Try sending Meera a message. Nothing you type leaves your browser.</p>
+      <p className="ph-hint" role="status">
+        {messages.length > OPENING.length ? (
+          <a href="#journey">Sent. See what happens to it ↓</a>
+        ) : (
+          "Demo. Try sending Meera a message. Nothing you type leaves your browser."
+        )}
+      </p>
     </div>
   );
 }

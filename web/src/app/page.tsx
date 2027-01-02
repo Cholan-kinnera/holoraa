@@ -6,7 +6,7 @@ import { wakeApi } from "@/lib/api/client";
 
 export const metadata: Metadata = {
   title: "Holoraa: private messaging for the people who matter",
-  description: "Private one-to-one messaging with no ads, no feed and no tracking. New people reach you only as a request you accept.",
+  description: "Encrypted chats, groups and calls for the people you actually talk to. No ads, no feed and no tracking. New people reach you only as a request you accept.",
 };
 
 // Dynamic so every request gets its own CSP nonce. A prerendered page would have

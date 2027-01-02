@@ -43,16 +43,13 @@ export function Story() {
             <h1 id="hero-title" className="ld-hero__title" ref={titleRef}>
               Your people, one quiet place.
             </h1>
-            <p className="ld-hero__lede">Messages for the few who matter. No ads, no feed, no noise.</p>
+            <p className="ld-hero__lede">Encrypted chats, groups and calls for the people you actually talk to. No ads and no feed.</p>
             <div className="ld-hero__actions">
               <ButtonLink href="/sign-in">Get started</ButtonLink>
               <ButtonLink href="#demo" variant="ghost" onClick={tryDemo}>
                 Try the demo
               </ButtonLink>
             </div>
-            <p className="ld-hero__follow" role="status">
-              {sent.count ? <a href="#journey">Sent. Now follow your message down the page</a> : null}
-            </p>
           </div>
           <PhoneDemo onSend={(text) => setSent(({ count }) => ({ count: count + 1, text }))} />
         </div>
