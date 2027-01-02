@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { readApiBaseUrl } from "./client";
+import { readApiBaseUrl, wakeApi } from "./client";
 
 describe("readApiBaseUrl", () => {
   it("returns null when HOLORAA_API_URL is missing or blank", () => {
@@ -24,5 +24,18 @@ describe("readApiBaseUrl", () => {
 
   it("trims whitespace and accepts https", () => {
     expect(readApiBaseUrl({ HOLORAA_API_URL: "  https://api.example.test  " })).toBe("https://api.example.test");
+  });
+});
+
+describe("wakeApi", () => {
+  it("pings /v1/ready without waiting, and does nothing when unconfigured", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error("asleep"));
+    vi.stubGlobal("fetch", fetchMock);
+    wakeApi(null);
+    expect(fetchMock).not.toHaveBeenCalled();
+    wakeApi("https://api.example.test");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.example.test/v1/ready");
+    await Promise.resolve(); // a rejected ping must not throw
+    vi.unstubAllGlobals();
   });
 });
