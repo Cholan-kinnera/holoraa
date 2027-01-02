@@ -222,16 +222,22 @@ function Sound({ stream }: { stream: MediaStream | null }) {
   return <audio ref={ref} autoPlay />;
 }
 
-/** The headphones in a group's header. */
+/** The hangout pill in a group's header. It glows while people are inside. */
 export function HangoutButton({ groupId }: { groupId: string }) {
   const hangouts = useHangouts();
   if (!hangouts?.enabled) return null;
+  const inside = hangouts.rooms.get(groupId)?.length ?? 0;
+  const live = inside > 0 && hangouts.mine !== groupId;
   return (
-    <span className="thread__calls">
-      <button type="button" className="thread__call" aria-label="Hangout" title="Hangout" onClick={() => hangouts.ask(groupId)}>
-        <Headphones size={18} />
-      </button>
-    </span>
+    <button
+      type="button"
+      className={live ? "hangout-pill hangout-pill--live" : "hangout-pill"}
+      title={live ? "Join the hangout" : "Start a hangout"}
+      onClick={() => hangouts.ask(groupId)}
+    >
+      <Headphones size={16} />
+      <span>{live ? "Join hangout" : "Hangout"}</span>
+    </button>
   );
 }
 
