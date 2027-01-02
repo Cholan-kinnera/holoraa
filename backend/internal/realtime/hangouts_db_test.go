@@ -170,9 +170,9 @@ func TestHangoutJoinSignalAndLeave(t *testing.T) {
 
 	// A fifth person finds it full.
 	c.hangout(group, messaging.NewUUID(), "join")
-	d.hangout(group, messaging.NewUUID(), "join")
 	e.inside(u[0], u[1])
-	e.inside(u[0], u[1], u[2])
+	e.inside(u[0], u[1], u[2]) // c is in before d asks: two connections have no order between them
+	d.hangout(group, messaging.NewUUID(), "join")
 	e.inside(u[0], u[1], u[2], u[3])
 	e.hangout(group, messaging.NewUUID(), "join")
 	e.hangoutFrame("end", "full")
