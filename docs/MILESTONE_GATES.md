@@ -372,6 +372,14 @@ Approved by the owner on 2026-12-27 (M22).
 - **Scope:** four pull requests: (1) hero and "follow one message" story with a truthful feature list; (2) live system status from a new web route, no visitor data stored; (3) photos and app videos; (4) sign-in and account screens, with no change to authentication behaviour.
 - **Gates:** `make web-check`; landing markup tests; password and session browser tests for (4); screenshots at desktop and phone width, reduced motion, no content-security-policy errors. No new npm dependency.
 
+## M26: Holoshots, server
+
+Status: proposed. ADR 0018 has the design and its limits. The screens are a separate step.
+
+- **Scope:** send a photo as view-once in a one-to-one chat, open it once, tell both people, remove its content and file, and let an unopened one go after 7 days. Nothing in the app uses it yet.
+- **Gates:** `make check`, `make test-db` and `make contract-check` pass; tests show that a race gives exactly one link, that the sender, outsiders and blocked people are refused, that the ordinary read link refuses it for everyone, that the content is gone for both afterwards, that the sweep waits for the read link, and that groups and Our Holorie refuse it.
+- **Known limits:** screenshots, another camera and a changed app can still save the photo. A download that fails after opening is not repeated.
+
 ## Out of scope for every gate
 
 - Publication of v2 to GitHub `main`, including any clean-history replacement. This is a separate owner decision.

@@ -14,6 +14,7 @@ func (d Deps) registerFileRoutes(v1 chi.Router) {
 	v1.With(d.requireSession).Get("/files/config", d.getFileConfig)
 	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Post("/conversations/{id}/files", d.createFile)
 	v1.With(d.requireSession).Get("/files/{fileId}", d.getFileLink)
+	v1.With(d.originCheck, d.requireSession, d.requireCSRF).Post("/conversations/{id}/messages/{messageId}/open", d.openHoloshot)
 }
 
 func (d Deps) getFileConfig(w http.ResponseWriter, r *http.Request) {
@@ -60,6 +61,18 @@ func (d Deps) createFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d Deps) getFileLink(w http.ResponseWriter, r *http.Request) {
+	d.writeReadLink(w, r, func(userID string) (string, error) {
+		return d.Messaging.FileLink(r.Context(), userID, chi.URLParam(r, "fileId"))
+	})
+}
+
+func (d Deps) openHoloshot(w http.ResponseWriter, r *http.Request) {
+	d.writeReadLink(w, r, func(userID string) (string, error) {
+		return d.Messaging.OpenHoloshot(r.Context(), userID, chi.URLParam(r, "id"), chi.URLParam(r, "messageId"))
+	})
+}
+
+func (d Deps) writeReadLink(w http.ResponseWriter, r *http.Request, read func(userID string) (string, error)) {
 	sess, ok := sessionFrom(r.Context())
 	if !ok {
 		d.writeProblem(w, r, http.StatusUnauthorized, "Sign in to continue.")
@@ -68,7 +81,7 @@ func (d Deps) getFileLink(w http.ResponseWriter, r *http.Request) {
 	if !d.allowFile(w, r, d.FileReads, d.AllFileReads, sess.UserID) {
 		return
 	}
-	link, err := d.Messaging.FileLink(r.Context(), sess.UserID, chi.URLParam(r, "fileId"))
+	link, err := read(sess.UserID)
 	if err != nil {
 		d.fileProblem(w, r, err)
 		return

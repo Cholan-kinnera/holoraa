@@ -86,6 +86,8 @@ type MessageSnippet struct {
 	// DeliveredAt and ReadAt are what the thread shows for this message.
 	DeliveredAt *time.Time `json:"deliveredAt,omitempty"`
 	ReadAt      *time.Time `json:"readAt,omitempty"`
+	ViewOnce    bool       `json:"viewOnce,omitempty"`
+	OpenedAt    *time.Time `json:"openedAt,omitempty"`
 }
 
 // Conversation represents a 1:1 direct conversation between two users.
@@ -125,6 +127,9 @@ type Message struct {
 	DeliveredAt     *time.Time `json:"deliveredAt"`
 	ReadAt          *time.Time `json:"readAt"`
 	Temporary       bool       `json:"temporary"`
+	// ViewOnce marks a Holoshot. Content is GoneContent once it was opened or expired.
+	ViewOnce bool       `json:"viewOnce,omitempty"`
+	OpenedAt *time.Time `json:"openedAt,omitempty"`
 }
 
 // MessagesPage contains a slice of paginated messages and pagination indicator.
@@ -238,6 +243,7 @@ type messageCreatedPayload struct {
 	SequenceNum     int64  `json:"sequenceNum"`
 	CreatedAt       string `json:"createdAt"`
 	Temporary       bool   `json:"temporary"`
+	ViewOnce        bool   `json:"viewOnce,omitempty"`
 }
 
 type messageReadPayload struct {
@@ -616,12 +622,16 @@ func (s *Service) DeclineConversation(ctx context.Context, callerID, convID stri
 // showedTemporary says the sender's screen showed temp chat on. The message is
 // then temporary even if the other person switched it off meanwhile.
 func (s *Service) SendMessage(ctx context.Context, callerID, convID, clientMessageID, content string, showedTemporary ...bool) (Message, error) {
-	return s.SendFileMessage(ctx, callerID, convID, clientMessageID, content, "", slices.Contains(showedTemporary, true))
+	return s.SendFileMessage(ctx, callerID, convID, clientMessageID, content, "", slices.Contains(showedTemporary, true), false)
 }
 
 // SendFileMessage is SendMessage with a file the caller uploaded (CreateFile),
 // or none if fileID is empty. The file then lives and dies with the message.
-func (s *Service) SendFileMessage(ctx context.Context, callerID, convID, clientMessageID, content, fileID string, showedTemporary bool) (Message, error) {
+// viewOnce makes it a Holoshot: one-to-one chats only, and only with a file.
+func (s *Service) SendFileMessage(ctx context.Context, callerID, convID, clientMessageID, content, fileID string, showedTemporary, viewOnce bool) (Message, error) {
+	if viewOnce && fileID == "" {
+		return Message{}, &ValidationError{Field: "viewOnce", Reason: "needs a file"}
+	}
 	if !IsValidUUID(convID) {
 		return Message{}, &ValidationError{Field: "id", Reason: "must be a valid UUID"}
 	}
@@ -666,6 +676,9 @@ func (s *Service) SendFileMessage(ctx context.Context, callerID, convID, clientM
 		return Message{}, fmt.Errorf("lookup conv: %w", err)
 	}
 	if convMeta.Type == groupType {
+		if viewOnce {
+			return Message{}, &ValidationError{Field: "viewOnce", Reason: "works only in one-to-one chats"}
+		}
 		return s.sendToGroup(ctx, tx, qtx, callerID, convID, clientMessageID, content, fileID)
 	}
 
@@ -730,7 +743,7 @@ func (s *Service) SendFileMessage(ctx context.Context, callerID, convID, clientM
 	msgID := NewUUID()
 	created, err := qtx.CreateMessage(ctx, dbstore.CreateMessageParams{
 		ID: msgID, ConversationID: convID, SenderID: callerID,
-		ClientMessageID: clientMessageID, Content: content, SequenceNum: nextSeq, Temporary: conv.TempOn || showedTemporary,
+		ClientMessageID: clientMessageID, Content: content, SequenceNum: nextSeq, Temporary: conv.TempOn || showedTemporary, ViewOnce: viewOnce,
 	})
 	if err != nil {
 		return Message{}, fmt.Errorf("insert message: %w", err)
@@ -782,7 +795,7 @@ func (s *Service) SendFileMessage(ctx context.Context, callerID, convID, clientM
 			SenderID: created.SenderID, ClientMessageID: created.ClientMessageID,
 			Content: created.Content, SequenceNum: created.SequenceNum,
 			CreatedAt: tsToTime(created.CreatedAt).Format(time.RFC3339Nano),
-			Temporary: created.Temporary,
+			Temporary: created.Temporary, ViewOnce: created.ViewOnce,
 		},
 	}
 	envBytes, err := json.Marshal(env)
@@ -1550,6 +1563,7 @@ func (s *Service) insertConvUpdatedEvent(
 			ID: full.LastMessageID, SenderID: full.LastMessageSenderID, ClientMessageID: full.LastMessageClientID,
 			Content: full.LastMessageContent, CreatedAt: tsToTime(full.LastMessageCreatedAt), Temporary: full.LastMessageTemporary,
 			SequenceNum: full.LastMessageSequenceNum, DeliveredAt: tsToTimePtr(full.LastMessageDeliveredAt), ReadAt: tsToTimePtr(full.LastMessageReadAt),
+			ViewOnce: full.LastMessageViewOnce, OpenedAt: tsToTimePtr(full.LastMessageOpenedAt),
 		}
 	}
 	env := eventEnvelope{
@@ -1579,6 +1593,7 @@ func convFromRow(r dbstore.GetConversationForUserRow) Conversation {
 			ID: r.LastMessageID, SenderID: r.LastMessageSenderID, ClientMessageID: r.LastMessageClientID,
 			Content: r.LastMessageContent, CreatedAt: tsToTime(r.LastMessageCreatedAt), Temporary: r.LastMessageTemporary,
 			SequenceNum: r.LastMessageSequenceNum, DeliveredAt: tsToTimePtr(r.LastMessageDeliveredAt), ReadAt: tsToTimePtr(r.LastMessageReadAt),
+			ViewOnce: r.LastMessageViewOnce, OpenedAt: tsToTimePtr(r.LastMessageOpenedAt),
 		}
 	}
 	peer := ""
@@ -1605,7 +1620,7 @@ func msgFromRow(m dbstore.Message) Message {
 		ID: m.ID, ConversationID: m.ConversationID, SenderID: m.SenderID,
 		ClientMessageID: m.ClientMessageID, Content: m.Content, SequenceNum: m.SequenceNum,
 		CreatedAt: tsToTime(m.CreatedAt), DeliveredAt: tsToTimePtr(m.DeliveredAt), ReadAt: tsToTimePtr(m.ReadAt),
-		Temporary: m.Temporary,
+		Temporary: m.Temporary, ViewOnce: m.ViewOnce, OpenedAt: tsToTimePtr(m.OpenedAt),
 	}
 }
 

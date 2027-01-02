@@ -17,6 +17,7 @@ Use [0000-template.md](0000-template.md) for new records. **Status is set by the
 | [0009](0009-authentication-and-sessions.md) | Authentication and server-managed sessions (resolves DEC-007) | Accepted (2026-10-25). | Email one-time codes, PostgreSQL sessions, CSRF. Google sign-in in slice 3. Retention and trusted-proxy policy remain open (D11). |
 | [0014](0014-voice-calls.md) | One-to-one voice calls | **Proposed.** Owner acceptance pending. | Browser WebRTC, relay-only in production, Cloudflare TURN, monthly minute cap. |
 | [0015](0015-photos-and-voice-notes.md) | Photos and voice notes | **Proposed.** Owner acceptance pending. | Encrypted in the browser, sent straight to a private Cloudflare R2 bucket with one-minute links, 30 days unless kept. |
+| [0018](0018-holoshots.md) | Holoshots: view-once photos | **Proposed.** Owner acceptance pending. | One atomic open, one read link, content removed on opening, 7 days if nobody opens it. |
 
 ## Gaps and notes
 

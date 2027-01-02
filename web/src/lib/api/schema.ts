@@ -541,7 +541,7 @@ export interface paths {
         };
         /**
          * Get a one-minute link to read an encrypted file
-         * @description For the two people in the chat, while the message exists.
+         * @description For the two people in the chat, while the message exists. Never for a Holoshot, not even for its sender; see openHoloshot.
          */
         get: operations["getFileLink"];
         put?: never;
@@ -1124,6 +1124,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/conversations/{id}/messages/{messageId}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a Holoshot, once
+         * @description For the recipient only, in an accepted, unblocked chat, within 7 days. Returns the only link there will ever be, for one minute, and removes the message content. Hold the decrypted message before calling. If the download fails the photo is lost. Every refusal, including a second open, is 404.
+         */
+        post: operations["openHoloshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/conversations/{id}/messages/{messageId}/keep": {
         parameters: {
             query?: never;
@@ -1134,7 +1154,7 @@ export interface paths {
         get?: never;
         /**
          * Keep a message for both people
-         * @description Accepted, unblocked chats only, and never a temporary message. Idempotent.
+         * @description Accepted, unblocked chats only, and never a temporary message or a Holoshot. Idempotent.
          */
         put: operations["keepMessage"];
         post?: never;
@@ -1513,6 +1533,13 @@ export interface components {
             muted?: boolean;
         };
         Message: {
+            /** @description A Holoshot (ADR 0018). Absent means false. */
+            viewOnce?: boolean;
+            /**
+             * Format: date-time
+             * @description When the recipient opened the Holoshot. Absent until then.
+             */
+            openedAt?: string;
             temporary?: boolean;
             /** Format: uuid */
             id: string;
@@ -1525,6 +1552,7 @@ export interface components {
             /**
              * @description An end-to-end encrypted envelope ("e2e1." prefix, ADR 0011) that the
              *     server cannot read. Messages sent before encryption hold plain text.
+             *     A Holoshot that was opened, or expired after 7 days, holds only "e2e1.gone".
              */
             content: string;
             sequenceNum: number;
@@ -1536,6 +1564,9 @@ export interface components {
             readAt?: string | null;
         };
         MessageSnippet: {
+            viewOnce?: boolean;
+            /** Format: date-time */
+            openedAt?: string;
             sequenceNum?: number;
             /** Format: date-time */
             deliveredAt?: string;
@@ -1583,6 +1614,8 @@ export interface components {
              * @description A file uploaded to this chat with createFile. It then lives as long as the message.
              */
             fileId?: string;
+            /** @description Send the file as a Holoshot, which the recipient can open once. One-to-one chats only, and fileId is required. */
+            viewOnce?: boolean;
             /** Format: uuid */
             clientMessageId: string;
             /** @description An end-to-end encrypted envelope (ADR 0011). Plain text is refused. */
@@ -3658,6 +3691,39 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    openHoloshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                messageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description GET the encrypted bytes from url. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        url: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

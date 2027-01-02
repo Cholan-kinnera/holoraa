@@ -71,6 +71,7 @@ func TestRuntimeRoleCanDoWhatTheCodeDoes(t *testing.T) {
 	exec("INSERT INTO files (id, conversation_id, user_id, size) SELECT id, id, user_a_id, 1 FROM conversations WHERE false")
 	exec("UPDATE files SET message_id = NULL, sent = true WHERE false")
 	exec("DELETE FROM files WHERE false")
+	exec("UPDATE messages SET content = 'x', opened_at = now() WHERE false")
 	exec("DELETE FROM messages WHERE false")
 	exec(`INSERT INTO push_subscriptions (endpoint, user_id, session_id)
 		SELECT 'x', user_id, id FROM sessions WHERE false

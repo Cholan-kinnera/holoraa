@@ -336,7 +336,7 @@ func (q *Queries) ListGroupMemberRows(ctx context.Context, conversationID string
 }
 
 const listGroupMessagesAfter = `-- name: ListGroupMessagesAfter :many
-SELECT m.id, m.conversation_id, m.sender_id, m.client_message_id, m.content, m.sequence_num, m.created_at, m.delivered_at, m.read_at, m.deleted_at, m.temporary FROM messages m
+SELECT m.id, m.conversation_id, m.sender_id, m.client_message_id, m.content, m.sequence_num, m.created_at, m.delivered_at, m.read_at, m.deleted_at, m.temporary, m.view_once, m.opened_at FROM messages m
 JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = $1::uuid AND cm.state = 'active'
 WHERE m.conversation_id = $2::uuid AND m.sequence_num > $3::bigint
   AND m.sequence_num > cm.joined_sequence AND m.deleted_at IS NULL
@@ -378,6 +378,8 @@ func (q *Queries) ListGroupMessagesAfter(ctx context.Context, arg ListGroupMessa
 			&i.ReadAt,
 			&i.DeletedAt,
 			&i.Temporary,
+			&i.ViewOnce,
+			&i.OpenedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -390,7 +392,7 @@ func (q *Queries) ListGroupMessagesAfter(ctx context.Context, arg ListGroupMessa
 }
 
 const listGroupMessagesBefore = `-- name: ListGroupMessagesBefore :many
-SELECT m.id, m.conversation_id, m.sender_id, m.client_message_id, m.content, m.sequence_num, m.created_at, m.delivered_at, m.read_at, m.deleted_at, m.temporary FROM messages m
+SELECT m.id, m.conversation_id, m.sender_id, m.client_message_id, m.content, m.sequence_num, m.created_at, m.delivered_at, m.read_at, m.deleted_at, m.temporary, m.view_once, m.opened_at FROM messages m
 JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = $1::uuid AND cm.state = 'active'
 WHERE m.conversation_id = $2::uuid AND m.sequence_num < $3::bigint
   AND m.sequence_num > cm.joined_sequence AND m.deleted_at IS NULL
@@ -432,6 +434,8 @@ func (q *Queries) ListGroupMessagesBefore(ctx context.Context, arg ListGroupMess
 			&i.ReadAt,
 			&i.DeletedAt,
 			&i.Temporary,
+			&i.ViewOnce,
+			&i.OpenedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -572,7 +576,7 @@ FROM conversations c
 JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $1::uuid AND cm.state <> 'left'
 LEFT JOIN group_cards g ON g.conversation_id = c.id AND cm.state = 'active'
 LEFT JOIN LATERAL (
-    SELECT m.id, m.conversation_id, m.sender_id, m.client_message_id, m.content, m.sequence_num, m.created_at, m.delivered_at, m.read_at, m.deleted_at, m.temporary FROM messages m
+    SELECT m.id, m.conversation_id, m.sender_id, m.client_message_id, m.content, m.sequence_num, m.created_at, m.delivered_at, m.read_at, m.deleted_at, m.temporary, m.view_once, m.opened_at FROM messages m
     WHERE m.conversation_id = c.id AND m.deleted_at IS NULL AND cm.state = 'active'
       AND m.sequence_num > cm.joined_sequence AND NOT blocked_between(m.sender_id, cm.user_id)
     ORDER BY m.sequence_num DESC LIMIT 1

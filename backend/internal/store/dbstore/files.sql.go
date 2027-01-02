@@ -7,6 +7,8 @@ package dbstore
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const attachFile = `-- name: AttachFile :execrows
@@ -39,7 +41,7 @@ SELECT EXISTS (
     SELECT 1 FROM files f
     JOIN messages m ON m.id = f.message_id
     JOIN conversations c ON c.id = m.conversation_id
-    WHERE f.id = $1::uuid
+    WHERE f.id = $1::uuid AND NOT m.view_once
       AND ($2::uuid IN (c.user_a_id, c.user_b_id)
         OR (c.type = 'group' AND NOT blocked_between(m.sender_id, $2::uuid) AND EXISTS (
             SELECT 1 FROM conversation_members cm
@@ -114,6 +116,22 @@ WHERE m.id = f.message_id AND m.created_at < now() - interval '30 days'
 // 30 days, unless the message is kept.
 func (q *Queries) ExpireFiles(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, expireFiles)
+	return err
+}
+
+const expireViewOnce = `-- name: ExpireViewOnce :exec
+WITH gone AS (
+    UPDATE messages m SET content = $1::text
+    FROM files f
+    WHERE f.message_id = m.id AND m.view_once AND m.created_at <= now() - interval '7 days'
+    RETURNING m.id
+)
+UPDATE files SET message_id = NULL FROM gone WHERE files.message_id = gone.id
+`
+
+// Nobody opened it in 7 days: the content goes too, as it would on opening.
+func (q *Queries) ExpireViewOnce(ctx context.Context, content string) error {
+	_, err := q.db.Exec(ctx, expireViewOnce, content)
 	return err
 }
 
@@ -202,4 +220,52 @@ SELECT pg_advisory_xact_lock(hashtext('holoraa.files'))
 func (q *Queries) LockFileSpace(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockFileSpace)
 	return err
+}
+
+const openViewOnce = `-- name: OpenViewOnce :one
+UPDATE messages SET content = $1::text, opened_at = now()
+WHERE id = $2::uuid AND conversation_id = $3::uuid
+  AND sender_id <> $4::uuid AND view_once AND opened_at IS NULL AND deleted_at IS NULL
+  AND created_at > now() - interval '7 days'
+RETURNING id, sequence_num, opened_at
+`
+
+type OpenViewOnceParams struct {
+	Content        string `json:"content"`
+	MessageID      string `json:"message_id"`
+	ConversationID string `json:"conversation_id"`
+	UserID         string `json:"user_id"`
+}
+
+type OpenViewOnceRow struct {
+	ID          string             `json:"id"`
+	SequenceNum int64              `json:"sequence_num"`
+	OpenedAt    pgtype.Timestamptz `json:"opened_at"`
+}
+
+// The row update decides a race: the second open finds opened_at set.
+func (q *Queries) OpenViewOnce(ctx context.Context, arg OpenViewOnceParams) (OpenViewOnceRow, error) {
+	row := q.db.QueryRow(ctx, openViewOnce,
+		arg.Content,
+		arg.MessageID,
+		arg.ConversationID,
+		arg.UserID,
+	)
+	var i OpenViewOnceRow
+	err := row.Scan(&i.ID, &i.SequenceNum, &i.OpenedAt)
+	return i, err
+}
+
+const releaseOpenedFile = `-- name: ReleaseOpenedFile :one
+UPDATE files SET message_id = NULL, created_at = now()
+WHERE message_id = $1::uuid
+RETURNING id
+`
+
+// The sweep counts its ten minutes from created_at, so it waits out the read link.
+func (q *Queries) ReleaseOpenedFile(ctx context.Context, messageID string) (string, error) {
+	row := q.db.QueryRow(ctx, releaseOpenedFile, messageID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }

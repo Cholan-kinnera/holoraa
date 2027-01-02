@@ -66,6 +66,7 @@ type authFixture struct {
 	mail *memSender
 	logs *bytes.Buffer
 	auth *auth.Service
+	msg  *messaging.Service
 }
 
 func newAuthFixture(t *testing.T) authFixture {

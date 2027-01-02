@@ -954,7 +954,7 @@ paths:
     get:
       operationId: getFileLink
       summary: Get a one-minute link to read an encrypted file
-      description: For the two people in the chat, while the message exists.
+      description: For the two people in the chat, while the message exists. Never for a Holoshot, not even for its sender; see openHoloshot.
       security:
         - sessionCookie: []
       parameters:
@@ -2059,11 +2059,53 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /v1/conversations/{id}/messages/{messageId}/open:
+    post:
+      operationId: openHoloshot
+      summary: Open a Holoshot, once
+      description: For the recipient only, in an accepted, unblocked chat, within 7 days. Returns the only link there will ever be, for one minute, and removes the message content. Hold the decrypted message before calling. If the download fails the photo is lost. Every refusal, including a second open, is 404.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: messageId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: GET the encrypted bytes from url.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [url]
+                properties:
+                  url: { type: string, format: uri }
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /v1/conversations/{id}/messages/{messageId}/keep:
     put:
       operationId: keepMessage
       summary: Keep a message for both people
-      description: Accepted, unblocked chats only, and never a temporary message. Idempotent.
+      description: Accepted, unblocked chats only, and never a temporary message or a Holoshot. Idempotent.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -2784,6 +2826,13 @@ components:
       additionalProperties: false
       required: [id, conversationId, senderId, clientMessageId, content, sequenceNum, createdAt]
       properties:
+        viewOnce:
+          type: boolean
+          description: A Holoshot (ADR 0018). Absent means false.
+        openedAt:
+          type: string
+          format: date-time
+          description: When the recipient opened the Holoshot. Absent until then.
         temporary:
           type: boolean
         id:
@@ -2805,6 +2854,7 @@ components:
           description: |
             An end-to-end encrypted envelope ("e2e1." prefix, ADR 0011) that the
             server cannot read. Messages sent before encryption hold plain text.
+            A Holoshot that was opened, or expired after 7 days, holds only "e2e1.gone".
         sequenceNum:
           type: integer
           minimum: 1
@@ -2822,6 +2872,11 @@ components:
       additionalProperties: false
       required: [id, senderId, clientMessageId, content, createdAt]
       properties:
+        viewOnce:
+          type: boolean
+        openedAt:
+          type: string
+          format: date-time
         sequenceNum:
           type: integer
           minimum: 1
@@ -2908,6 +2963,9 @@ components:
           type: string
           format: uuid
           description: A file uploaded to this chat with createFile. It then lives as long as the message.
+        viewOnce:
+          type: boolean
+          description: Send the file as a Holoshot, which the recipient can open once. One-to-one chats only, and fileId is required.
         clientMessageId:
           type: string
           format: uuid

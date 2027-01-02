@@ -173,6 +173,8 @@ type Message struct {
 	ReadAt          pgtype.Timestamptz `json:"read_at"`
 	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
 	Temporary       bool               `json:"temporary"`
+	ViewOnce        bool               `json:"view_once"`
+	OpenedAt        pgtype.Timestamptz `json:"opened_at"`
 }
 
 type MessageReaction struct {

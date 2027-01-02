@@ -133,7 +133,7 @@ func newRealtimeFixtureWithHubConfig(t *testing.T, hubCfg realtime.HubConfig) re
 	})
 
 	return realtimeFixture{
-		authFixture: authFixture{pool: pool, h: router, mail: sender, auth: authSvc},
+		authFixture: authFixture{pool: pool, h: router, mail: sender, auth: authSvc, msg: msgSvc},
 		srv:         srv,
 		hub:         hub,
 		tickets:     tickets,
